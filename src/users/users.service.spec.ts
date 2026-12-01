@@ -81,7 +81,7 @@ describe('UsersService session location', () => {
       data: {
         latitude: 16.0544,
         longitude: 108.2022,
-        location: null,
+        location: '16.0544, 108.2022',
       },
     });
   });

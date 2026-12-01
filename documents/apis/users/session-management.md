@@ -418,9 +418,9 @@ Client gọi endpoint này sau khi trình duyệt lấy được vị trí. Nế
 
 - Tọa độ chỉ được lưu cho session hiện tại từ access token; client không thể chỉ định session khác.
 - Request bị từ chối với `400 Bad Request` nếu latitude/longitude không phải số hữu hạn hoặc nằm ngoài phạm vi hợp lệ; trả `404 Not Found` nếu session hiện tại không tồn tại hoặc không thuộc user.
-- API gửi tọa độ đến OpenStreetMap Nominatim để reverse-geocode và lưu khu vực/quốc gia dạng text cùng tọa độ. Nếu dịch vụ không khả dụng hoặc không tìm được địa điểm, API vẫn lưu tọa độ và để `location` là `null`.
+- API gửi tọa độ đến OpenStreetMap Nominatim để reverse-geocode và lưu khu vực/quốc gia dạng text cùng tọa độ. Nếu dịch vụ không khả dụng hoặc không tìm được địa điểm, API vẫn lưu tọa độ và đặt `location` thành chuỗi `latitude, longitude`.
 - Migration xóa `location` dạng text cũ (vị trí ước lượng theo IP), sau đó thêm lại trường này với ý nghĩa địa điểm reverse-geocoded; dữ liệu cũ không được chuyển đổi.
-- Danh sách sessions trả `location` nullable. Client hiển thị "Unknown" nếu thiếu địa điểm, hoặc cho phép mở OpenStreetMap nếu có tọa độ.
+- Danh sách sessions trả `location` nullable. Client hiển thị "Unknown" nếu thiếu latitude hoặc longitude; nếu có đủ tọa độ nhưng thiếu địa điểm, client hiển thị chuỗi `latitude, longitude`. Có tọa độ thì vẫn cho phép mở OpenStreetMap.
 - Refresh token chỉ cập nhật IP và thông tin thiết bị; không ảnh hưởng tọa độ đã lưu.
 
 ---

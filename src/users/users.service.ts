@@ -235,7 +235,8 @@ export class UsersService {
 
     if (!session) throw new NotFoundException('Session not found');
 
-    const location = await this.reverseGeocode(latitude, longitude);
+    const location =
+      (await this.reverseGeocode(latitude, longitude)) ?? `${latitude}, ${longitude}`;
     const result = await this.prisma.session.updateMany({
       where: { id: sessionId, userId },
       data: {
