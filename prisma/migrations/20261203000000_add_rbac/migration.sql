@@ -71,6 +71,9 @@ CREATE INDEX "user_roles_assignedBy_idx" ON "user_roles"("assignedBy");
 CREATE INDEX "role_permissions_permissionId_idx" ON "role_permissions"("permissionId");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "sessions_refreshTokenHash_key" ON "sessions"("refreshTokenHash");
+
+-- CreateIndex
 CREATE INDEX "sessions_userId_lastUsedAt_idx" ON "sessions"("userId", "lastUsedAt");
 
 -- AddForeignKey

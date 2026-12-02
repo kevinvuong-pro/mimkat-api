@@ -13,10 +13,8 @@ CREATE TABLE "users" (
     "isActive" BOOLEAN NOT NULL DEFAULT true,
     "isEmailVerified" BOOLEAN NOT NULL DEFAULT false,
     "verificationTokenExpiry" TIMESTAMP(3),
-    "verificationToken" TEXT,
     "verificationTokenDigest" TEXT,
     "passwordResetTokenExpiry" TIMESTAMP(3),
-    "passwordResetToken" TEXT,
     "passwordResetTokenDigest" TEXT,
 
     CONSTRAINT "users_pkey" PRIMARY KEY ("id")
@@ -26,15 +24,17 @@ CREATE TABLE "users" (
 CREATE TABLE "sessions" (
     "id" TEXT NOT NULL,
     "userId" TEXT NOT NULL,
+    "latitude" DOUBLE PRECISION,
+    "longitude" DOUBLE PRECISION,
     "deviceName" TEXT,
     "deviceType" TEXT,
     "location" TEXT,
     "ipAddress" TEXT,
     "userAgent" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "refreshTokenHash" TEXT NOT NULL,
     "expiresAt" TIMESTAMP(3) NOT NULL,
     "absoluteExpiresAt" TIMESTAMP(3) NOT NULL,
-    "refreshToken" TEXT NOT NULL,
     "lastUsedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "sessions_pkey" PRIMARY KEY ("id")
@@ -50,13 +50,7 @@ CREATE UNIQUE INDEX "users_googleId_key" ON "users"("googleId");
 CREATE UNIQUE INDEX "users_username_key" ON "users"("username");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "users_verificationToken_key" ON "users"("verificationToken");
-
--- CreateIndex
 CREATE UNIQUE INDEX "users_verificationTokenDigest_key" ON "users"("verificationTokenDigest");
-
--- CreateIndex
-CREATE UNIQUE INDEX "users_passwordResetToken_key" ON "users"("passwordResetToken");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "users_passwordResetTokenDigest_key" ON "users"("passwordResetTokenDigest");
@@ -71,10 +65,10 @@ CREATE INDEX "sessions_userId_idx" ON "sessions"("userId");
 CREATE INDEX "sessions_expiresAt_idx" ON "sessions"("expiresAt");
 
 -- CreateIndex
-CREATE INDEX "sessions_absoluteExpiresAt_idx" ON "sessions"("absoluteExpiresAt");
+CREATE INDEX "sessions_lastUsedAt_idx" ON "sessions"("lastUsedAt");
 
 -- CreateIndex
-CREATE INDEX "sessions_lastUsedAt_idx" ON "sessions"("lastUsedAt");
+CREATE INDEX "sessions_absoluteExpiresAt_idx" ON "sessions"("absoluteExpiresAt");
 
 -- AddForeignKey
 ALTER TABLE "sessions" ADD CONSTRAINT "sessions_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
