@@ -56,6 +56,19 @@ export class UsersService {
         updatedAt: true,
         phoneNumber: true,
         isEmailVerified: true,
+        roles: {
+          select: {
+            role: {
+              select: {
+                name: true,
+                description: true,
+                permissions: {
+                  select: { permission: { select: { resource: true, action: true } } },
+                },
+              },
+            },
+          },
+        },
       },
     });
 
@@ -74,6 +87,17 @@ export class UsersService {
       hasGoogleAuth: !!user.googleId,
       isEmailVerified: user.isEmailVerified,
       avatar: this.buildAvatarUrl(user.avatar),
+      roles: user.roles.map(({ role }) => ({
+        name: role.name,
+        description: role.description,
+      })),
+      permissions: [
+        ...new Set(
+          user.roles.flatMap(({ role }) =>
+            role.permissions.map(({ permission }) => `${permission.resource}/${permission.action}`),
+          ),
+        ),
+      ],
     };
   }
 

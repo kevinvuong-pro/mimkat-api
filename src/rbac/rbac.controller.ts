@@ -1,0 +1,99 @@
+import {
+  Get,
+  Put,
+  Post,
+  Body,
+  Param,
+  Query,
+  Delete,
+  Patch,
+  UseGuards,
+  Controller,
+} from '@nestjs/common';
+
+import { RbacService } from '@/rbac/rbac.service';
+import { RbacGuard } from '@/common/guards/rbac.guard';
+import { CreateRoleDto } from '@/rbac/dto/create-role.dto';
+import { UpdateRoleDto } from '@/rbac/dto/update-role.dto';
+import { AssignUserRolesDto } from '@/rbac/dto/assign-user-roles.dto';
+import { CreatePermissionDto } from '@/rbac/dto/create-permission.dto';
+import { UpdatePermissionDto } from '@/rbac/dto/update-permission.dto';
+import { CurrentUser, type UserPayload, RequirePermission } from '@/common/decorators';
+
+@Controller('admin/rbac')
+@UseGuards(RbacGuard)
+export class RbacController {
+  constructor(private readonly rbacService: RbacService) {}
+
+  @Get('roles')
+  @RequirePermission('roles', 'read')
+  listRoles() {
+    return this.rbacService.listRoles();
+  }
+
+  @Post('roles')
+  @RequirePermission('roles', 'create')
+  createRole(@CurrentUser() user: UserPayload, @Body() dto: CreateRoleDto) {
+    return this.rbacService.createRole(user.id, dto);
+  }
+
+  @Patch('roles/:roleId')
+  @RequirePermission('roles', 'update')
+  updateRole(
+    @CurrentUser() user: UserPayload,
+    @Param('roleId') roleId: string,
+    @Body() dto: UpdateRoleDto,
+  ) {
+    return this.rbacService.updateRole(user.id, roleId, dto);
+  }
+
+  @Delete('roles/:roleId')
+  @RequirePermission('roles', 'delete')
+  deleteRole(@CurrentUser() user: UserPayload, @Param('roleId') roleId: string) {
+    return this.rbacService.deleteRole(user.id, roleId);
+  }
+
+  @Get('permissions')
+  @RequirePermission('permissions', 'read')
+  listPermissions() {
+    return this.rbacService.listPermissions();
+  }
+
+  @Post('permissions')
+  @RequirePermission('permissions', 'manage')
+  createPermission(@CurrentUser() user: UserPayload, @Body() dto: CreatePermissionDto) {
+    return this.rbacService.createPermission(user.id, dto);
+  }
+
+  @Patch('permissions/:permissionId')
+  @RequirePermission('permissions', 'manage')
+  updatePermission(
+    @CurrentUser() user: UserPayload,
+    @Param('permissionId') permissionId: string,
+    @Body() dto: UpdatePermissionDto,
+  ) {
+    return this.rbacService.updatePermission(user.id, permissionId, dto);
+  }
+
+  @Delete('permissions/:permissionId')
+  @RequirePermission('permissions', 'manage')
+  deletePermission(@CurrentUser() user: UserPayload, @Param('permissionId') permissionId: string) {
+    return this.rbacService.deletePermission(user.id, permissionId);
+  }
+
+  @Get('users')
+  @RequirePermission('users', 'read')
+  listUsers(@Query('search') search?: string) {
+    return this.rbacService.listUsers(search);
+  }
+
+  @Put('users/:userId/roles')
+  @RequirePermission('users', 'assign_roles')
+  assignUserRoles(
+    @CurrentUser() user: UserPayload,
+    @Param('userId') userId: string,
+    @Body() dto: AssignUserRolesDto,
+  ) {
+    return this.rbacService.assignUserRoles(user.id, userId, dto);
+  }
+}

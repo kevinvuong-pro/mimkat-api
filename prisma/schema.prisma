@@ -45,8 +45,86 @@ model User {
   // Relations
   sessions Session[]
 
-  @@index([email])
+  // Authorization
+  roles         UserRole[] @relation("UserRoles")
+  rolesAssigned UserRole[] @relation("UserRoleAssignments")
+
   @@map("users")
+}
+
+model Role {
+  // ID & Primary Key
+  id String @id @default(uuid())
+
+  // Role Information
+  name        String  @unique
+  description String?
+  isSystem    Boolean @default(false)
+
+  // Timestamps
+  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now())
+
+  // Relations
+  users       UserRole[]       @relation("UserRoles")
+  permissions RolePermission[]
+
+  @@map("roles")
+}
+
+model Permission {
+  // ID & Primary Key
+  id String @id @default(uuid())
+
+  // Permission Definition
+  // The resource/action pair is the canonical permission key (for example, users/read).
+  action      String
+  resource    String
+  description String?
+
+  // Timestamps
+  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now())
+
+  // Relations
+  roles RolePermission[]
+
+  @@unique([resource, action])
+  @@map("permissions")
+}
+
+model UserRole {
+  // Relationship & Primary Key
+  userId     String
+  roleId     String
+  assignedBy String?
+
+  // Assignment Audit
+  assignedAt DateTime @default(now())
+
+  // Relations
+  user           User  @relation("UserRoles", fields: [userId], references: [id], onDelete: Cascade)
+  role           Role  @relation("UserRoles", fields: [roleId], references: [id], onDelete: Cascade)
+  assignedByUser User? @relation("UserRoleAssignments", fields: [assignedBy], references: [id], onDelete: SetNull)
+
+  @@id([userId, roleId])
+  @@index([roleId])
+  @@index([assignedBy])
+  @@map("user_roles")
+}
+
+model RolePermission {
+  // Relationship & Composite Primary Key
+  roleId       String
+  permissionId String
+
+  // Relations
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@index([permissionId])
+  @@map("role_permissions")
 }
 
 model Session {
@@ -69,17 +147,16 @@ model Session {
   createdAt DateTime @default(now())
 
   // Session Data
-  refreshTokenHash  String
   expiresAt         DateTime
   absoluteExpiresAt DateTime
+  refreshTokenHash  String   @unique
   lastUsedAt        DateTime @default(now())
 
   // Relations
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@index([userId])
   @@index([expiresAt])
-  @@index([lastUsedAt])
+  @@index([userId, lastUsedAt])
   @@index([absoluteExpiresAt])
   @@map("sessions")
 }

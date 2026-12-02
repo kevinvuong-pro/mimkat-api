@@ -8,3 +8,5 @@ DROP COLUMN "passwordResetToken";
 
 ALTER TABLE "sessions"
 RENAME COLUMN "refreshToken" TO "refreshTokenHash";
+
+CREATE UNIQUE INDEX "sessions_refreshTokenHash_key" ON "sessions"("refreshTokenHash");
