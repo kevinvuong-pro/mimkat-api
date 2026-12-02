@@ -87,7 +87,11 @@
     "typescript-eslint": "^8.20.0"
   },
   "overrides": {
-    "multer": "$multer"
+    "multer": "$multer",
+    "@prisma/config": {
+      "effect": "3.22.1"
+    },
+    "cross-spawn": "7.1.0"
   },
   "jest": {
     "moduleFileExtensions": [
