@@ -36,12 +36,10 @@ model User {
 
   // Email Verification
   verificationTokenExpiry DateTime?
-  verificationToken       String?   @unique
   verificationTokenDigest String?   @unique
 
   // Password Reset
   passwordResetTokenExpiry DateTime?
-  passwordResetToken       String?   @unique
   passwordResetTokenDigest String?   @unique
 
   // Relations
@@ -71,7 +69,7 @@ model Session {
   createdAt DateTime @default(now())
 
   // Session Data
-  refreshToken      String
+  refreshTokenHash  String
   expiresAt         DateTime
   absoluteExpiresAt DateTime
   lastUsedAt        DateTime @default(now())

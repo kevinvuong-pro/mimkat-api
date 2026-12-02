@@ -44,8 +44,8 @@ export class CleanupService {
       // Clear expired verification tokens
       const verificationResult = await this.prisma.user.updateMany({
         data: {
-          verificationToken: null,
           verificationTokenExpiry: null,
+          verificationTokenDigest: null,
         },
         where: {
           isEmailVerified: false,
@@ -56,8 +56,8 @@ export class CleanupService {
       // Clear expired password reset tokens
       const passwordResetResult = await this.prisma.user.updateMany({
         data: {
-          passwordResetToken: null,
           passwordResetTokenExpiry: null,
+          passwordResetTokenDigest: null,
         },
         where: {
           passwordResetTokenExpiry: { lt: new Date() },

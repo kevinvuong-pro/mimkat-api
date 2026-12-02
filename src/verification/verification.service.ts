@@ -25,10 +25,8 @@ export class VerificationService {
     if (
       !user ||
       user.isEmailVerified ||
-      !user.verificationToken ||
       !user.verificationTokenExpiry ||
-      user.verificationTokenExpiry < new Date() ||
-      !(await bcrypt.compare(token, user.verificationToken))
+      user.verificationTokenExpiry < new Date()
     ) {
       throw new BadRequestException('Invalid or expired verification token');
     }
@@ -38,7 +36,6 @@ export class VerificationService {
       where: { id: user.id },
       data: {
         isEmailVerified: true,
-        verificationToken: null,
         verificationTokenExpiry: null,
         verificationTokenDigest: null,
       },
@@ -54,7 +51,6 @@ export class VerificationService {
 
     // Generate new verification token
     const verificationToken = crypto.randomBytes(32).toString('hex');
-    const hashedToken = await bcrypt.hash(verificationToken, 10);
 
     // Token expires in 48 hours
     const verificationTokenExpiry = new Date();
@@ -65,7 +61,6 @@ export class VerificationService {
       where: { id: user.id },
       data: {
         verificationTokenExpiry,
-        verificationToken: hashedToken,
         verificationTokenDigest: crypto
           .createHash('sha256')
           .update(verificationToken)
@@ -96,7 +91,6 @@ export class VerificationService {
 
     // Generate password reset token
     const resetToken = crypto.randomBytes(32).toString('hex');
-    const hashedToken = await bcrypt.hash(resetToken, 10);
 
     // Token expires in 1 hour (shorter than email verification for security)
     const resetTokenExpiry = new Date();
@@ -106,7 +100,6 @@ export class VerificationService {
     await this.prisma.user.update({
       where: { id: user.id },
       data: {
-        passwordResetToken: hashedToken,
         passwordResetTokenExpiry: resetTokenExpiry,
         passwordResetTokenDigest: crypto.createHash('sha256').update(resetToken).digest('hex'),
       },
@@ -132,13 +125,7 @@ export class VerificationService {
       },
     });
 
-    if (
-      !user ||
-      !user.passwordResetToken ||
-      !user.passwordResetTokenExpiry ||
-      user.passwordResetTokenExpiry < new Date() ||
-      !(await bcrypt.compare(token, user.passwordResetToken))
-    ) {
+    if (!user || !user.passwordResetTokenExpiry || user.passwordResetTokenExpiry < new Date()) {
       throw new BadRequestException('Invalid or expired reset token');
     }
 
@@ -150,7 +137,6 @@ export class VerificationService {
       where: { id: user.id },
       data: {
         password: hashedPassword,
-        passwordResetToken: null,
         passwordResetTokenExpiry: null,
         passwordResetTokenDigest: null,
       },

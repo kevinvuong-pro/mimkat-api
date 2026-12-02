@@ -34,17 +34,17 @@ Tài liệu này mô tả chi tiết các cron job được triển khai trong f
 
 1. Dọn dẹp token xác thực email:
    - Tìm các user chưa xác thực email (`isEmailVerified: false`) và có `verificationTokenExpiry < thời điểm hiện tại`.
-   - Đặt lại giá trị `verificationToken` và `verificationTokenExpiry` về `null`.
+   - Đặt lại giá trị `verificationTokenDigest` và `verificationTokenExpiry` về `null`.
 2. Dọn dẹp token đặt lại mật khẩu:
    - Tìm các user có `passwordResetTokenExpiry < thời điểm hiện tại`.
-   - Đặt lại giá trị `passwordResetToken` và `passwordResetTokenExpiry` về `null`.
+   - Đặt lại giá trị `passwordResetTokenDigest` và `passwordResetTokenExpiry` về `null`.
 
 - Ghi log số lượng token đã được dọn dẹp.
 
 **Related Fields:**
 
-- `verificationToken`, `verificationTokenExpiry`: token và thời hạn xác thực email.
-- `passwordResetToken`, `passwordResetTokenExpiry`: token và thời hạn đặt lại mật khẩu.
+- `verificationTokenDigest`, `verificationTokenExpiry`: digest token và thời hạn xác thực email.
+- `passwordResetTokenDigest`, `passwordResetTokenExpiry`: digest token và thời hạn đặt lại mật khẩu.
 
 ## 3. cleanupExpiredSessions
 

@@ -59,7 +59,7 @@ export class AuthService {
       data: {
         userId,
         expiresAt,
-        refreshToken: '', // Will be updated after token generation
+        refreshTokenHash: '', // Will be updated after token generation
         absoluteExpiresAt,
         lastUsedAt: new Date(),
         ipAddress: deviceInfo?.ipAddress,
@@ -97,7 +97,7 @@ export class AuthService {
 
     if (!user?.isActive) return null;
 
-    const isMatch = await bcrypt.compare(refreshToken, session.refreshToken);
+    const isMatch = await bcrypt.compare(refreshToken, session.refreshTokenHash);
 
     return isMatch ? session : null;
   }
@@ -158,7 +158,6 @@ export class AuthService {
 
     // Generate verification token
     const verificationToken = crypto.randomBytes(32).toString('hex');
-    const hashedToken = await bcrypt.hash(verificationToken, 10);
     const verificationTokenDigest = crypto
       .createHash('sha256')
       .update(verificationToken)
@@ -180,7 +179,6 @@ export class AuthService {
         isEmailVerified: false,
         verificationTokenExpiry,
         password: hashedPassword,
-        verificationToken: hashedToken,
         verificationTokenDigest,
       },
     });
@@ -246,7 +244,7 @@ export class AuthService {
     // Update session with hashed refresh token
     await this.prisma.session.update({
       where: { id: session.id },
-      data: { refreshToken: hashedRefreshToken },
+      data: { refreshTokenHash: hashedRefreshToken },
     });
 
     // Return tokens in response body for localStorage storage
@@ -302,7 +300,7 @@ export class AuthService {
       where: { id: tokenRecord.id },
       data: {
         lastUsedAt: new Date(),
-        refreshToken: hashedRefreshToken,
+        refreshTokenHash: hashedRefreshToken,
         expiresAt: new Date(now.getTime() + AUTH_CONSTANTS.REFRESH_TOKEN_EXPIRATION),
         // Update device info if provided
         ...(deviceInfo && {
@@ -377,7 +375,7 @@ export class AuthService {
     // Update session with hashed refresh token
     await this.prisma.session.update({
       where: { id: session.id },
-      data: { refreshToken: hashedRefreshToken },
+      data: { refreshTokenHash: hashedRefreshToken },
     });
 
     // Return tokens in response body for localStorage storage

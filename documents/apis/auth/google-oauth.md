@@ -278,7 +278,7 @@ Backend sẽ:
 - **Session Fields**:
   ```typescript
   {
-    refreshToken: string,  // Hashed với bcrypt (salt rounds = 10)
+    refreshTokenHash: string,  // Refresh token đã hash bằng bcrypt (salt rounds = 10)
     userId: string,
     expiresAt: Date,
     absoluteExpiresAt: Date,

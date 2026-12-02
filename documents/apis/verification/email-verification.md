@@ -71,18 +71,18 @@ curl -X GET "http://localhost:3000/verification/email?token=YOUR_VERIFICATION_TO
 #### Notes
 
 - Token được tạo bằng `crypto.randomBytes(32).toString('hex')` (64 ký tự hex)
-- Token được hash bằng bcrypt (10 salt rounds) trước khi lưu vào database
+- SHA-256 digest của token được lưu trong database để tra cứu
 - Token có hiệu lực 48 giờ (2880 phút)
-- Sau khi xác thực thành công, `isEmailVerified = true` và token bị xóa (`verificationToken = null`, `verificationTokenExpiry = null`)
+- Sau khi xác thực thành công, `isEmailVerified = true` và digest cùng thời hạn token bị xóa
 - Email đã xác thực không thể xác thực lại (check `isEmailVerified = false` trong query)
-- **Security**: Token được lưu dưới dạng bcrypt hash cùng SHA-256 digest; backend tra user bằng digest trước rồi so sánh token với bcrypt hash.
+- **Security**: Chỉ SHA-256 digest của token được lưu; token ngẫu nhiên có entropy cao và được so khớp qua digest.
 
 ### Business Logic
 
 1. **Digest token**: Tạo SHA-256 digest từ token nhận được.
 2. **Find user**: Tra cứu bằng `verificationTokenDigest`.
-3. **Validate token**: Kiểm tra trạng thái xác thực, thời hạn và dùng `bcrypt.compare()` xác minh token.
-4. **Update user**: Đặt `isEmailVerified = true` và xóa `verificationToken`, `verificationTokenExpiry`, `verificationTokenDigest`.
+3. **Validate token**: Kiểm tra trạng thái xác thực và thời hạn sau khi digest khớp.
+4. **Update user**: Đặt `isEmailVerified = true` và xóa `verificationTokenExpiry`, `verificationTokenDigest`.
 5. **Return success**: Response thành công có `data: null`; user có thể đăng nhập.
 
 ---
@@ -206,14 +206,14 @@ curl -X POST http://localhost:3000/verification/resend \
 // Generate random 32-byte token (64 hex characters)
 const verificationToken = crypto.randomBytes(32).toString('hex');
 
-// Hash token before storing in database
-const hashedToken = await bcrypt.hash(verificationToken, 10);
+// Store only the SHA-256 digest in the database
+const verificationTokenDigest = crypto.createHash('sha256').update(verificationToken).digest('hex');
 ```
 
 ### Token Storage
 
 - **Plain token**: Gửi qua email (1 lần duy nhất)
-- **Hashed token**: Lưu trong database
+- **SHA-256 digest**: Lưu trong database để tra cứu
 - **Expiry**: 48 giờ từ thời điểm tạo
 
 ### Verification Process

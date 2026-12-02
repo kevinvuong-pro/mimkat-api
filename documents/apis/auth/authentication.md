@@ -535,7 +535,7 @@ curl -X POST http://localhost:3000/auth/refresh \
 - **Token Input**: Lấy refresh token từ request body
 - **Token Rotation**: Mỗi lần refresh, token cũ sẽ được update với token mới (session giữ nguyên ID)
 - **Token Hashing**: Refresh token mới được hash bằng bcrypt (salt rounds = 10) trước khi lưu vào database
-- **Session Preservation**: Session ID được giữ nguyên khi refresh, chỉ update `refreshToken` (hash), `lastUsedAt`, và `expiresAt` theo sliding 7 ngày
+- **Session Preservation**: Session ID được giữ nguyên khi refresh, chỉ update `refreshTokenHash`, `lastUsedAt`, và `expiresAt` theo sliding 7 ngày
 - **Absolute Session Expiry**: Dù refresh liên tục, session vẫn bị chặn sau 30 ngày kể từ lúc tạo
 - **Response Tokens**: Trả về tokens mới trong response body để frontend cập nhật localStorage
 - **Device Info Update**: Thông tin thiết bị được cập nhật nếu có deviceInfo mới trong request
@@ -645,7 +645,7 @@ curl -X POST http://localhost:3000/auth/refresh \
 - **Số phiên đăng nhập đồng thời tối đa**: 12 sessions (AUTH_CONSTANTS.MAX_CONCURRENT_SESSIONS)
 - **Khi vượt quá giới hạn**: Tự động đăng xuất phiên cũ nhất (dựa theo `lastUsedAt` field)
 - **Thông tin lưu trữ trong Session table**:
-  - `refreshToken`: JWT refresh token được hash bằng bcrypt (salt rounds = 10) trước khi lưu vào database
+  - `refreshTokenHash`: JWT refresh token được hash bằng bcrypt (salt rounds = 10) trước khi lưu vào database
   - `userId`: User ID (foreign key)
   - `expiresAt`: Thời gian hết hạn của session
   - `deviceName`: Tên thiết bị (extracted from User-Agent)

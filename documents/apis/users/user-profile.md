@@ -76,7 +76,7 @@ Authorization: Bearer {accessToken}
 - `hasPassword` = `!!user.password` - Boolean flag, không expose actual password
 - `hasGoogleAuth` = `!!user.googleId` - Indicates nếu Google account được linked
 - `fullName`, `username`, `avatar`, `phoneNumber` có thể null nếu user chưa set
-- Response không bao gồm sensitive fields: `password`, `googleId`, `verificationToken`, etc.
+- Response không bao gồm sensitive fields như `password`, `googleId` hoặc token digest.
 
 **Error Responses**
 

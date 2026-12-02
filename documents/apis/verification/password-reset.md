@@ -231,9 +231,9 @@ curl -X POST http://localhost:3000/verification/reset-password \
 1. **Lookup User**: Tìm user theo email.
 2. **Check Password Capability**: Nếu không có user hoặc user không có password, ném cùng `BadRequestException` (400).
 3. **Generate Reset Token**: Tạo token ngẫu nhiên 32-byte (64 hex chars).
-4. **Hash and digest**: Hash token bằng bcrypt (10 salt rounds) và tạo SHA-256 digest.
+4. **Digest token**: Tạo SHA-256 digest của token để lưu và tra cứu.
 5. **Set Expiry**: Đặt thời hạn 1 giờ.
-6. **Update Database**: Lưu `passwordResetToken`, `passwordResetTokenDigest` và `passwordResetTokenExpiry`.
+6. **Update Database**: Lưu `passwordResetTokenDigest` và `passwordResetTokenExpiry`.
 7. **Send Email**: Gửi plain token qua email; nếu gửi lỗi, log lỗi nhưng vẫn trả thành công.
 8. **Return**: Response thành công có `data: null`.
 
@@ -241,9 +241,9 @@ curl -X POST http://localhost:3000/verification/reset-password \
 
 1. **Digest token**: Tạo SHA-256 digest.
 2. **Find user**: Tra cứu bằng `passwordResetTokenDigest`.
-3. **Validate Token**: Kiểm tra hash và expiry; token không hợp lệ/hết hạn sẽ trả `400 Bad Request`.
+3. **Validate Token**: Kiểm tra expiry sau khi digest khớp; token không hợp lệ/hết hạn sẽ trả `400 Bad Request`.
 4. **Hash New Password**: Hash password mới với bcrypt (12 salt rounds).
-5. **Update User**: Lưu password hash và xóa `passwordResetToken`, `passwordResetTokenExpiry`, `passwordResetTokenDigest`.
+5. **Update User**: Lưu password hash và xóa `passwordResetTokenExpiry`, `passwordResetTokenDigest`.
 6. **Invalidate Sessions**: Xóa mọi session của user.
 7. **Return**: Response thành công có `data: null`.
 
@@ -280,8 +280,7 @@ const tokenDigest = crypto.createHash('sha256').update(resetToken).digest('hex')
 ### Token Storage
 
 - **Plain token**: Gửi qua email (1 lần duy nhất)
-- **Hashed token**: Lưu trong database (field `passwordResetToken`)
-- **SHA-256 digest**: Dùng lookup (field `passwordResetTokenDigest`)
+- **SHA-256 digest**: Lưu trong database để tra cứu (field `passwordResetTokenDigest`)
 - **Expiry**: 1 giờ từ thời điểm tạo (field `passwordResetTokenExpiry`)
 
 ### Password Hashing
