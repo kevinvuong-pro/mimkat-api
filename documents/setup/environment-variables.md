@@ -307,9 +307,12 @@ CORS_ORIGIN="http://localhost:3001, http://localhost:3002, http://localhost:3003
 # Production
 CORS_ORIGIN="https://mimkat.com, https://admin.mimkat.com"
 
-# Cho phép tất cả (không khuyến nghị cho production)
+# Chỉ mở CORS cho mọi origin; không dùng cho Google OAuth redirect allowlist
 CORS_ORIGIN="*"
 ```
+
+Không dùng `*` khi cần Google OAuth: wildcard bị loại khỏi redirect allowlist.
+Hãy cấu hình rõ từng frontend origin.
 
 ---
 

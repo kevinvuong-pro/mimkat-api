@@ -76,7 +76,7 @@ Content-Type: application/json
 5. **Hash new password**: Sử dụng `bcrypt.hash()` với 12 salt rounds
 6. **Update database**: Lưu hashed password vào `user.password`
 7. **Invalidate all sessions**: Xóa tất cả sessions của user để security
-9. **Return success**: User phải login lại với password mới
+8. **Return success**: User phải login lại với password mới
 
 ---
 
@@ -320,7 +320,7 @@ curl -X PUT http://localhost:3000/users/password \
 
 2. **Password Hashing**: Mật khẩu được hash bằng bcrypt với 12 salt rounds trước khi lưu trữ.
 
-3. **Rate Limiting**: Endpoint được bảo vệ bằng rate limiting (5 requests/giờ) để ngăn chặn tấn công brute force.
+3. **Rate Limiting**: Endpoint được giới hạn ở 10 requests/giờ.
 
 4. **Yêu cầu Token**: Yêu cầu JWT access token hợp lệ, đảm bảo chỉ người dùng đã xác thực mới có thể đổi mật khẩu.
 

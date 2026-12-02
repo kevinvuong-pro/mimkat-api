@@ -18,7 +18,7 @@ Lấy danh sách tất cả các thiết bị đang đăng nhập của user hi�
 
 **Authentication**: Required (`Authorization: Bearer <access_token>`)
 
-**Rate Limit**: Không giới hạn
+**Rate Limit**: Global default — 100 requests / phút
 
 #### Headers
 
@@ -158,18 +158,6 @@ curl -X GET "http://localhost:3000/users/sessions?page=2&limit=5" \
   -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
-**Authentication uses the Authorization header:**
-
-```bash
-# Get first page (default)
-curl -X GET http://localhost:3000/users/sessions \
-  -b "accessToken=YOUR_TOKEN"
-
-# Get specific page with custom limit
-curl -X GET "http://localhost:3000/users/sessions?page=1&limit=20" \
-  -b "accessToken=YOUR_TOKEN"
-```
-
 #### Notes
 
 - **Pagination**:
@@ -199,13 +187,13 @@ curl -X GET "http://localhost:3000/users/sessions?page=1&limit=20" \
 
 ### 2. Logout All Devices (Đăng xuất tất cả thiết bị)
 
-Đăng xuất khỏi tất cả các thiết bị bằng cách xóa tất cả sessions và xoá cookie phiên đăng nhập (accessToken). User cần đăng nhập lại trên tất cả thiết bị.
+Đăng xuất khỏi tất cả các thiết bị bằng cách xóa tất cả sessions. User cần đăng nhập lại trên tất cả thiết bị.
 
 **Endpoint**: `DELETE /users/sessions`
 
 **Authentication**: Required (`Authorization: Bearer <access_token>`)
 
-**Rate Limit**: Không giới hạn
+**Rate Limit**: Global default — 100 requests / phút
 
 #### Headers
 
@@ -237,20 +225,13 @@ curl -X DELETE http://localhost:3000/users/sessions \
   -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
-**Authentication uses the Authorization header:**
-
-```bash
-curl -X DELETE http://localhost:3000/users/sessions \
-  -b "accessToken=YOUR_TOKEN"
-```
-
 #### Notes
 
 - Xóa **TẤT CẢ** sessions của user (gọi `prisma.session.deleteMany({ where: { userId } })`)
 - Xóa session hiện tại trên server để force logout ngay lập tức
 - Bao gồm cả thiết bị hiện tại đang gọi API
 - User cần đăng nhập lại trên tất cả thiết bị
-- Access tokens hiện tại vẫn valid cho đến khi hết hạn (1h), nhưng không thể refresh
+- Access tokens của các session đã xóa không còn dùng được vì API kiểm tra session khi xác thực JWT
 - Response data luôn là `null`
 - Hữu ích khi:
   - Nghi ngờ tài khoản bị xâm nhập
@@ -268,7 +249,7 @@ curl -X DELETE http://localhost:3000/users/sessions \
 
 **Authentication**: Required (`Authorization: Bearer <access_token>`)
 
-**Rate Limit**: Không giới hạn
+**Rate Limit**: Global default — 100 requests / phút
 
 #### Headers
 
@@ -371,13 +352,6 @@ hoặc
 ```bash
 curl -X DELETE http://localhost:3000/users/sessions/clx1234567890abcdefghij \
   -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
-```
-
-**Authentication uses the Authorization header:**
-
-```bash
-curl -X DELETE http://localhost:3000/users/sessions/clx1234567890abcdefghij \
-  -b "accessToken=YOUR_TOKEN"
 ```
 
 #### Notes

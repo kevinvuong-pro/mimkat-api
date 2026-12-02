@@ -18,7 +18,7 @@ Xác thực email của người dùng thông qua token được gửi qua email
 
 **Authentication**: Không yêu cầu (Public)
 
-**Rate Limit**: Không giới hạn (vì đây là one-time link từ email)
+**Rate Limit**: Global default — 100 requests / phút
 
 #### Query Parameters
 
@@ -75,16 +75,15 @@ curl -X GET "http://localhost:3000/verification/email?token=YOUR_VERIFICATION_TO
 - Token có hiệu lực 48 giờ (2880 phút)
 - Sau khi xác thực thành công, `isEmailVerified = true` và token bị xóa (`verificationToken = null`, `verificationTokenExpiry = null`)
 - Email đã xác thực không thể xác thực lại (check `isEmailVerified = false` trong query)
-- **Security**: Backend loop qua tất cả unverified users để compare token bằng bcrypt (không thể query directly vì token được hash)
+- **Security**: Token được lưu dưới dạng bcrypt hash cùng SHA-256 digest; backend tra user bằng digest trước rồi so sánh token với bcrypt hash.
 
 ### Business Logic
 
-1. **Query unverified users**: Tìm tất cả users có `isEmailVerified = false` và `verificationTokenExpiry >= now`
-2. **Loop and compare**: Với mỗi user, dùng `bcrypt.compare(token, user.verificationToken)` để check
-3. **Find match**: Nếu tìm thấy matching user, lưu `matchedUserId`
-4. **Validate**: Nếu không tìm thấy match → throw "Invalid or expired verification token"
-5. **Update user**: Set `isEmailVerified = true`, clear `verificationToken` và `verificationTokenExpiry`
-6. **Return success**: User có thể login ngay
+1. **Digest token**: Tạo SHA-256 digest từ token nhận được.
+2. **Find user**: Tra cứu bằng `verificationTokenDigest`.
+3. **Validate token**: Kiểm tra trạng thái xác thực, thời hạn và dùng `bcrypt.compare()` xác minh token.
+4. **Update user**: Đặt `isEmailVerified = true` và xóa `verificationToken`, `verificationTokenExpiry`, `verificationTokenDigest`.
+5. **Return success**: Response thành công có `data: null`; user có thể đăng nhập.
 
 ---
 
@@ -191,9 +190,9 @@ curl -X POST http://localhost:3000/verification/resend \
 2. **Check exists**: Nếu không tồn tại → throw "User not found"
 3. **Check verified**: Nếu `isEmailVerified = true` → throw "Email is already verified"
 4. **Generate token**: Tạo random 32-byte token (64 hex chars)
-5. **Hash token**: Hash bằng bcrypt với 10 salt rounds
+5. **Hash token**: Hash bằng bcrypt với 10 salt rounds và tạo SHA-256 digest
 6. **Set expiry**: 48 hours from now
-7. **Update database**: Lưu hashed token và expiry
+7. **Update database**: Lưu hashed token, digest và expiry
 8. **Send email**: Gửi verification email với plain token
 9. **Return success**: Response không chứa token vì security
 

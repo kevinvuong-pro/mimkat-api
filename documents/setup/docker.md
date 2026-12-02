@@ -51,8 +51,6 @@ sudo usermod -aG docker $USER
 File `dev-compose.yml` đã được tạo sẵn trong thư mục gốc của dự án với cấu hình:
 
 ```yaml
-version: '3.8'
-
 services:
   postgres:
     ports:

@@ -12,7 +12,7 @@ API đặt lại mật khẩu cho người dùng quên mật khẩu. Chỉ áp d
 
 ### 1. Forgot Password (Quên mật khẩu)
 
-Gửi email chứa link đặt lại mật khẩu. Endpoint này không tiết lộ thông tin về sự tồn tại của email (security best practice).
+Gửi email chứa link đặt lại mật khẩu cho tài khoản có password. Với email không có tài khoản hoặc tài khoản OAuth-only, API trả cùng message lỗi; tuy nhiên status `400` so với `200` của tài khoản hợp lệ có thể tiết lộ trạng thái tài khoản.
 
 **Endpoint**: `POST /verification/forgot-password`
 
@@ -34,7 +34,7 @@ Gửi email chứa link đặt lại mật khẩu. Endpoint này không tiết l
 
 #### Response
 
-**Success (200 OK)** - Luôn trả về 200 OK nếu request hợp lệ, bất kể email có tồn tại hay không (security measure)
+**Success (200 OK)** - Trả về khi email thuộc tài khoản có password. Email gửi lỗi được log và không làm đổi response thành lỗi.
 
 ```json
 {
@@ -47,12 +47,12 @@ Gửi email chứa link đặt lại mật khẩu. Endpoint này không tiết l
 }
 ```
 
-**Notes về Security Behavior**:
+**Behavior thực tế**:
 
 - **Khi user TỒN TẠI và có password**: Email được gửi thực tế, trả về 200 OK
-- **Khi user KHÔNG TỒN TẠI**: THROW BadRequestException (400) với message "If an account with that email exists, we sent a password reset link."
-- **Khi user KHÔNG CÓ PASSWORD** (OAuth-only): THROW BadRequestException (400) với message giống nhau
-- Message error giống nhau cho cả 2 trường hợp fail để không tiết lộ user existence
+- **Khi user KHÔNG TỒN TẠI**: Trả `400 Bad Request` với message bên dưới.
+- **Khi user KHÔNG CÓ PASSWORD** (OAuth-only): Trả cùng `400 Bad Request` và message.
+- Hai trường hợp lỗi có cùng message, nhưng status `400` vẫn khác với response `200` của tài khoản có password.
 
 **Error Responses**
 
@@ -69,7 +69,7 @@ Gửi email chứa link đặt lại mật khẩu. Endpoint này không tiết l
 }
 ```
 
-**Note**: Message giống nhau cho cả 2 trường hợp (email không tồn tại hoặc không có password) để không tiết lộ thông tin user
+**Note**: Message giống nhau cho cả 2 trường hợp; tuy nhiên response status vẫn cho phép phân biệt nhóm lỗi này với tài khoản có password.
 
 - **429 Too Many Requests**: Vượt quá rate limit
 
@@ -100,7 +100,7 @@ curl -X POST http://localhost:3000/verification/forgot-password \
 - Tài khoản chỉ có Google OAuth (không có password) không thể đặt lại mật khẩu
 - Token có hiệu lực 1 giờ (ngắn hơn email verification để tăng bảo mật)
 - Nếu gửi email thất bại, log error nhưng không throw exception (vẫn return 200)
-- Nếu user không tồn tại hoặc không có password, throw BadRequestException với message giống nhau để không tiết lộ user existence
+- Nếu user không tồn tại hoặc không có password, ném `BadRequestException` với cùng message. Status code vẫn khác với tài khoản có password.
 
 ---
 
@@ -123,10 +123,10 @@ curl -X POST http://localhost:3000/verification/forgot-password \
 }
 ```
 
-| Field    | Type   | Required | Validation                                                                                | Description    |
-| -------- | ------ | -------- | ----------------------------------------------------------------------------------------- | -------------- |
-| token    | string | Yes      | 64 hex characters                                                                         | Token từ email |
-| password | string | Yes      | Min 8 chars, 1 uppercase, 1 lowercase, 1 number (Regex: ^(?=._[a-z])(?=._[A-Z])(?=.\*\d)) | Mật khẩu mới   |
+| Field    | Type   | Required | Validation                                                  | Description    |
+| -------- | ------ | -------- | ----------------------------------------------------------- | -------------- |
+| token    | string | Yes      | Non-empty string (email token is generated as 64 hex chars) | Token từ email |
+| password | string | Yes      | Min 8 chars; at least one uppercase, lowercase, and number  | Mật khẩu mới   |
 
 #### Response
 
@@ -228,32 +228,24 @@ curl -X POST http://localhost:3000/verification/reset-password \
 
 **Forgot Password Flow (forgotPassword)**:
 
-1. **Lookup User**: Tìm user theo email
-2. **Check Existence**:
-   - Nếu user không tồn tại → THROW BadRequestException (400) với message "If an account with that email exists, we sent a password reset link."
-   - Nếu user tồn tại → continue
-3. **Check Password Capability**:
-   - Nếu user không có password field (OAuth-only account) → THROW BadRequestException (400) với message "If an account with that email exists, we sent a password reset link."
-   - Chỉ accounts có password mới được reset
-4. **Generate Reset Token**: Create 32-byte random token (64 hex chars)
-5. **Hash Token**: Hash với bcrypt (10 salt rounds)
-6. **Set Expiry**: 1 giờ từ bây giờ
-7. **Update Database**: Lưu `passwordResetToken` và `passwordResetTokenExpiry`
-8. **Send Email**: Gửi plain token qua email (có try-catch, log error nếu fail nhưng KHÔNG throw exception - silent fail để không reveal email sending status)
-9. **Return**: Method kết thúc, NestJS auto-wrap thành 200 OK response với `data: null`
+1. **Lookup User**: Tìm user theo email.
+2. **Check Password Capability**: Nếu không có user hoặc user không có password, ném cùng `BadRequestException` (400).
+3. **Generate Reset Token**: Tạo token ngẫu nhiên 32-byte (64 hex chars).
+4. **Hash and digest**: Hash token bằng bcrypt (10 salt rounds) và tạo SHA-256 digest.
+5. **Set Expiry**: Đặt thời hạn 1 giờ.
+6. **Update Database**: Lưu `passwordResetToken`, `passwordResetTokenDigest` và `passwordResetTokenExpiry`.
+7. **Send Email**: Gửi plain token qua email; nếu gửi lỗi, log lỗi nhưng vẫn trả thành công.
+8. **Return**: Response thành công có `data: null`.
 
 **Reset Password Flow (resetPassword)**:
 
-1. **Find Candidates**: Query tất cả users có `passwordResetToken` NOT NULL và `passwordResetTokenExpiry >= NOW()`
-2. **Loop & Compare**: Dùng bcrypt.compare() để tìm matching token (vì token đã hashed)
-3. **Validate Token**:
-   - Nếu không match → throw "Invalid or expired reset token"
-   - Nếu match → lấy userId
-4. **Hash New Password**: Hash password mới với bcrypt (12 salt rounds)
-5. **Update User**: Set `password` = new hash, clear `passwordResetToken` và `passwordResetTokenExpiry`
-6. **Invalidate Sessions**: Delete ALL sessions của user (`Session.deleteMany`)
-7. **Session invalidation**: Các session hiện tại bị xóa sau khi reset mật khẩu
-8. **Return**: Success (null data)
+1. **Digest token**: Tạo SHA-256 digest.
+2. **Find user**: Tra cứu bằng `passwordResetTokenDigest`.
+3. **Validate Token**: Kiểm tra hash và expiry; token không hợp lệ/hết hạn sẽ trả `400 Bad Request`.
+4. **Hash New Password**: Hash password mới với bcrypt (12 salt rounds).
+5. **Update User**: Lưu password hash và xóa `passwordResetToken`, `passwordResetTokenExpiry`, `passwordResetTokenDigest`.
+6. **Invalidate Sessions**: Xóa mọi session của user.
+7. **Return**: Response thành công có `data: null`.
 
 #### Notes
 
@@ -267,8 +259,8 @@ curl -X POST http://localhost:3000/verification/reset-password \
   - Plain token gửi qua email (1 lần)
   - Hashed token lưu DB (bcrypt 10 rounds for tokens)
   - Password hash sử dụng 12 rounds (cao hơn)
-- **Security Behavior**: Forgot password THROW BadRequestException (400) cho CẢHẢ 2 trường hợp lỗi (user không tồn tại hoặc không có password) với cùng message để không tiết lộ user existence
-- **Performance**: Loop qua users để compare tokens (giống email verification, có thể optimize)
+- **Security Behavior**: Email không tồn tại và OAuth-only trả cùng message lỗi, nhưng có thể phân biệt với tài khoản hợp lệ qua status code.
+- **Token lookup**: SHA-256 digest dùng để tra cứu một user; bcrypt xác minh token, không cần quét toàn bộ users.
 
 ---
 
@@ -282,12 +274,14 @@ const resetToken = crypto.randomBytes(32).toString('hex');
 
 // Hash token before storing in database
 const hashedToken = await bcrypt.hash(resetToken, 10);
+const tokenDigest = crypto.createHash('sha256').update(resetToken).digest('hex');
 ```
 
 ### Token Storage
 
 - **Plain token**: Gửi qua email (1 lần duy nhất)
 - **Hashed token**: Lưu trong database (field `passwordResetToken`)
+- **SHA-256 digest**: Dùng lookup (field `passwordResetTokenDigest`)
 - **Expiry**: 1 giờ từ thời điểm tạo (field `passwordResetTokenExpiry`)
 
 ### Password Hashing
@@ -351,7 +345,7 @@ await prisma.session.deleteMany({
 }
 ```
 
-**Note**: Không gửi email thực tế, nhưng throw BadRequestException với message giống nhau
+**Note**: Không gửi email thực tế; API trả `400 Bad Request` với message giống nhau cho trường hợp email không tồn tại và OAuth-only.
 
 **Solution**: Thông báo user sử dụng Google login
 

@@ -18,7 +18,7 @@ Lấy thông tin profile đầy đủ của user đang đăng nhập, bao gồm 
 
 **Authentication**: Required (`Authorization: Bearer <access_token>`)
 
-**Rate Limit**: Không giới hạn
+**Rate Limit**: Global default — 100 requests / phút
 
 #### Headers
 
@@ -128,13 +128,6 @@ curl -X GET http://localhost:3000/users/me \
   -H "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
 ```
 
-**Authentication uses the Authorization header:**
-
-```bash
-curl -X GET http://localhost:3000/users/me \
-  -b "accessToken=YOUR_TOKEN"
-```
-
 ---
 
 ### Get User Profile by ID or Username (Lấy thông tin public profile của người khác)
@@ -145,7 +138,7 @@ Lấy thông tin public profile của user khác thông qua ID hoặc username. 
 
 **Authentication**: Required (`Authorization: Bearer <access_token>`)
 
-**Rate Limit**: Không giới hạn
+**Rate Limit**: Global default — 100 requests / phút
 
 #### Path Parameters
 
@@ -194,7 +187,7 @@ Authorization: Bearer {accessToken}
 
 - Endpoint này **chỉ trả về thông tin công khai** (public profile)
 - **Không bao gồm**: `email`, `isActive`, `isEmailVerified`, `hasPassword`, `hasGoogleAuth`, `updatedAt`
-- `identifier` có thể là **User ID** (UUID) hoặc **username**
+- `identifier` có thể là **User ID** (CUID) hoặc **username**
 - Chỉ trả về user có `isActive = true` (user bị disable sẽ trả về 404)
 - `username`, `fullName`, `avatar` có thể null nếu user chưa set
 
@@ -240,13 +233,6 @@ curl -X GET http://localhost:3000/users/clx1234567890abcdefghij \
 ```bash
 curl -X GET http://localhost:3000/users/johndoe \
   -H "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
-```
-
-**Authentication uses the Authorization header:**
-
-```bash
-curl -X GET http://localhost:3000/users/johndoe \
-  -b "accessToken=YOUR_TOKEN"
 ```
 
 #### Use Cases
@@ -397,7 +383,7 @@ curl -X GET http://localhost:3000/users/johndoe \
 ### GET /users/me
 
 - **Read-only endpoint**: Chỉ GET, không modify data
-- **No rate limiting**: Có thể call nhiều lần không giới hạn
+- **Rate limiting**: Global default 100 requests/phút
 - **Automatic wrapping**: Response được wrap bởi `ResponseInterceptor`
 - **JWT required**: Không thể anonymous access
 - **User-specific**: Chỉ return data của user hiện tại
@@ -409,8 +395,8 @@ curl -X GET http://localhost:3000/users/johndoe \
 - **Read-only endpoint**: Chỉ GET, không modify data
 - **Public profile only**: Chỉ trả về thông tin công khai, không có email/sensitive data
 - **JWT required**: Cần authentication để xem profile người khác (prevent abuse)
-- **Flexible identifier**: Có thể dùng User ID (UUID) hoặc username
+- **Flexible identifier**: Có thể dùng User ID (CUID) hoặc username
 - **Active users only**: User bị disable sẽ trả về 404
-- **No rate limiting**: Có thể call nhiều lần không giới hạn
+- **Rate limiting**: Global default 100 requests/phút
 - **Nullable fields**: `username`, `fullName`, `avatar` có thể null
 - **Route order**: Endpoint này phải được define **sau** `/users/me` để tránh conflict

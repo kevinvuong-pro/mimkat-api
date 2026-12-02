@@ -326,6 +326,12 @@ unexpected server errors:
 Stack traces and internal exception details are logged server-side only and
 are never returned to clients.
 
+## Health check
+
+`GET /health` checks PostgreSQL, Redis, and the configured storage bucket. It
+returns `200` when all three dependencies are available and `503` otherwise.
+The self-host Compose service uses this endpoint for its container health check.
+
 ## 🚀 Deployment
 
 ### 1. Build the application
@@ -356,3 +362,5 @@ npx prisma migrate deploy
 ```bash
 npm run start:prod
 ```
+
+For the Traefik/Coolify deployment, follow [self-host/README.md](./self-host/README.md).

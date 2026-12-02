@@ -595,8 +595,8 @@ curl -X POST http://localhost:3000/auth/refresh \
 
 1. **Input Source**: Lấy refresh token từ request body
 2. **JWT Verification**: Verify JWT signature với `JWT_REFRESH_SECRET` và lấy userId từ payload
-3. **Database Lookup**: Tìm tất cả sessions của user trong database
-4. **Hash Comparison**: Sử dụng bcrypt.compare() để so sánh refresh token với các hash trong database
+3. **Database Lookup**: Tìm session theo `sessionId` trong refresh token
+4. **Hash Comparison**: Dùng `bcrypt.compare()` để so sánh token với hash của session đó
 5. **Expiration Check**: Kiểm tra `expiresAt` và `absoluteExpiresAt` của session tìm được
 6. **Token Generation**: Tạo cặp access/refresh token mới với cùng `sessionId`
 7. **Hash New Token**: Hash refresh token mới bằng bcrypt (salt rounds = 10)
@@ -625,19 +625,19 @@ curl -X POST http://localhost:3000/auth/refresh \
 
 ### Rate Limiting
 
-| Endpoint       | Limit                 |
-| -------------- | --------------------- |
-| POST /register | 5 requests / 15 phút  |
-| POST /login    | 10 requests / 15 phút |
-| POST /refresh  | Không giới hạn        |
-| POST /logout   | Không giới hạn        |
+| Endpoint       | Limit                               |
+| -------------- | ----------------------------------- |
+| POST /register | 5 requests / 15 phút                |
+| POST /login    | 10 requests / 15 phút               |
+| POST /refresh  | Global default: 100 requests/minute |
+| POST /logout   | Global default: 100 requests/minute |
 
-**Note**: TTL = 900000ms (15 phút = 900 seconds)
+**Note**: The global default is 100 requests per 60 seconds. Register and login override it with their endpoint-specific 15-minute limits.
 
 ### CORS Configuration
 
 - **Origins**: Cấu hình qua `CORS_ORIGIN` environment variable (phải match chính xác)
-- **Allowed Headers**: `Content-Type`, `Authorization`, `X-Client-Type`
+- **Allowed Headers**: `Content-Type`, `Authorization`, `X-Client-Type`, `X-Device-Model`, `X-Device-Mobile`, `X-Device-Platform`
 - **Methods**: `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`
 
 ### Session Management
