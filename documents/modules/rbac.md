@@ -7,7 +7,7 @@ quyền và chỉ được dùng cho vai trò `system-admin`.
 
 ## Khởi tạo
 
-Chạy migration Prisma `20261202152040_add_rbac`. Migration này tạo các vai trò
+Chạy migration Prisma `20261203000000_add_rbac`. Migration này tạo các vai trò
 mặc định `system-admin`, `admin`, `user` cùng danh mục quyền quản trị RBAC ban
 đầu. Các tài khoản hiện có được gán vai trò `user`. Tài khoản đăng ký mới bằng
 email hoặc Google cũng tự động nhận vai trò `user`.
