@@ -27,28 +27,20 @@ export function isAllowedFrontendUrl(url: string): boolean {
 
 export function extractFrontendUrl(req: Request): string {
   // Try origin header first (most reliable for CORS requests)
-  if (req.headers.origin && isValidUrl(req.headers.origin)) return req.headers.origin;
+  if (req.headers.origin && isAllowedFrontendUrl(req.headers.origin)) {
+    return new URL(req.headers.origin).origin;
+  }
 
   // Fallback to referer header
   if (req.headers.referer) {
     try {
       const refererUrl = new URL(req.headers.referer);
-      return `${refererUrl.protocol}//${refererUrl.host}`;
+      if (isAllowedFrontendUrl(refererUrl.origin)) return refererUrl.origin;
     } catch {
-      // Fall through to the configured development default.
+      // Fall through to the configured frontend origin.
     }
   }
 
-  // Default fallback when headers are missing (development only - should not happen in production)
+  // Use a configured frontend origin if no trusted request header is available.
   return getAllowedFrontendOrigins()[0] || 'http://localhost:3001';
-}
-
-function isValidUrl(url: string): boolean {
-  try {
-    const parsed = new URL(url);
-
-    return ['http:', 'https:'].includes(parsed.protocol);
-  } catch {
-    return false;
-  }
 }

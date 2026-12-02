@@ -1,7 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
-import { BadRequestException, Injectable } from '@nestjs/common';
-import { Strategy, VerifyCallback } from 'passport-google-oauth20';
+import { Profile, Strategy, VerifyCallback } from 'passport-google-oauth20';
+import { Injectable, BadRequestException, UnauthorizedException } from '@nestjs/common';
 
 @Injectable()
 export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
@@ -14,16 +14,21 @@ export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
     });
   }
 
-  validate(accessToken: string, refreshToken: string, profile: any, done: VerifyCallback) {
+  validate(accessToken: string, refreshToken: string, profile: Profile, done: VerifyCallback) {
     if (!profile) {
       throw new BadRequestException('Google did not return a user profile');
     }
 
     const { id, name, emails, photos } = profile;
-    const email = emails?.[0]?.value;
+    const emailProfile = emails?.[0];
+    const email = emailProfile?.value;
 
     if (!id || !email) {
       throw new BadRequestException('Google account did not provide a usable profile');
+    }
+
+    if (!emailProfile.verified) {
+      throw new UnauthorizedException('Google email address is not verified');
     }
 
     const user = {
