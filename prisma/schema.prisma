@@ -1,10 +1,10 @@
 generator client {
-  provider               = "prisma-client"
-  output                 = "../src/generated/prisma"
-  moduleFormat           = "cjs"
-  engineType             = "client"
   generatedFileExtension = "ts"
   importFileExtension    = "js"
+  moduleFormat           = "cjs"
+  engineType             = "client"
+  provider               = "prisma-client"
+  output                 = "../src/generated/prisma"
 }
 
 datasource db {
@@ -59,21 +59,21 @@ model Session {
   userId String
 
   // Device Information
+  latitude   Float?
+  longitude  Float?
   deviceName String?
   deviceType String?
   location   String?
   ipAddress  String?
   userAgent  String?
-  latitude   Float?
-  longitude  Float?
 
   // Timestamps
   createdAt DateTime @default(now())
 
   // Session Data
+  refreshToken      String
   expiresAt         DateTime
   absoluteExpiresAt DateTime
-  refreshToken      String
   lastUsedAt        DateTime @default(now())
 
   // Relations
@@ -81,7 +81,7 @@ model Session {
 
   @@index([userId])
   @@index([expiresAt])
-  @@index([absoluteExpiresAt])
   @@index([lastUsedAt])
+  @@index([absoluteExpiresAt])
   @@map("sessions")
 }
