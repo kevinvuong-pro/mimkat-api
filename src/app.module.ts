@@ -6,6 +6,7 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 
 import { AppService } from '@/app.service';
 import { AuthModule } from '@/auth/auth.module';
+import { RbacModule } from '@/rbac/rbac.module';
 import { AppController } from '@/app.controller';
 import { TasksModule } from '@/tasks/tasks.module';
 import { UsersModule } from '@/users/users.module';
@@ -37,6 +38,7 @@ import { ImageProcessingModule } from '@/image-processing/image-processing.modul
     AuthModule,
     TasksModule,
     UsersModule,
+    RbacModule,
     PrismaModule,
     StorageModule,
     VerificationModule,

@@ -180,6 +180,7 @@ export class AuthService {
         verificationTokenExpiry,
         password: hashedPassword,
         verificationTokenDigest,
+        roles: { create: { role: { connect: { name: 'user' } } } },
       },
     });
 
@@ -353,6 +354,7 @@ export class AuthService {
           fullName: googleFullName,
           avatar: googleUser.avatar,
           googleId: googleUser.googleId,
+          roles: { create: { role: { connect: { name: 'user' } } } },
         },
       });
     }

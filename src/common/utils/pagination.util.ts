@@ -1,4 +1,10 @@
-import { PaginationMeta, PaginatedData } from '@/common/interfaces';
+import { PaginatedData, PaginationMeta } from '@/common/interfaces';
+
+export interface PaginationParams {
+  page: number;
+  skip: number;
+  limit: number;
+}
 
 export function createPaginatedData<T>(
   items: T[],
@@ -23,10 +29,7 @@ export function createPaginatedData<T>(
   };
 }
 
-export function getPaginationParams(
-  page?: number,
-  limit?: number,
-): { page: number; limit: number; skip: number } {
+export function getPaginationParams(page?: number, limit?: number): PaginationParams {
   const normalizedPage = Math.max(1, page || 1);
   const normalizedLimit = Math.min(100, Math.max(1, limit || 10));
 

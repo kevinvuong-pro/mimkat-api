@@ -326,6 +326,12 @@ unexpected server errors:
 Stack traces and internal exception details are logged server-side only and
 are never returned to clients.
 
+## Role-based access control
+
+The RBAC migration, default roles, initial permission catalog, bootstrap
+procedure, and management endpoint permissions are documented in
+[documents/modules/rbac.md](./documents/modules/rbac.md).
+
 ## Health check
 
 `GET /health` checks PostgreSQL, Redis, and the configured storage bucket. It
