@@ -12,6 +12,7 @@ import { UpdateRoleDto } from '@/rbac/dto/update-role.dto';
 import { AssignUserRolesDto } from '@/rbac/dto/assign-user-roles.dto';
 import { CreatePermissionDto } from '@/rbac/dto/create-permission.dto';
 import { UpdatePermissionDto } from '@/rbac/dto/update-permission.dto';
+import { createPaginatedData, type PaginationParams } from '@/common/utils/pagination.util';
 
 type PermissionCode = `${string}/${string}`;
 type RbacDatabase = Prisma.TransactionClient | PrismaService;
@@ -64,44 +65,65 @@ export class RbacService {
     return matchesPermission(new Set(await this.getPermissions(userId)), resource, action);
   }
 
-  async listRoles() {
-    return this.prisma.role.findMany({
-      orderBy: { name: 'asc' },
-      include: {
-        _count: { select: { users: true } },
-        permissions: { include: { permission: true }, orderBy: { permissionId: 'asc' } },
-      },
-    });
+  async listRoles({ page, limit, skip }: PaginationParams) {
+    const [roles, total] = await Promise.all([
+      this.prisma.role.findMany({
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        skip,
+        take: limit,
+        include: {
+          _count: { select: { users: true } },
+          permissions: { include: { permission: true }, orderBy: { permissionId: 'asc' } },
+        },
+      }),
+      this.prisma.role.count(),
+    ]);
+
+    return createPaginatedData(roles, total, page, limit);
   }
 
-  async listPermissions() {
-    return this.prisma.permission.findMany({
-      orderBy: [{ resource: 'asc' }, { action: 'asc' }],
-    });
+  async listPermissions({ page, limit, skip }: PaginationParams) {
+    const [permissions, total] = await Promise.all([
+      this.prisma.permission.findMany({
+        orderBy: [{ resource: 'asc' }, { action: 'asc' }, { id: 'asc' }],
+        skip,
+        take: limit,
+      }),
+      this.prisma.permission.count(),
+    ]);
+
+    return createPaginatedData(permissions, total, page, limit);
   }
 
-  async listUsers(search?: string) {
+  async listUsers(search: string | undefined, { page, limit, skip }: PaginationParams) {
     const query = search?.trim();
-    return this.prisma.user.findMany({
-      where: query
-        ? {
-            OR: [
-              { email: { contains: query, mode: 'insensitive' } },
-              { username: { contains: query, mode: 'insensitive' } },
-              { fullName: { contains: query, mode: 'insensitive' } },
-            ],
-          }
-        : undefined,
-      orderBy: { email: 'asc' },
-      take: 50,
-      select: {
-        id: true,
-        email: true,
-        fullName: true,
-        username: true,
-        roles: { select: { role: { select: { id: true, name: true, isSystem: true } } } },
-      },
-    });
+    const where = query
+      ? {
+          OR: [
+            { email: { contains: query, mode: 'insensitive' as const } },
+            { username: { contains: query, mode: 'insensitive' as const } },
+            { fullName: { contains: query, mode: 'insensitive' as const } },
+          ],
+        }
+      : undefined;
+    const [users, total] = await Promise.all([
+      this.prisma.user.findMany({
+        where,
+        orderBy: [{ email: 'asc' }, { id: 'asc' }],
+        skip,
+        take: limit,
+        select: {
+          id: true,
+          email: true,
+          fullName: true,
+          username: true,
+          roles: { select: { role: { select: { id: true, name: true, isSystem: true } } } },
+        },
+      }),
+      this.prisma.user.count({ where }),
+    ]);
+
+    return createPaginatedData(users, total, page, limit);
   }
 
   async createRole(actorId: string, dto: CreateRoleDto) {

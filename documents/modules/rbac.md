@@ -32,17 +32,24 @@ công khai thao tác khởi tạo này qua API.
 
 Tất cả endpoint bên dưới đều yêu cầu phiên đăng nhập hợp lệ và quyền tương ứng:
 
-| Phương thức   | Đường dẫn                               | Quyền                |
-| ------------- | --------------------------------------- | -------------------- |
-| GET           | `/admin/rbac/roles`                     | `roles/read`         |
-| POST          | `/admin/rbac/roles`                     | `roles/create`       |
-| PATCH         | `/admin/rbac/roles/:roleId`             | `roles/update`       |
-| DELETE        | `/admin/rbac/roles/:roleId`             | `roles/delete`       |
-| GET           | `/admin/rbac/permissions`               | `permissions/read`   |
-| POST          | `/admin/rbac/permissions`               | `permissions/manage` |
-| PATCH, DELETE | `/admin/rbac/permissions/:permissionId` | `permissions/manage` |
-| GET           | `/admin/rbac/users?search=...`          | `users/read`         |
-| PUT           | `/admin/rbac/users/:userId/roles`       | `users/assign_roles` |
+| Phương thức   | Đường dẫn                                      | Quyền                |
+| ------------- | ---------------------------------------------- | -------------------- |
+| GET           | `/admin/rbac/roles`                            | `roles/read`         |
+| POST          | `/admin/rbac/roles`                            | `roles/create`       |
+| PATCH         | `/admin/rbac/roles/:roleId`                    | `roles/update`       |
+| DELETE        | `/admin/rbac/roles/:roleId`                    | `roles/delete`       |
+| GET           | `/admin/rbac/permissions`                      | `permissions/read`   |
+| POST          | `/admin/rbac/permissions`                      | `permissions/manage` |
+| PATCH, DELETE | `/admin/rbac/permissions/:permissionId`        | `permissions/manage` |
+| GET           | `/admin/rbac/users?search=...&page=1&limit=10` | `users/read`         |
+| PUT           | `/admin/rbac/users/:userId/roles`              | `users/assign_roles` |
+
+Ba endpoint GET danh sách roles, permissions và users đều hỗ trợ `page` và
+`limit`. `page` mặc định là `1`, `limit` mặc định là `10` và được giới hạn tối
+đa ở `100`. Phần `data` của response có dạng `{ items, meta }`, trong đó
+`meta` gồm `page`, `total`, `perPage`, `totalPages`, `hasNextPage` và
+`hasPreviousPage`.
+Endpoint users vẫn hỗ trợ lọc theo `search`.
 
 Vai trò `admin` có thể quản lý các vai trò nghiệp vụ và gán vai trò cho người
 dùng. Vai trò `system-admin` có quyền `*/*`, được phép sửa vai trò hệ thống và

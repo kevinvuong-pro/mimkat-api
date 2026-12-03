@@ -15,6 +15,7 @@ import { RbacService } from '@/rbac/rbac.service';
 import { RbacGuard } from '@/common/guards/rbac.guard';
 import { CreateRoleDto } from '@/rbac/dto/create-role.dto';
 import { UpdateRoleDto } from '@/rbac/dto/update-role.dto';
+import { getPaginationParams } from '@/common/utils/pagination.util';
 import { AssignUserRolesDto } from '@/rbac/dto/assign-user-roles.dto';
 import { CreatePermissionDto } from '@/rbac/dto/create-permission.dto';
 import { UpdatePermissionDto } from '@/rbac/dto/update-permission.dto';
@@ -27,8 +28,9 @@ export class RbacController {
 
   @Get('roles')
   @RequirePermission('roles', 'read')
-  listRoles() {
-    return this.rbacService.listRoles();
+  listRoles(@Query('page') page?: string, @Query('limit') limit?: string) {
+    const pagination = getPaginationParams(Number(page), Number(limit));
+    return this.rbacService.listRoles(pagination);
   }
 
   @Post('roles')
@@ -55,8 +57,9 @@ export class RbacController {
 
   @Get('permissions')
   @RequirePermission('permissions', 'read')
-  listPermissions() {
-    return this.rbacService.listPermissions();
+  listPermissions(@Query('page') page?: string, @Query('limit') limit?: string) {
+    const pagination = getPaginationParams(Number(page), Number(limit));
+    return this.rbacService.listPermissions(pagination);
   }
 
   @Post('permissions')
@@ -83,8 +86,13 @@ export class RbacController {
 
   @Get('users')
   @RequirePermission('users', 'read')
-  listUsers(@Query('search') search?: string) {
-    return this.rbacService.listUsers(search);
+  listUsers(
+    @Query('search') search?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    const pagination = getPaginationParams(Number(page), Number(limit));
+    return this.rbacService.listUsers(search, pagination);
   }
 
   @Put('users/:userId/roles')

@@ -6,7 +6,7 @@ import { PrismaService } from '@/prisma/prisma.service';
 describe('RbacService', () => {
   let rbacService: RbacService;
   const prisma = {
-    user: { findUnique: jest.fn() },
+    user: { findUnique: jest.fn(), findMany: jest.fn(), count: jest.fn() },
     userRole: {
       findMany: jest.fn(),
       findUnique: jest.fn(),
@@ -14,8 +14,14 @@ describe('RbacService', () => {
       deleteMany: jest.fn(),
       createMany: jest.fn(),
     },
-    role: { findUnique: jest.fn(), findMany: jest.fn(), create: jest.fn(), update: jest.fn() },
-    permission: { findMany: jest.fn(), findUnique: jest.fn(), create: jest.fn() },
+    role: {
+      findUnique: jest.fn(),
+      findMany: jest.fn(),
+      count: jest.fn(),
+      create: jest.fn(),
+      update: jest.fn(),
+    },
+    permission: { findMany: jest.fn(), findUnique: jest.fn(), count: jest.fn(), create: jest.fn() },
     rolePermission: { findMany: jest.fn(), findFirst: jest.fn(), deleteMany: jest.fn() },
     $transaction: jest.fn(),
   };
@@ -28,6 +34,43 @@ describe('RbacService', () => {
     }).compile();
 
     rbacService = module.get<RbacService>(RbacService);
+  });
+
+  it('returns paginated RBAC roles, permissions, and users', async () => {
+    prisma.role.findMany.mockResolvedValue([{ id: 'role-id' }]);
+    prisma.role.count.mockResolvedValue(26);
+    prisma.permission.findMany.mockResolvedValue([{ id: 'permission-id' }]);
+    prisma.permission.count.mockResolvedValue(1);
+    prisma.user.findMany.mockResolvedValue([{ id: 'user-id' }]);
+    prisma.user.count.mockResolvedValue(1);
+
+    const pagination = { page: 2, limit: 25, skip: 25 };
+
+    await expect(rbacService.listRoles(pagination)).resolves.toEqual({
+      items: [{ id: 'role-id' }],
+      meta: {
+        page: 2,
+        total: 26,
+        perPage: 25,
+        totalPages: 2,
+        hasPreviousPage: true,
+        hasNextPage: false,
+      },
+    });
+    await expect(rbacService.listPermissions(pagination)).resolves.toMatchObject({
+      items: [{ id: 'permission-id' }],
+      meta: { page: 2, total: 1, perPage: 25, totalPages: 1 },
+    });
+    await expect(rbacService.listUsers(' user ', pagination)).resolves.toMatchObject({
+      items: [{ id: 'user-id' }],
+      meta: { page: 2, total: 1, perPage: 25, totalPages: 1 },
+    });
+    expect(prisma.user.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ skip: 25, take: 25 }),
+    );
+    expect(prisma.user.count).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.any(Object) }),
+    );
   });
 
   it('resolves permissions across the assigned roles', async () => {
