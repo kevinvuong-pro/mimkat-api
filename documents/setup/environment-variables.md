@@ -195,6 +195,17 @@ MAIL_PORT=587
 - Code hiện tại dùng `secure: false` nên phù hợp với port 587
 - Nếu muốn dùng port 465, cần thay đổi `secure: true` trong `mail.service.ts`
 
+### REQUIRE_EMAIL_VERIFICATION
+
+Điều khiển việc tài khoản đăng ký bằng email và mật khẩu có cần xác thực email trước khi đăng nhập hay không.
+
+```
+REQUIRE_EMAIL_VERIFICATION=true
+```
+
+- `true` (mặc định): gửi email xác thực; người dùng phải xác thực trước khi đăng nhập.
+- `false`: đánh dấu email đã xác thực ngay khi tạo tài khoản và không gửi email xác thực.
+
 ### MAIL_USER
 
 Địa chỉ email dùng để gửi email.
@@ -558,6 +569,7 @@ MAIL_HOST="smtp.gmail.com"
 MAIL_FROM="noreply@mimkat.com"
 MAIL_USER="your-email@gmail.com"
 MAIL_PASSWORD="your-app-password"
+REQUIRE_EMAIL_VERIFICATION=true
 
 # Redis
 REDIS_URL="redis://localhost:6379"

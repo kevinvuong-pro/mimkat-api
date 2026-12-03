@@ -147,6 +147,8 @@ export class AuthService {
 
   async register(registerDto: RegisterDto, frontendUrl: string) {
     const { email, password } = registerDto;
+    const requiresEmailVerification =
+      process.env.REQUIRE_EMAIL_VERIFICATION?.toLowerCase() !== 'false';
 
     // Check if email already exists
     const existingUser = await this.prisma.user.findUnique({ where: { email } });
@@ -156,18 +158,23 @@ export class AuthService {
     // Hash password with bcrypt (salt rounds = 12 provides strong security without significant performance impact)
     const hashedPassword = await bcrypt.hash(password, 12);
 
-    // Generate verification token
-    const verificationToken = crypto.randomBytes(32).toString('hex');
-    const verificationTokenDigest = crypto
-      .createHash('sha256')
-      .update(verificationToken)
-      .digest('hex');
+    const verification = requiresEmailVerification
+      ? (() => {
+          const expiry = new Date();
+          expiry.setHours(expiry.getHours() + 48);
 
-    // Token expires in 48 hours
-    const verificationTokenExpiry = new Date();
-    verificationTokenExpiry.setHours(verificationTokenExpiry.getHours() + 48);
+          const token = crypto.randomBytes(32).toString('hex');
 
-    // Create new user with verification fields
+          return {
+            token,
+            fields: {
+              verificationTokenExpiry: expiry,
+              verificationTokenDigest: crypto.createHash('sha256').update(token).digest('hex'),
+            },
+          };
+        })()
+      : undefined;
+
     await this.prisma.user.create({
       select: {
         id: true,
@@ -175,28 +182,28 @@ export class AuthService {
         createdAt: true,
       },
       data: {
-        email,
-        isEmailVerified: false,
-        verificationTokenExpiry,
-        password: hashedPassword,
-        verificationTokenDigest,
         roles: { create: { role: { connect: { name: 'user' } } } },
+        isEmailVerified: !requiresEmailVerification,
+        ...(verification?.fields ?? {}),
+        password: hashedPassword,
+        email,
       },
     });
 
-    // Enqueue verification email for background processing
-    try {
-      await this.mailQueueService.enqueueVerificationEmail({
-        email,
-        token: verificationToken,
-        frontendUrl,
-      });
-    } catch (error) {
-      // Keep registration successful even if queue enqueue fails
-      this.logger.error(
-        'Failed to enqueue verification email job',
-        error instanceof Error ? error.stack : String(error),
-      );
+    if (verification) {
+      try {
+        await this.mailQueueService.enqueueVerificationEmail({
+          email,
+          frontendUrl,
+          token: verification.token,
+        });
+      } catch (error) {
+        // Keep registration successful even if queue enqueue fails
+        this.logger.error(
+          'Failed to enqueue verification email job',
+          error instanceof Error ? error.stack : String(error),
+        );
+      }
     }
   }
 
