@@ -62,6 +62,20 @@ Không thể xóa các vai trò hệ thống, sửa vai trò `system-admin` ho�
 Quyền `*/*` được dành riêng cho vai trò hệ thống `system-admin`; kể cả
 `system-admin` cũng không thể gán quyền này cho vai trò tuỳ chỉnh.
 
+## Mở rộng roles và permissions
+
+Roles và permissions được lưu trong database. Có thể tạo role mới và tạo
+permission mới theo cặp `resource/action`, sau đó gán permission cho role và
+gán role cho người dùng mà không cần sửa code RBAC. Backend đọc các quyền đã
+gán từ database; giao diện quản trị cũng tải danh mục permissions từ API.
+
+Tuy nhiên, tạo permission không tự động bảo vệ một API hoặc chức năng mới.
+Muốn áp dụng permission cho endpoint, cần cấu hình endpoint đó yêu cầu quyền
+tương ứng bằng `@RequirePermission('resource', 'action')`. Nếu giao diện cần
+ẩn/hiện thao tác theo quyền này, cần bổ sung kiểm tra permission tương ứng ở
+frontend. Role và permission mới chỉ có tác dụng với những endpoint/chức năng
+đã được cấu hình kiểm tra quyền.
+
 Hiện tại, RBAC chỉ được áp dụng cho các endpoint quản lý nêu trên. Quyền truy
 cập các endpoint API hiện có vẫn giữ nguyên cho đến khi chúng được cấu hình
 yêu cầu quyền cụ thể.
