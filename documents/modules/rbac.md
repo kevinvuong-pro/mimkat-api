@@ -1,11 +1,193 @@
 # Phân quyền theo vai trò (RBAC)
 
-API sử dụng các model `Role`, `Permission`, `UserRole` và `RolePermission` trong
-`prisma/schema.prisma`. Mỗi quyền được xác định bằng cặp `resource/action`.
-Ví dụ, `roles/read` cho phép xem danh sách vai trò. `*/*` đại diện cho tất cả
-quyền và chỉ được dùng cho vai trò `system-admin`.
+## 1. Tổng quan về RBAC
 
-## Khởi tạo
+RBAC (Role-Based Access Control) là mô hình phân quyền dựa trên vai trò. Thay vì
+gán từng quyền riêng lẻ cho từng người dùng, hệ thống gom các quyền thành những
+nhóm gọi là Role, sau đó gán Role cho người dùng.
+
+RBAC trong hệ thống được xây dựng dựa trên bốn thành phần chính:
+
+- **User**: Người sử dụng hệ thống.
+- **Permission**: Quyền thực hiện một hành động trên một tài nguyên cụ thể.
+- **Role**: Một nhóm gồm nhiều Permission.
+- **UserRole và RolePermission**: Hai bảng trung gian dùng để liên kết User
+  với Role và Role với Permission.
+
+Có thể hình dung mối quan hệ này như sau:
+
+```text
+                         USER
+                          |
+                          | N-N
+                          |
+                       USER_ROLE
+                          |
+                          |
+                         ROLE
+                          |
+                          | N-N
+                          |
+                    ROLE_PERMISSION
+                          |
+                          |
+                      PERMISSION
+```
+
+### 1.1. Permission - Quyền thực hiện hành động
+
+Permission xác định một người dùng được phép thực hiện hành động gì trên tài
+nguyên nào.
+
+Mỗi Permission được xác định bằng cặp `resource/action`:
+
+- `resource`: Tài nguyên cần truy cập, ví dụ `users`, `roles`, `posts`.
+- `action`: Hành động được phép thực hiện, ví dụ `read`, `create`, `update`,
+  `delete`.
+
+Ví dụ:
+
+| Resource | Action | Permission     | Ý nghĩa                  |
+| -------- | ------ | -------------- | ------------------------ |
+| users    | read   | `users/read`   | Xem thông tin người dùng |
+| users    | create | `users/create` | Tạo người dùng           |
+| users    | update | `users/update` | Cập nhật người dùng      |
+| users    | delete | `users/delete` | Xóa người dùng           |
+| roles    | read   | `roles/read`   | Xem danh sách vai trò    |
+| roles    | create | `roles/create` | Tạo vai trò              |
+| roles    | update | `roles/update` | Cập nhật vai trò         |
+| roles    | delete | `roles/delete` | Xóa vai trò              |
+| posts    | read   | `posts/read`   | Xem bài viết             |
+| posts    | create | `posts/create` | Tạo bài viết             |
+| posts    | update | `posts/update` | Cập nhật bài viết        |
+| posts    | delete | `posts/delete` | Xóa bài viết             |
+
+Ví dụ, Permission `users/delete` có nghĩa là người dùng sở hữu quyền này được
+phép thực hiện chức năng xóa người dùng, trong phạm vi mà backend cho phép.
+
+Lưu ý: Permission chỉ đại diện cho quyền truy cập một chức năng, không tự tạo
+ra chức năng đó. Nếu backend chưa có API hoặc business logic tương ứng thì
+việc tạo Permission trong database không khiến chức năng mới xuất hiện.
+
+### 1.2. Role - Nhóm các Permission
+
+Role là một tập hợp các Permission được gom lại theo mục đích sử dụng.
+
+Thay vì phải gán từng Permission riêng lẻ cho từng người dùng, hệ thống chỉ
+cần gán một Role chứa những Permission tương ứng.
+
+Ví dụ, hệ thống có ba Role mặc định:
+
+**system-admin**
+
+Đây là vai trò quản trị viên hệ thống, sở hữu toàn bộ quyền thông qua
+Permission đặc biệt `*/*`.
+
+**admin**
+
+Đây là vai trò quản trị viên thông thường, được cấp các quyền cần thiết để
+quản lý hệ thống, người dùng và các chức năng nghiệp vụ theo Permission được
+gán.
+
+Ví dụ:
+
+- `users/read`
+- `users/create`
+- `users/update`
+- `roles/read`
+- `roles/create`
+- `roles/update`
+- `permissions/read`
+- `users/assign_roles`
+
+**user**
+
+Đây là vai trò người dùng thông thường, chỉ được cấp các quyền cơ bản để sử
+dụng hệ thống.
+
+Ví dụ:
+
+- `posts/read`
+- `posts/create`
+- `users/read`
+
+Các Permission thực tế của từng Role được quản lý trong database và có thể
+được thay đổi thông qua API quản trị RBAC.
+
+### 1.3. User - Được gán một hoặc nhiều Role
+
+Một người dùng có thể sở hữu một hoặc nhiều Role. Quyền thực tế của người dùng
+được tổng hợp từ tất cả Permission thuộc những Role mà người đó đang sở hữu.
+
+Ví dụ:
+
+Người dùng A được gán hai Role:
+
+```text
+User A
+  |
+  |-- admin
+  |
+  |-- user
+```
+
+Giả sử:
+
+- Role `admin` có các quyền `users/read`, `users/create`,
+  `users/update`.
+- Role `user` có các quyền `posts/read`, `posts/create`.
+
+Khi đó, User A có tập hợp quyền:
+
+```text
+users/read
+users/create
+users/update
+posts/read
+posts/create
+```
+
+Nếu nhiều Role có cùng một Permission thì quyền đó chỉ cần được tính một lần.
+
+Về mặt logic:
+
+```text
+Permissions(User) =
+  Union(Permissions(Role 1), Permissions(Role 2), ...)
+```
+
+Nói cách khác:
+
+- Permission xác định người dùng được phép làm gì.
+- Role là tập hợp các Permission.
+- User được gán Role để nhận các Permission tương ứng.
+
+Đây chính là nguyên tắc cốt lõi của RBAC.
+
+## 2. Cấu trúc dữ liệu RBAC
+
+API sử dụng các model `Role`, `Permission`, `UserRole` và
+`RolePermission` trong `prisma/schema.prisma`.
+
+Các model có mối quan hệ như sau:
+
+| Model                       | Quan hệ | Ý nghĩa                                   |
+| --------------------------- | ------- | ----------------------------------------- |
+| User - UserRole             | 1-N     | Một User có thể có nhiều bản ghi gán Role |
+| Role - UserRole             | 1-N     | Một Role có thể được gán cho nhiều User   |
+| Role - RolePermission       | 1-N     | Một Role có thể chứa nhiều Permission     |
+| Permission - RolePermission | 1-N     | Một Permission có thể thuộc nhiều Role    |
+
+Do đó:
+
+- User và Role có quan hệ N-N thông qua `UserRole`.
+- Role và Permission có quan hệ N-N thông qua `RolePermission`.
+
+Việc sử dụng các model trung gian tường minh cho phép hệ thống quản lý thêm
+thông tin liên quan đến quá trình gán quyền, chẳng hạn như người thực hiện
+việc gán Role và thời điểm gán Role.
+
+## 3. Khởi tạo
 
 Chạy migration Prisma `20261203000000_add_rbac`. Migration này tạo các vai trò
 mặc định `system-admin`, `admin`, `user` cùng danh mục quyền quản trị RBAC ban
@@ -28,7 +210,7 @@ ON CONFLICT DO NOTHING;
 Thay địa chỉ email ví dụ bằng email của tài khoản quản trị đã xác minh. Không
 công khai thao tác khởi tạo này qua API.
 
-## API quản lý
+## 4. API quản lý
 
 Tất cả endpoint bên dưới đều yêu cầu phiên đăng nhập hợp lệ và quyền tương ứng:
 
@@ -49,32 +231,164 @@ Ba endpoint GET danh sách roles, permissions và users đều hỗ trợ `page`
 đa ở `100`. Phần `data` của response có dạng `{ items, meta }`, trong đó
 `meta` gồm `page`, `total`, `perPage`, `totalPages`, `hasNextPage` và
 `hasPreviousPage`.
+
 Endpoint users vẫn hỗ trợ lọc theo `search`.
 
+### 4.1. Quy tắc phân quyền quản trị
+
 Vai trò `admin` có thể quản lý các vai trò nghiệp vụ và gán vai trò cho người
-dùng. Vai trò `system-admin` có quyền `*/*`, được phép sửa vai trò hệ thống và
-cần thiết khi muốn cấp quyền vượt quá quyền hiện có của người thực hiện. API
-ngăn quản trị viên không phải `system-admin` cấp quyền mà họ không có, sửa vai
-trò hệ thống hoặc thay đổi vai trò của người dùng đang có quyền cao hơn họ.
-Không thể xóa các vai trò hệ thống, sửa vai trò `system-admin` hoặc gỡ quyền
-`system-admin` cuối cùng khỏi hệ thống.
+dùng.
+
+Vai trò `system-admin` có quyền `*/*`, được phép sửa vai trò hệ thống và cần
+thiết khi muốn cấp quyền vượt quá quyền hiện có của người thực hiện.
+
+API áp dụng các quy tắc bảo vệ sau:
+
+- Quản trị viên không phải `system-admin` không được cấp những quyền mà chính
+  họ không sở hữu.
+- Quản trị viên không phải `system-admin` không được sửa vai trò hệ thống.
+- Quản trị viên không được thay đổi vai trò của người dùng đang có quyền cao
+  hơn họ.
+- Không thể xóa các vai trò hệ thống.
+- Không thể sửa vai trò `system-admin`.
+- Không thể gỡ quyền `system-admin` cuối cùng khỏi hệ thống.
 
 Quyền `*/*` được dành riêng cho vai trò hệ thống `system-admin`; kể cả
-`system-admin` cũng không thể gán quyền này cho vai trò tuỳ chỉnh.
+`system-admin` cũng không thể gán quyền này cho vai trò tùy chỉnh.
 
-## Mở rộng roles và permissions
+## 5. Mở rộng roles và permissions
 
-Roles và permissions được lưu trong database. Có thể tạo role mới và tạo
-permission mới theo cặp `resource/action`, sau đó gán permission cho role và
-gán role cho người dùng mà không cần sửa code RBAC. Backend đọc các quyền đã
-gán từ database; giao diện quản trị cũng tải danh mục permissions từ API.
+### 5.1. Tạo Role mới
 
-Tuy nhiên, tạo permission không tự động bảo vệ một API hoặc chức năng mới.
-Muốn áp dụng permission cho endpoint, cần cấu hình endpoint đó yêu cầu quyền
-tương ứng bằng `@RequirePermission('resource', 'action')`. Nếu giao diện cần
-ẩn/hiện thao tác theo quyền này, cần bổ sung kiểm tra permission tương ứng ở
-frontend. Role và permission mới chỉ có tác dụng với những endpoint/chức năng
-đã được cấu hình kiểm tra quyền.
+Roles được lưu trong database nên hệ thống có thể tạo thêm Role mà không cần
+sửa code RBAC.
+
+Ví dụ, quản trị viên tạo Role:
+
+```text
+Role: CONTENT_MANAGER
+```
+
+Sau đó gán các Permission:
+
+```text
+posts/read
+posts/create
+posts/update
+posts/delete
+```
+
+Cuối cùng, gán Role `CONTENT_MANAGER` cho một hoặc nhiều người dùng.
+
+Những người dùng sở hữu Role này sẽ tự động nhận các Permission tương ứng.
+
+Backend không cần định nghĩa trước tên Role `CONTENT_MANAGER`. Việc tạo Role,
+gán Permission cho Role và gán Role cho User đều được quản lý thông qua
+database.
+
+### 5.2. Tạo Permission mới
+
+Permission được xác định bằng cặp `resource/action`, do đó hệ thống có thể tạo
+Permission mới trong database.
+
+Ví dụ:
+
+```text
+products/export
+```
+
+Permission này thể hiện quyền xuất dữ liệu sản phẩm.
+
+Tuy nhiên, cần phân biệt hai trường hợp:
+
+**Trường hợp 1: Chức năng đã tồn tại trong backend**
+
+Nếu backend đã có API xuất dữ liệu sản phẩm và endpoint đó đã được cấu hình
+yêu cầu Permission `products/export`, quản trị viên chỉ cần tạo Permission
+trong database và gán nó cho Role phù hợp.
+
+Không cần sửa code backend.
+
+**Trường hợp 2: Chức năng chưa tồn tại trong backend**
+
+Nếu backend chưa có API hoặc business logic xuất dữ liệu sản phẩm thì chỉ tạo
+Permission `products/export` trong database là chưa đủ.
+
+Cần phát triển chức năng tương ứng trong backend, sau đó cấu hình endpoint yêu
+cầu Permission `products/export`.
+
+Nói cách khác:
+
+- Role quyết định nhóm quyền của người dùng.
+- Permission quyết định người dùng được phép thực hiện hành động nào.
+- Backend triển khai chức năng và kiểm tra Permission trước khi cho phép thực
+  hiện hành động.
+
+Permission không tự tạo ra API hoặc chức năng mới.
+
+### 5.3. Phân chia trách nhiệm giữa backend và database
+
+RBAC sử dụng cơ chế phân quyền động, nhưng backend vẫn chịu trách nhiệm định
+nghĩa và thực thi các chức năng của hệ thống.
+
+Có thể phân chia trách nhiệm như sau:
+
+**Backend Source Code**
+
+- Định nghĩa các API và business logic.
+- Xác định Permission mà từng endpoint yêu cầu.
+- Kiểm tra quyền truy cập thông qua Authorization Service.
+- Định nghĩa danh mục Permission hợp lệ mà hệ thống hỗ trợ.
+
+**Database**
+
+- Lưu trữ danh sách Role.
+- Lưu trữ danh sách Permission.
+- Quản lý Permission được gán cho từng Role.
+- Quản lý Role được gán cho từng User.
+
+**Admin**
+
+- Tạo và quản lý Role.
+- Gán Permission cho Role.
+- Gán Role cho User.
+- Điều chỉnh quyền truy cập mà không cần sửa code backend.
+
+Vì vậy, không cần cập nhật code mỗi khi tạo Role mới hoặc thay đổi Permission
+được gán cho Role.
+
+Tuy nhiên, nếu muốn bổ sung một chức năng API mới hoặc một hành động mới mà
+backend chưa hỗ trợ thì vẫn cần cập nhật code để triển khai chức năng và kiểm
+tra Permission tương ứng.
+
+### 5.4. Cấu hình Permission cho endpoint
+
+Muốn áp dụng Permission cho endpoint, cần cấu hình endpoint đó yêu cầu quyền
+tương ứng bằng:
+
+```typescript
+@RequirePermission('resource', 'action')
+```
+
+Ví dụ:
+
+```typescript
+@RequirePermission('products', 'export')
+```
+
+Khi người dùng gọi endpoint, Authorization Service sẽ kiểm tra xem người
+dùng có Permission `products/export` thông qua các Role đang sở hữu hay không.
+
+Nếu có quyền, request được tiếp tục xử lý.
+
+Nếu không có quyền, backend từ chối request.
+
+Nếu giao diện cần ẩn/hiện thao tác theo quyền này, cần bổ sung kiểm tra
+Permission tương ứng ở frontend. Tuy nhiên, frontend chỉ hỗ trợ trải nghiệm
+người dùng; backend vẫn là nơi quyết định quyền truy cập cuối cùng.
+
+Role và Permission mới chỉ có tác dụng với những endpoint/chức năng đã được
+cấu hình kiểm tra quyền.
 
 Hiện tại, RBAC chỉ được áp dụng cho các endpoint quản lý nêu trên. Quyền truy
 cập các endpoint API hiện có vẫn giữ nguyên cho đến khi chúng được cấu hình
