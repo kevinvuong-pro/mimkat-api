@@ -26,7 +26,7 @@ export class NotificationsController {
   @Post('devices')
   @RequirePermission('notifications', 'manage_devices')
   registerToken(@CurrentUser() user: UserPayload, @Body() dto: RegisterFcmTokenDto) {
-    return this.notificationsService.registerToken(user.id, dto);
+    return this.notificationsService.registerToken(user.id, user.sessionId, dto);
   }
 
   @Delete('devices')

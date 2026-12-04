@@ -8,14 +8,12 @@ import {
   MinLength,
   IsOptional,
   ArrayMaxSize,
-  ArrayMinSize,
 } from 'class-validator';
 
 import type { Prisma } from '@/generated/prisma/client';
 
 export class CreateNotificationDto {
   @IsArray()
-  @ArrayMinSize(1)
   @ArrayMaxSize(500)
   @IsUUID('4', { each: true })
   userIds!: string[];
@@ -26,9 +24,9 @@ export class CreateNotificationDto {
   title!: string;
 
   @IsString()
-  @IsOptional()
+  @MinLength(1)
   @MaxLength(4000)
-  body?: string;
+  body!: string;
 
   @IsString()
   @Matches(/^[a-z0-9._-]{1,60}$/)

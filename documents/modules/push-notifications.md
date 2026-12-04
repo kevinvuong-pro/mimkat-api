@@ -34,13 +34,13 @@ See each repository's `.env.example` for the expected variable names. Push is di
 
 All endpoints require an authenticated session and use the standard success response envelope.
 
-| Method   | Path                                  | Permission                     | Purpose                                              |
-| -------- | ------------------------------------- | ------------------------------ | ---------------------------------------------------- |
-| `POST`   | `/notifications/devices`              | `notifications/manage_devices` | Upsert the caller's FCM token                        |
-| `DELETE` | `/notifications/devices`              | `notifications/manage_devices` | Revoke the caller's token                            |
-| `GET`    | `/notifications?page=1&limit=10`      | `notifications/read`           | Return the caller's paginated inbox                  |
-| `PATCH`  | `/notifications/:notificationId/read` | `notifications/read`           | Mark an owned notification as read                   |
-| `POST`   | `/admin/notifications`                | `notifications/create`         | Save and deliver a message to up to 500 active users |
+| Method   | Path                                  | Permission                     | Purpose                                                                                                       |
+| -------- | ------------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| `POST`   | `/notifications/devices`              | `notifications/manage_devices` | Upsert the caller's FCM token                                                                                 |
+| `DELETE` | `/notifications/devices`              | `notifications/manage_devices` | Revoke the caller's token                                                                                     |
+| `GET`    | `/notifications?page=1&limit=10`      | `notifications/read`           | Return the caller's paginated inbox                                                                           |
+| `PATCH`  | `/notifications/:notificationId/read` | `notifications/read`           | Mark an owned notification as read                                                                            |
+| `POST`   | `/admin/notifications`                | `notifications/create`         | Send to up to 500 selected active users, or all active users with a valid FCM session when `userIds` is empty |
 
 Example request to register a browser:
 
@@ -66,6 +66,6 @@ Example send request:
 }
 ```
 
-`url`, when present, must be a same-origin path beginning with one `/` and is limited to 256 characters. The API persists inbox entries even when a recipient has no active device. FCM previews are limited to 500 characters; the inbox retains the full message. FCM deliveries are recorded independently; invalid registration tokens are revoked, and transient errors retry with exponential delay up to five attempts. A scheduled worker reclaims deliveries left in `PROCESSING` by an interrupted worker.
+`userIds` is required. Leave it empty to broadcast to every active user with a non-revoked FCM token associated with a live session. When specific users are selected, the API also saves inbox entries for them if they have no active device. `title`, `type`, and `body` are required. `url`, when present, must be a same-origin path beginning with one `/` and is limited to 256 characters. FCM previews are limited to 500 characters; the inbox retains the full message. FCM tokens are bound to their registering session, so logging out or deleting that session removes the token and its pending deliveries. Invalid registration tokens are revoked, and transient delivery errors retry with exponential delay up to five attempts. A scheduled worker reclaims deliveries left in `PROCESSING` by an interrupted worker.
 
 The admin app's **Notifications** page requires `notifications/read` to view its inbox and `notifications/create` (plus `users/read` for recipient selection) to compose a message. The client app's **Notifications** page provides the inbox and browser opt-in controls.

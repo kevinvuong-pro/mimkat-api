@@ -155,6 +155,8 @@ model Session {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  fcmTokens FcmToken[]
+
   @@index([expiresAt])
   @@index([userId, lastUsedAt])
   @@index([absoluteExpiresAt])
@@ -175,7 +177,8 @@ model FcmToken {
   id String @id @default(uuid())
 
   // User Relation
-  userId String
+  userId    String
+  sessionId String
 
   // Firebase Registration Token
   token    String       @unique
@@ -197,10 +200,12 @@ model FcmToken {
 
   // Relations
   user       User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session    Session                @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   deliveries NotificationDelivery[]
 
   @@index([userId])
   @@index([userId, revokedAt])
+  @@index([sessionId])
   @@map("fcm_tokens")
 }
 

@@ -1,16 +1,14 @@
+-- CreateEnum
 CREATE TYPE "PushPlatform" AS ENUM ('WEB', 'IOS', 'ANDROID');
 
-CREATE TYPE "NotificationDeliveryStatus" AS ENUM (
-    'FAILED',
-    'PENDING',
-    'ACCEPTED',
-    'PROCESSING',
-    'INVALID_TOKEN'
-);
+-- CreateEnum
+CREATE TYPE "NotificationDeliveryStatus" AS ENUM ('FAILED', 'PENDING', 'ACCEPTED', 'PROCESSING', 'INVALID_TOKEN');
 
+-- CreateTable
 CREATE TABLE "fcm_tokens" (
     "id" TEXT NOT NULL,
     "userId" TEXT NOT NULL,
+    "sessionId" TEXT NOT NULL,
     "token" TEXT NOT NULL,
     "platform" "PushPlatform" NOT NULL DEFAULT 'WEB',
     "deviceName" TEXT,
@@ -25,6 +23,7 @@ CREATE TABLE "fcm_tokens" (
     CONSTRAINT "fcm_tokens_pkey" PRIMARY KEY ("id")
 );
 
+-- CreateTable
 CREATE TABLE "notifications" (
     "id" TEXT NOT NULL,
     "userId" TEXT NOT NULL,
@@ -41,6 +40,7 @@ CREATE TABLE "notifications" (
     CONSTRAINT "notifications_pkey" PRIMARY KEY ("id")
 );
 
+-- CreateTable
 CREATE TABLE "notification_deliveries" (
     "id" TEXT NOT NULL,
     "notificationId" TEXT NOT NULL,
@@ -59,34 +59,53 @@ CREATE TABLE "notification_deliveries" (
     CONSTRAINT "notification_deliveries_pkey" PRIMARY KEY ("id")
 );
 
+-- CreateIndex
 CREATE UNIQUE INDEX "fcm_tokens_token_key" ON "fcm_tokens"("token");
-CREATE INDEX "fcm_tokens_userId_idx" ON "fcm_tokens"("userId");
-CREATE INDEX "fcm_tokens_userId_revokedAt_idx" ON "fcm_tokens"("userId", "revokedAt");
-CREATE UNIQUE INDEX "notifications_userId_dedupKey_key" ON "notifications"("userId", "dedupKey");
-CREATE INDEX "notifications_userId_createdAt_idx" ON "notifications"("userId", "createdAt");
-CREATE INDEX "notifications_userId_readAt_createdAt_idx" ON "notifications"("userId", "readAt", "createdAt");
-CREATE UNIQUE INDEX "notification_deliveries_notificationId_fcmTokenId_key"
-    ON "notification_deliveries"("notificationId", "fcmTokenId");
-CREATE INDEX "notification_deliveries_status_nextAttemptAt_idx"
-    ON "notification_deliveries"("status", "nextAttemptAt");
-CREATE INDEX "notification_deliveries_fcmTokenId_status_idx"
-    ON "notification_deliveries"("fcmTokenId", "status");
 
-ALTER TABLE "fcm_tokens"
-    ADD CONSTRAINT "fcm_tokens_userId_fkey"
-    FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-ALTER TABLE "notifications"
-    ADD CONSTRAINT "notifications_userId_fkey"
-    FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-ALTER TABLE "notifications"
-    ADD CONSTRAINT "notifications_actorId_fkey"
-    FOREIGN KEY ("actorId") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
-ALTER TABLE "notification_deliveries"
-    ADD CONSTRAINT "notification_deliveries_notificationId_fkey"
-    FOREIGN KEY ("notificationId") REFERENCES "notifications"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-ALTER TABLE "notification_deliveries"
-    ADD CONSTRAINT "notification_deliveries_fcmTokenId_fkey"
-    FOREIGN KEY ("fcmTokenId") REFERENCES "fcm_tokens"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+-- CreateIndex
+CREATE INDEX "fcm_tokens_userId_idx" ON "fcm_tokens"("userId");
+
+-- CreateIndex
+CREATE INDEX "fcm_tokens_userId_revokedAt_idx" ON "fcm_tokens"("userId", "revokedAt");
+
+-- CreateIndex
+CREATE INDEX "fcm_tokens_sessionId_idx" ON "fcm_tokens"("sessionId");
+
+-- CreateIndex
+CREATE INDEX "notifications_userId_createdAt_idx" ON "notifications"("userId", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "notifications_userId_readAt_createdAt_idx" ON "notifications"("userId", "readAt", "createdAt");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "notifications_userId_dedupKey_key" ON "notifications"("userId", "dedupKey");
+
+-- CreateIndex
+CREATE INDEX "notification_deliveries_status_nextAttemptAt_idx" ON "notification_deliveries"("status", "nextAttemptAt");
+
+-- CreateIndex
+CREATE INDEX "notification_deliveries_fcmTokenId_status_idx" ON "notification_deliveries"("fcmTokenId", "status");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "notification_deliveries_notificationId_fcmTokenId_key" ON "notification_deliveries"("notificationId", "fcmTokenId");
+
+-- AddForeignKey
+ALTER TABLE "fcm_tokens" ADD CONSTRAINT "fcm_tokens_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "fcm_tokens" ADD CONSTRAINT "fcm_tokens_sessionId_fkey" FOREIGN KEY ("sessionId") REFERENCES "sessions"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "notifications" ADD CONSTRAINT "notifications_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "notifications" ADD CONSTRAINT "notifications_actorId_fkey" FOREIGN KEY ("actorId") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "notification_deliveries" ADD CONSTRAINT "notification_deliveries_notificationId_fkey" FOREIGN KEY ("notificationId") REFERENCES "notifications"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "notification_deliveries" ADD CONSTRAINT "notification_deliveries_fcmTokenId_fkey" FOREIGN KEY ("fcmTokenId") REFERENCES "fcm_tokens"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 INSERT INTO "permissions" ("id", "action", "resource", "description", "updatedAt")
 VALUES

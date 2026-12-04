@@ -2,9 +2,9 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { Logger, Injectable, NotFoundException } from '@nestjs/common';
 
 import { PrismaService } from '@/prisma/prisma.service';
-import { NotificationDeliveryStatus } from '@/generated/prisma/client';
 import { RegisterFcmTokenDto } from '@/notifications/dto/register-fcm-token.dto';
 import { CreateNotificationDto } from '@/notifications/dto/create-notification.dto';
+import { type Prisma, NotificationDeliveryStatus } from '@/generated/prisma/client';
 import { FirebaseMessagingService } from '@/notifications/firebase-messaging.service';
 import { createPaginatedData, type PaginationParams } from '@/common/utils/pagination.util';
 
@@ -20,10 +20,11 @@ export class NotificationsService {
     private readonly firebaseMessaging: FirebaseMessagingService,
   ) {}
 
-  async registerToken(userId: string, dto: RegisterFcmTokenDto) {
+  async registerToken(userId: string, sessionId: string, dto: RegisterFcmTokenDto) {
     const now = new Date();
     const tokenData = {
       userId,
+      sessionId,
       lastUsedAt: now,
       revokedAt: null,
       platform: dto.platform,
@@ -117,18 +118,39 @@ export class NotificationsService {
 
   async createForUsers(actorId: string, dto: CreateNotificationDto) {
     const userIds = [...new Set(dto.userIds)];
-    const recipients = await this.prisma.user.findMany({
-      select: { id: true },
-      where: { id: { in: userIds }, isActive: true },
-    });
-    if (recipients.length !== userIds.length) {
-      throw new NotFoundException('One or more active users were not found');
-    }
-
+    const now = new Date();
+    const tokenFilter: Prisma.FcmTokenWhereInput = {
+      revokedAt: null,
+      user: { isActive: true },
+      session: {
+        is: {
+          expiresAt: { gt: now },
+          absoluteExpiresAt: { gt: now },
+        },
+      },
+      ...(userIds.length ? { userId: { in: userIds } } : {}),
+    };
     const tokens = await this.prisma.fcmToken.findMany({
       select: { id: true, userId: true },
-      where: { userId: { in: userIds }, revokedAt: null },
+      where: tokenFilter,
     });
+
+    let recipients: { id: string }[];
+
+    if (userIds.length) {
+      recipients = await this.prisma.user.findMany({
+        select: { id: true },
+        where: { id: { in: userIds }, isActive: true },
+      });
+      if (recipients.length !== userIds.length) {
+        throw new NotFoundException('One or more active users were not found');
+      }
+    } else {
+      recipients = [...new Set(tokens.map(({ userId }) => userId))].map((id) => ({ id }));
+    }
+
+    if (!recipients.length) return { created: 0 };
+
     const tokensByUser = new Map<string, { id: string }[]>();
     for (const token of tokens) {
       const userTokens = tokensByUser.get(token.userId) ?? [];
@@ -136,27 +158,31 @@ export class NotificationsService {
       tokensByUser.set(token.userId, userTokens);
     }
 
-    const records = await this.prisma.$transaction(
-      recipients.map(({ id: userId }) =>
-        this.prisma.notification.create({
-          select: { id: true },
-          data: {
-            userId,
-            actorId,
-            url: dto.url,
-            body: dto.body,
-            type: dto.type,
-            title: dto.title,
-            metadata: dto.metadata,
-            deliveries: {
-              create: (tokensByUser.get(userId) ?? []).map(({ id: fcmTokenId }) => ({
-                fcmTokenId,
-              })),
-            },
-          },
-        }),
-      ),
-    );
+    const records = await this.prisma.$transaction(async (transaction) => {
+      const notifications = await transaction.notification.createManyAndReturn({
+        select: { id: true, userId: true },
+        data: recipients.map(({ id: userId }) => ({
+          userId,
+          actorId,
+          url: dto.url,
+          body: dto.body,
+          type: dto.type,
+          title: dto.title,
+          metadata: dto.metadata,
+        })),
+      });
+      const deliveries = notifications.flatMap(({ id: notificationId, userId }) =>
+        (tokensByUser.get(userId) ?? []).map(({ id: fcmTokenId }) => ({
+          fcmTokenId,
+          notificationId,
+        })),
+      );
+      if (deliveries.length) {
+        await transaction.notificationDelivery.createMany({ data: deliveries });
+      }
+
+      return notifications;
+    });
 
     void this.processDueDeliveries().catch((error: unknown) => {
       this.logger.error('Failed to start notification delivery processing', error);

@@ -21,12 +21,14 @@ describe('NotificationsService', () => {
       updateMany: jest.fn(),
       findFirst: jest.fn(),
       create: jest.fn(),
+      createManyAndReturn: jest.fn(),
     },
     notificationDelivery: {
       findMany: jest.fn(),
       updateMany: jest.fn(),
       findUnique: jest.fn(),
       update: jest.fn(),
+      createMany: jest.fn(),
     },
     user: { findMany: jest.fn() },
     $transaction: jest.fn(),
@@ -57,7 +59,7 @@ describe('NotificationsService', () => {
     prisma.fcmToken.findUnique.mockResolvedValue(null);
     prisma.fcmToken.upsert.mockResolvedValue({ id: 'token-id', platform: 'WEB' });
 
-    await service.registerToken('user-id', {
+    await service.registerToken('user-id', 'session-id', {
       token: 'firebase-registration-token-value',
       platform: 'WEB',
     });
@@ -65,8 +67,12 @@ describe('NotificationsService', () => {
     expect(prisma.fcmToken.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { token: 'firebase-registration-token-value' },
-        create: expect.objectContaining({ userId: 'user-id' }),
-        update: expect.objectContaining({ userId: 'user-id', revokedAt: null }),
+        create: expect.objectContaining({ userId: 'user-id', sessionId: 'session-id' }),
+        update: expect.objectContaining({
+          userId: 'user-id',
+          sessionId: 'session-id',
+          revokedAt: null,
+        }),
       }),
     );
   });
@@ -76,7 +82,7 @@ describe('NotificationsService', () => {
     prisma.fcmToken.upsert.mockResolvedValue({ id: 'token-id', platform: 'WEB' });
     prisma.notificationDelivery.updateMany.mockResolvedValue({ count: 1 });
 
-    await service.registerToken('new-user', {
+    await service.registerToken('new-user', 'new-session', {
       token: 'firebase-registration-token-value',
       platform: 'WEB',
     });
@@ -96,7 +102,9 @@ describe('NotificationsService', () => {
       }),
     );
     expect(prisma.fcmToken.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({ update: expect.objectContaining({ userId: 'new-user' }) }),
+      expect.objectContaining({
+        update: expect.objectContaining({ userId: 'new-user', sessionId: 'new-session' }),
+      }),
     );
   });
 
@@ -120,13 +128,16 @@ describe('NotificationsService', () => {
   it('stores notifications for unique active recipients even if push is not configured', async () => {
     prisma.user.findMany.mockResolvedValue([{ id: 'user-a' }]);
     prisma.fcmToken.findMany.mockResolvedValue([]);
-    prisma.notification.create.mockResolvedValue({ id: 'notification-id' });
+    prisma.notification.createManyAndReturn.mockResolvedValue([
+      { id: 'notification-id', userId: 'user-a' },
+    ]);
     firebaseMessaging.isConfigured.mockReturnValue(false);
 
     await expect(
       service.createForUsers('admin-id', {
         userIds: ['user-a', 'user-a'],
         title: 'Update',
+        body: 'Message',
         type: 'announcement',
       }),
     ).resolves.toEqual({ created: 1 });
@@ -135,16 +146,76 @@ describe('NotificationsService', () => {
       where: { id: { in: ['user-a'] }, isActive: true },
       select: { id: true },
     });
-    expect(prisma.notification.create).toHaveBeenCalledWith(
+    expect(prisma.notification.createManyAndReturn).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({
-          userId: 'user-a',
-          actorId: 'admin-id',
-          deliveries: { create: [] },
+        data: [expect.objectContaining({ userId: 'user-a', actorId: 'admin-id', body: 'Message' })],
+      }),
+    );
+    expect(prisma.notificationDelivery.createMany).not.toHaveBeenCalled();
+    expect(firebaseMessaging.send).not.toHaveBeenCalled();
+  });
+
+  it('broadcasts to unique active users with a valid FCM session', async () => {
+    prisma.fcmToken.findMany.mockResolvedValue([
+      { id: 'token-a', userId: 'user-a' },
+      { id: 'token-b', userId: 'user-a' },
+      { id: 'token-c', userId: 'user-b' },
+    ]);
+    prisma.notification.createManyAndReturn.mockResolvedValue([
+      { id: 'notification-a', userId: 'user-a' },
+      { id: 'notification-b', userId: 'user-b' },
+    ]);
+    firebaseMessaging.isConfigured.mockReturnValue(false);
+
+    await expect(
+      service.createForUsers('admin-id', {
+        userIds: [],
+        title: 'Update',
+        body: 'Message',
+        type: 'announcement',
+      }),
+    ).resolves.toEqual({ created: 2 });
+
+    expect(prisma.fcmToken.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          revokedAt: null,
+          user: { isActive: true },
+          session: expect.any(Object),
         }),
       }),
     );
-    expect(firebaseMessaging.send).not.toHaveBeenCalled();
+    expect(prisma.notification.createManyAndReturn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.arrayContaining([
+          expect.objectContaining({ userId: 'user-a' }),
+          expect.objectContaining({ userId: 'user-b' }),
+        ]),
+      }),
+    );
+    expect(prisma.notificationDelivery.createMany).toHaveBeenCalledWith({
+      data: [
+        { notificationId: 'notification-a', fcmTokenId: 'token-a' },
+        { notificationId: 'notification-a', fcmTokenId: 'token-b' },
+        { notificationId: 'notification-b', fcmTokenId: 'token-c' },
+      ],
+    });
+  });
+
+  it('does not create notifications when broadcasting with no active FCM sessions', async () => {
+    prisma.fcmToken.findMany.mockResolvedValue([]);
+
+    await expect(
+      service.createForUsers('admin-id', {
+        userIds: [],
+        title: 'Update',
+        body: 'Message',
+        type: 'announcement',
+      }),
+    ).resolves.toEqual({ created: 0 });
+
+    expect(prisma.notification.createManyAndReturn).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
   it('retries transient FCM failures with a delayed pending status', async () => {
