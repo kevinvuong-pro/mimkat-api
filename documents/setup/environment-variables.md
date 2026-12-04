@@ -290,7 +290,54 @@ Chuỗi kết nối Redis dùng cho BullMQ.
 REDIS_URL="redis://localhost:6379"
 ```
 
-## 6. CORS (Cross-Origin Resource Sharing)
+## 6. Firebase Cloud Messaging
+
+### FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL và FIREBASE_PRIVATE_KEY
+
+API dùng Firebase Admin SDK để gửi thông báo FCM. Tạo service account trong Firebase Console, tải file JSON, sau đó chỉ lấy ba trường cần thiết: `project_id`, `client_email` và `private_key`. Không cần lưu toàn bộ JSON vào một biến môi trường.
+
+```env
+FIREBASE_PROJECT_ID="your-project-id"
+FIREBASE_CLIENT_EMAIL="firebase-adminsdk-xxxxx@your-project-id.iam.gserviceaccount.com"
+FIREBASE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"
+```
+
+Thiết lập ba biến như sau:
+
+- `FIREBASE_PROJECT_ID`: giá trị của `project_id` trong file JSON.
+- `FIREBASE_CLIENT_EMAIL`: giá trị của `client_email`.
+- `FIREBASE_PRIVATE_KEY`: giá trị của `private_key`; nếu khai báo trên một dòng `.env`, giữ các ký tự `\n` giữa các dòng.
+
+Đây là thông tin bí mật: chỉ cấu hình ở API dưới dạng secret, không commit lên Git và không đưa vào frontend hay biến `NEXT_PUBLIC_*`. Có thể để trống cả ba biến nếu chưa bật FCM; nếu đã cấu hình thì phải đặt đủ cả ba. Khi chưa có credentials, API vẫn lưu thông báo vào inbox nhưng chưa gửi được push.
+
+Hai ứng dụng Next.js còn cần cấu hình Firebase Web App và VAPID key công khai trong `.env.example` tương ứng. Các giá trị frontend không thay thế service account và không được chứa private key.
+
+### Cách lấy credentials
+
+1. Mở [Firebase Console](https://console.firebase.google.com/) → chọn project
+2. Vào **Project settings** (biểu tượng bánh răng) → tab **Service accounts**
+3. Chọn **Firebase Admin SDK** → nhấn **Generate new private key** → **Generate key**
+4. Tải file JSON (ví dụ: `mimkat-firebase-adminsdk-xxxxx.json`)
+
+File JSON có dạng:
+
+```json
+{
+  "type": "service_account",
+  "project_id": "your-project-id",
+  "private_key_id": "...",
+  "private_key": "-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n",
+  "client_email": "firebase-adminsdk-xxxxx@your-project-id.iam.gserviceaccount.com",
+  "client_id": "...",
+  "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+  "token_uri": "https://oauth2.googleapis.com/token",
+  "auth_provider_x509_cert_url": "https://www.googleapis.com/oauth2/v1/certs",
+  "client_x509_cert_url": "...",
+  "universe_domain": "googleapis.com"
+}
+```
+
+## 7. CORS (Cross-Origin Resource Sharing)
 
 ### CORS_ORIGIN
 
@@ -327,7 +374,7 @@ Hãy cấu hình rõ từng frontend origin.
 
 ---
 
-## 7. Server Configuration
+## 8. Server Configuration
 
 ### PORT
 
@@ -368,7 +415,7 @@ NODE_ENV="development"
 
 ---
 
-## 8. AWS S3 Configuration
+## 9. AWS S3 Configuration
 
 ### AWS_REGION
 
@@ -573,6 +620,11 @@ REQUIRE_EMAIL_VERIFICATION=true
 
 # Redis
 REDIS_URL="redis://localhost:6379"
+
+# Firebase Cloud Messaging (keep these credentials private)
+FIREBASE_PROJECT_ID="your-project-id"
+FIREBASE_CLIENT_EMAIL="firebase-adminsdk-xxxxx@your-project-id.iam.gserviceaccount.com"
+FIREBASE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"
 
 # CORS
 CORS_ORIGIN="http://localhost:3001, http://localhost:3002"

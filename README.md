@@ -43,6 +43,7 @@ Backend API for Mimkat application built with NestJS, PostgreSQL, and Prisma ORM
 - **[Nodemailer](https://nodemailer.com/)** - Email sending library
 - **[BullMQ](https://docs.bullmq.io/)** - Background job queue
 - **[Redis](https://redis.io/)** - Queue broker and job state storage
+- **[Firebase Admin SDK](https://firebase.google.com/docs/admin/setup)** - Firebase Cloud Messaging delivery
 
 ### Security & Utilities
 
@@ -59,6 +60,7 @@ Backend API for Mimkat application built with NestJS, PostgreSQL, and Prisma ORM
 - **AWS Account** (for S3 storage)
 - **Google OAuth Credentials** (for Google login)
 - **SMTP Server** (for email service)
+- **Firebase project** (for web push notifications)
 
 ## 🚀 Installation
 
@@ -150,6 +152,11 @@ REQUIRE_EMAIL_VERIFICATION=true
 
 # Redis
 REDIS_URL="redis://localhost:6379"
+
+# Firebase Cloud Messaging (keep these credentials private)
+FIREBASE_PROJECT_ID="your-project-id"
+FIREBASE_CLIENT_EMAIL="firebase-adminsdk@example.iam.gserviceaccount.com"
+FIREBASE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"
 
 # CORS
 CORS_ORIGIN="http://localhost:3001, http://localhost:3002"
@@ -332,6 +339,10 @@ are never returned to clients.
 The RBAC migration, default roles, initial permission catalog, bootstrap
 procedure, and management endpoint permissions are documented in
 [documents/modules/rbac.md](./documents/modules/rbac.md).
+
+Push notification setup, endpoint permissions, and delivery retries are
+documented in
+[documents/modules/push-notifications.md](./documents/modules/push-notifications.md).
 
 ## Health check
 

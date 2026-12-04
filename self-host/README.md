@@ -28,6 +28,11 @@ The API is exposed only through Traefik at `https://$API_HOST`; PostgreSQL and
 Redis are not published to the VPS. Configure the Cloudflare DNS record for
 `API_HOST` to the VPS and choose `Full (strict)` TLS mode.
 
+Set `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, and `FIREBASE_PRIVATE_KEY`
+as private Compose/Coolify secrets to enable push delivery. Set all three or
+leave all three empty. If they are empty, inbox messages are still stored but
+FCM delivery waits until the credentials are configured.
+
 `TRAEFIK_CERTRESOLVER` must exactly match a certificate resolver configured in
 Traefik. The default assumes an ACME resolver named `letsencrypt`. If the VPS
 uses a Cloudflare Origin Certificate instead, install that certificate and key

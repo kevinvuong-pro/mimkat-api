@@ -1,0 +1,33 @@
+import { ConfigService } from '@nestjs/config';
+
+import { FirebaseMessagingService } from '@/notifications/firebase-messaging.service';
+
+describe('FirebaseMessagingService', () => {
+  const values: Record<string, string | undefined> = {};
+  let service: FirebaseMessagingService;
+
+  beforeEach(() => {
+    Object.keys(values).forEach((key) => delete values[key]);
+    service = new FirebaseMessagingService(new ConfigService(values));
+  });
+
+  it('is not configured when no service-account fields are provided', () => {
+    expect(service.isConfigured()).toBe(false);
+  });
+
+  it('is configured when all required service-account fields are provided', () => {
+    values.FIREBASE_PROJECT_ID = 'mimkat-project';
+    values.FIREBASE_CLIENT_EMAIL = 'firebase-adminsdk@mimkat-project.iam.gserviceaccount.com';
+    values.FIREBASE_PRIVATE_KEY = 'private-key';
+
+    expect(service.isConfigured()).toBe(true);
+  });
+
+  it('rejects a partial service-account configuration', () => {
+    values.FIREBASE_PROJECT_ID = 'mimkat-project';
+
+    expect(() => service.isConfigured()).toThrow(
+      'FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, and FIREBASE_PRIVATE_KEY must all be configured',
+    );
+  });
+});

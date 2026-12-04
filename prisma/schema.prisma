@@ -11,8 +11,11 @@ datasource db {
   provider = "postgresql"
 }
 
+// ============================================================
+// USER
+// ============================================================
+
 model User {
-  // ID & Primary Key
   id String @id @default(uuid())
 
   // Authentication
@@ -42,8 +45,15 @@ model User {
   passwordResetTokenExpiry DateTime?
   passwordResetTokenDigest String?   @unique
 
-  // Relations
+  // Authentication
   sessions Session[]
+
+  // Push Notification
+  fcmTokens FcmToken[]
+
+  // Notification
+  notifications        Notification[] @relation("UserNotifications")
+  notificationsCreated Notification[] @relation("NotificationActor")
 
   // Authorization
   roles         UserRole[] @relation("UserRoles")
@@ -52,20 +62,20 @@ model User {
   @@map("users")
 }
 
+// ============================================================
+// RBAC
+// ============================================================
+
 model Role {
-  // ID & Primary Key
   id String @id @default(uuid())
 
-  // Role Information
   name        String  @unique
   description String?
   isSystem    Boolean @default(false)
 
-  // Timestamps
   updatedAt DateTime @updatedAt
   createdAt DateTime @default(now())
 
-  // Relations
   users       UserRole[]       @relation("UserRoles")
   permissions RolePermission[]
 
@@ -73,20 +83,15 @@ model Role {
 }
 
 model Permission {
-  // ID & Primary Key
   id String @id @default(uuid())
 
-  // Permission Definition
-  // The resource/action pair is the canonical permission key (for example, users/read).
   action      String
   resource    String
   description String?
 
-  // Timestamps
   updatedAt DateTime @updatedAt
   createdAt DateTime @default(now())
 
-  // Relations
   roles RolePermission[]
 
   @@unique([resource, action])
@@ -94,15 +99,12 @@ model Permission {
 }
 
 model UserRole {
-  // Relationship & Primary Key
   userId     String
   roleId     String
   assignedBy String?
 
-  // Assignment Audit
   assignedAt DateTime @default(now())
 
-  // Relations
   user           User  @relation("UserRoles", fields: [userId], references: [id], onDelete: Cascade)
   role           Role  @relation("UserRoles", fields: [roleId], references: [id], onDelete: Cascade)
   assignedByUser User? @relation("UserRoleAssignments", fields: [assignedBy], references: [id], onDelete: SetNull)
@@ -114,11 +116,9 @@ model UserRole {
 }
 
 model RolePermission {
-  // Relationship & Composite Primary Key
   roleId       String
   permissionId String
 
-  // Relations
   role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
   permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
 
@@ -127,11 +127,13 @@ model RolePermission {
   @@map("role_permissions")
 }
 
+// ============================================================
+// SESSION
+// ============================================================
+
 model Session {
-  // ID & Primary Key
   id String @id @default(uuid())
 
-  // User Relation
   userId String
 
   // Device Information
@@ -143,7 +145,6 @@ model Session {
   ipAddress  String?
   userAgent  String?
 
-  // Timestamps
   createdAt DateTime @default(now())
 
   // Session Data
@@ -152,11 +153,146 @@ model Session {
   refreshTokenHash  String   @unique
   lastUsedAt        DateTime @default(now())
 
-  // Relations
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([expiresAt])
   @@index([userId, lastUsedAt])
   @@index([absoluteExpiresAt])
   @@map("sessions")
+}
+
+// ============================================================
+// PUSH NOTIFICATION - FCM
+// ============================================================
+
+enum PushPlatform {
+  WEB
+  IOS
+  ANDROID
+}
+
+model FcmToken {
+  id String @id @default(uuid())
+
+  // User Relation
+  userId String
+
+  // Firebase Registration Token
+  token    String       @unique
+  platform PushPlatform @default(WEB)
+
+  // Device Information
+  deviceName String?
+  deviceType String?
+  userAgent  String?
+
+  // Token Lifecycle
+  lastUsedAt    DateTime?
+  lastSuccessAt DateTime?
+  revokedAt     DateTime?
+
+  // Timestamps
+  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now())
+
+  // Relations
+  user       User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deliveries NotificationDelivery[]
+
+  @@index([userId])
+  @@index([userId, revokedAt])
+  @@map("fcm_tokens")
+}
+
+// ============================================================
+// NOTIFICATION
+// ============================================================
+
+model Notification {
+  id String @id @default(uuid())
+
+  // Recipient
+  userId String
+
+  // Actor
+  actorId String?
+
+  // Notification Content
+  type  String
+  title String
+  body  String?
+
+  // Navigation
+  url String?
+
+  // Additional Data
+  metadata Json?
+
+  // Read Status
+  readAt DateTime?
+
+  // Deduplication
+  dedupKey String?
+
+  // Timestamps
+  createdAt DateTime @default(now())
+
+  // Relations
+  user User @relation("UserNotifications", fields: [userId], references: [id], onDelete: Cascade)
+
+  actor User? @relation("NotificationActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  deliveries NotificationDelivery[]
+
+  @@unique([userId, dedupKey])
+  @@index([userId, createdAt])
+  @@index([userId, readAt, createdAt])
+  @@map("notifications")
+}
+
+// ============================================================
+// NOTIFICATION DELIVERY
+// ============================================================
+
+enum NotificationDeliveryStatus {
+  FAILED
+  PENDING
+  ACCEPTED
+  PROCESSING
+  INVALID_TOKEN
+}
+
+model NotificationDelivery {
+  id String @id @default(uuid())
+
+  notificationId String
+  fcmTokenId     String
+
+  // Delivery Status
+  status NotificationDeliveryStatus @default(PENDING)
+
+  // Retry Information
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime?
+
+  // Delivery Result
+  acceptedAt        DateTime?
+  failedAt          DateTime?
+  providerMessageId String?
+  errorCode         String?
+  lastError         String?
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+
+  fcmToken FcmToken @relation(fields: [fcmTokenId], references: [id], onDelete: Cascade)
+
+  @@unique([notificationId, fcmTokenId])
+  @@index([status, nextAttemptAt])
+  @@index([fcmTokenId, status])
+  @@map("notification_deliveries")
 }
