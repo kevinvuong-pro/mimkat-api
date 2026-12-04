@@ -1,0 +1,68 @@
+import {
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Query,
+  Delete,
+  UseGuards,
+  Controller,
+} from '@nestjs/common';
+
+import { RbacGuard } from '@/common/guards/rbac.guard';
+import { getPaginationParams } from '@/common/utils/pagination.util';
+import { NotificationsService } from '@/notifications/notifications.service';
+import { RevokeFcmTokenDto } from '@/notifications/dto/revoke-fcm-token.dto';
+import { RegisterFcmTokenDto } from '@/notifications/dto/register-fcm-token.dto';
+import { CreateNotificationDto } from '@/notifications/dto/create-notification.dto';
+import { CurrentUser, RequirePermission, type UserPayload } from '@/common/decorators';
+
+@Controller('notifications')
+@UseGuards(RbacGuard)
+export class NotificationsController {
+  constructor(private readonly notificationsService: NotificationsService) {}
+
+  @Post('devices')
+  @RequirePermission('notifications', 'manage_devices')
+  registerToken(@CurrentUser() user: UserPayload, @Body() dto: RegisterFcmTokenDto) {
+    return this.notificationsService.registerToken(user.id, dto);
+  }
+
+  @Delete('devices')
+  @RequirePermission('notifications', 'manage_devices')
+  revokeToken(@CurrentUser() user: UserPayload, @Body() dto: RevokeFcmTokenDto) {
+    return this.notificationsService.revokeToken(user.id, dto.token);
+  }
+
+  @Get()
+  @RequirePermission('notifications', 'read')
+  list(
+    @CurrentUser() user: UserPayload,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.notificationsService.listNotifications(
+      user.id,
+      getPaginationParams(Number(page), Number(limit)),
+    );
+  }
+
+  @Patch(':notificationId/read')
+  @RequirePermission('notifications', 'read')
+  markRead(@CurrentUser() user: UserPayload, @Param('notificationId') notificationId: string) {
+    return this.notificationsService.markNotificationRead(user.id, notificationId);
+  }
+}
+
+@Controller('admin/notifications')
+@UseGuards(RbacGuard)
+export class AdminNotificationsController {
+  constructor(private readonly notificationsService: NotificationsService) {}
+
+  @Post()
+  @RequirePermission('notifications', 'create')
+  create(@CurrentUser() user: UserPayload, @Body() dto: CreateNotificationDto) {
+    return this.notificationsService.createForUsers(user.id, dto);
+  }
+}

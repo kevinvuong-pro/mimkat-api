@@ -1,0 +1,348 @@
+import { Cron, CronExpression } from '@nestjs/schedule';
+import { Logger, Injectable, NotFoundException } from '@nestjs/common';
+
+import { PrismaService } from '@/prisma/prisma.service';
+import { NotificationDeliveryStatus } from '@/generated/prisma/client';
+import { RegisterFcmTokenDto } from '@/notifications/dto/register-fcm-token.dto';
+import { CreateNotificationDto } from '@/notifications/dto/create-notification.dto';
+import { FirebaseMessagingService } from '@/notifications/firebase-messaging.service';
+import { createPaginatedData, type PaginationParams } from '@/common/utils/pagination.util';
+
+const MAX_DELIVERY_ATTEMPTS = 5;
+const DELIVERY_BATCH_SIZE = 100;
+
+@Injectable()
+export class NotificationsService {
+  private readonly logger = new Logger(NotificationsService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly firebaseMessaging: FirebaseMessagingService,
+  ) {}
+
+  async registerToken(userId: string, dto: RegisterFcmTokenDto) {
+    const now = new Date();
+    const tokenData = {
+      userId,
+      lastUsedAt: now,
+      revokedAt: null,
+      platform: dto.platform,
+      userAgent: dto.userAgent,
+      deviceName: dto.deviceName,
+      deviceType: dto.deviceType,
+    };
+
+    return this.prisma.$transaction(async (transaction) => {
+      const existingToken = await transaction.fcmToken.findUnique({
+        where: { token: dto.token },
+        select: { id: true, userId: true },
+      });
+
+      if (existingToken && existingToken.userId !== userId) {
+        await transaction.notificationDelivery.updateMany({
+          where: {
+            fcmTokenId: existingToken.id,
+            status: {
+              in: [NotificationDeliveryStatus.PENDING, NotificationDeliveryStatus.PROCESSING],
+            },
+          },
+          data: {
+            failedAt: now,
+            nextAttemptAt: null,
+            status: NotificationDeliveryStatus.FAILED,
+            lastError: 'Delivery cancelled because the browser token changed account',
+          },
+        });
+      }
+
+      return transaction.fcmToken.upsert({
+        update: tokenData,
+        where: { token: dto.token },
+        create: { ...tokenData, token: dto.token },
+        select: { id: true, platform: true, createdAt: true },
+      });
+    });
+  }
+
+  async revokeToken(userId: string, token: string) {
+    const result = await this.prisma.fcmToken.updateMany({
+      data: { revokedAt: new Date() },
+      where: { userId, token, revokedAt: null },
+    });
+
+    return { revoked: result.count > 0 };
+  }
+
+  async listNotifications(userId: string, { page, limit, skip }: PaginationParams) {
+    const where = { userId };
+    const [notifications, total] = await Promise.all([
+      this.prisma.notification.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip,
+        take: limit,
+        select: {
+          id: true,
+          url: true,
+          body: true,
+          type: true,
+          title: true,
+          readAt: true,
+          metadata: true,
+          createdAt: true,
+        },
+      }),
+      this.prisma.notification.count({ where }),
+    ]);
+
+    return createPaginatedData(notifications, total, page, limit);
+  }
+
+  async markNotificationRead(userId: string, notificationId: string) {
+    const result = await this.prisma.notification.updateMany({
+      data: { readAt: new Date() },
+      where: { id: notificationId, userId, readAt: null },
+    });
+
+    if (!result.count) {
+      const notificationExists = await this.prisma.notification.findFirst({
+        select: { id: true },
+        where: { id: notificationId, userId },
+      });
+      if (!notificationExists) throw new NotFoundException('Notification not found');
+    }
+
+    return { id: notificationId, read: true };
+  }
+
+  async createForUsers(actorId: string, dto: CreateNotificationDto) {
+    const userIds = [...new Set(dto.userIds)];
+    const recipients = await this.prisma.user.findMany({
+      select: { id: true },
+      where: { id: { in: userIds }, isActive: true },
+    });
+    if (recipients.length !== userIds.length) {
+      throw new NotFoundException('One or more active users were not found');
+    }
+
+    const tokens = await this.prisma.fcmToken.findMany({
+      select: { id: true, userId: true },
+      where: { userId: { in: userIds }, revokedAt: null },
+    });
+    const tokensByUser = new Map<string, { id: string }[]>();
+    for (const token of tokens) {
+      const userTokens = tokensByUser.get(token.userId) ?? [];
+      userTokens.push({ id: token.id });
+      tokensByUser.set(token.userId, userTokens);
+    }
+
+    const records = await this.prisma.$transaction(
+      recipients.map(({ id: userId }) =>
+        this.prisma.notification.create({
+          select: { id: true },
+          data: {
+            userId,
+            actorId,
+            url: dto.url,
+            body: dto.body,
+            type: dto.type,
+            title: dto.title,
+            metadata: dto.metadata,
+            deliveries: {
+              create: (tokensByUser.get(userId) ?? []).map(({ id: fcmTokenId }) => ({
+                fcmTokenId,
+              })),
+            },
+          },
+        }),
+      ),
+    );
+
+    void this.processDueDeliveries().catch((error: unknown) => {
+      this.logger.error('Failed to start notification delivery processing', error);
+    });
+    return { created: records.length };
+  }
+
+  @Cron(CronExpression.EVERY_MINUTE)
+  async processScheduledDeliveries() {
+    try {
+      await this.processDueDeliveries();
+    } catch (error) {
+      this.logger.error('Failed to process pending notification deliveries', error);
+    }
+  }
+
+  async processDueDeliveries() {
+    if (!this.firebaseMessaging.isConfigured()) return;
+
+    const now = new Date();
+    const staleProcessingBefore = new Date(now.getTime() - 5 * 60_000);
+    await this.prisma.notificationDelivery.updateMany({
+      where: {
+        attempts: { lt: MAX_DELIVERY_ATTEMPTS },
+        updatedAt: { lt: staleProcessingBefore },
+        status: NotificationDeliveryStatus.PROCESSING,
+      },
+      data: {
+        nextAttemptAt: now,
+        status: NotificationDeliveryStatus.PENDING,
+        lastError: 'Delivery worker stopped before recording a result',
+      },
+    });
+    await this.prisma.notificationDelivery.updateMany({
+      where: {
+        attempts: { gte: MAX_DELIVERY_ATTEMPTS },
+        updatedAt: { lt: staleProcessingBefore },
+        status: NotificationDeliveryStatus.PROCESSING,
+      },
+      data: {
+        failedAt: now,
+        status: NotificationDeliveryStatus.FAILED,
+        lastError: 'Delivery worker stopped after the final attempt',
+      },
+    });
+
+    const dueDeliveries = await this.prisma.notificationDelivery.findMany({
+      select: { id: true },
+      take: DELIVERY_BATCH_SIZE,
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      where: {
+        attempts: { lt: MAX_DELIVERY_ATTEMPTS },
+        status: NotificationDeliveryStatus.PENDING,
+        OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }],
+      },
+    });
+
+    for (const { id } of dueDeliveries) {
+      await this.processDelivery(id, now);
+    }
+  }
+
+  private async processDelivery(deliveryId: string, dueAt: Date) {
+    const claimed = await this.prisma.notificationDelivery.updateMany({
+      data: {
+        attempts: { increment: 1 },
+        status: NotificationDeliveryStatus.PROCESSING,
+      },
+      where: {
+        id: deliveryId,
+        attempts: { lt: MAX_DELIVERY_ATTEMPTS },
+        status: NotificationDeliveryStatus.PENDING,
+        OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: dueAt } }],
+      },
+    });
+    if (!claimed.count) return;
+
+    const delivery = await this.prisma.notificationDelivery.findUnique({
+      where: { id: deliveryId },
+      include: { notification: true, fcmToken: true },
+    });
+    if (!delivery) return;
+    if (delivery.fcmToken.revokedAt) {
+      await this.prisma.notificationDelivery.update({
+        where: { id: deliveryId },
+        data: { status: NotificationDeliveryStatus.INVALID_TOKEN },
+      });
+      return;
+    }
+    if (delivery.fcmToken.userId !== delivery.notification.userId) {
+      await this.prisma.notificationDelivery.update({
+        where: { id: deliveryId },
+        data: {
+          failedAt: new Date(),
+          status: NotificationDeliveryStatus.FAILED,
+          lastError: 'Delivery cancelled because the browser token changed account',
+        },
+      });
+      return;
+    }
+
+    try {
+      const providerMessageId = await this.firebaseMessaging.send({
+        token: delivery.fcmToken.token,
+        notification: {
+          title: delivery.notification.title,
+          ...(delivery.notification.body && {
+            body: Array.from(delivery.notification.body).slice(0, 500).join(''),
+          }),
+        },
+        data: {
+          notificationId: delivery.notification.id,
+          url: delivery.notification.url ?? '/',
+        },
+      });
+
+      const acceptedAt = new Date();
+      await this.prisma.$transaction([
+        this.prisma.notificationDelivery.update({
+          where: { id: deliveryId },
+          data: {
+            status: NotificationDeliveryStatus.ACCEPTED,
+            acceptedAt,
+            errorCode: null,
+            lastError: null,
+            providerMessageId,
+            nextAttemptAt: null,
+          },
+        }),
+        this.prisma.fcmToken.update({
+          where: { id: delivery.fcmTokenId },
+          data: { lastSuccessAt: acceptedAt, lastUsedAt: acceptedAt },
+        }),
+      ]);
+    } catch (error) {
+      const errorCode = this.getErrorCode(error);
+      const isInvalidToken = [
+        'messaging/registration-token-not-registered',
+        'messaging/invalid-registration-token',
+      ].includes(errorCode ?? '');
+      const attempts = delivery.attempts;
+      const failedAt = new Date();
+      const retryDelayMs = 30_000 * 2 ** (attempts - 1);
+
+      if (isInvalidToken) {
+        await this.prisma.$transaction([
+          this.prisma.notificationDelivery.update({
+            where: { id: deliveryId },
+            data: {
+              failedAt,
+              errorCode,
+              status: NotificationDeliveryStatus.INVALID_TOKEN,
+              lastError: this.getErrorMessage(error, delivery.fcmToken.token),
+            },
+          }),
+          this.prisma.fcmToken.update({
+            data: { revokedAt: failedAt },
+            where: { id: delivery.fcmTokenId },
+          }),
+        ]);
+        return;
+      }
+
+      const canRetry = attempts < MAX_DELIVERY_ATTEMPTS;
+      await this.prisma.notificationDelivery.update({
+        where: { id: deliveryId },
+        data: {
+          failedAt: canRetry ? null : failedAt,
+          errorCode: errorCode ?? 'firebase/unknown',
+          lastError: this.getErrorMessage(error, delivery.fcmToken.token),
+          nextAttemptAt: canRetry ? new Date(failedAt.getTime() + retryDelayMs) : null,
+          status: canRetry ? NotificationDeliveryStatus.PENDING : NotificationDeliveryStatus.FAILED,
+        },
+      });
+      this.logger.warn(`Notification delivery ${deliveryId} failed (${errorCode ?? 'unknown'})`);
+    }
+  }
+
+  private getErrorCode(error: unknown): string | undefined {
+    if (typeof error !== 'object' || error === null || !('code' in error)) return undefined;
+    return typeof error.code === 'string' ? error.code : undefined;
+  }
+
+  private getErrorMessage(error: unknown, token?: string): string {
+    const message =
+      error instanceof Error ? error.message : 'Firebase notification delivery failed';
+    return token ? message.replaceAll(token, '[redacted]').slice(0, 1000) : message.slice(0, 1000);
+  }
+}

@@ -15,6 +15,7 @@ import { HttpExceptionFilter } from '@/common/filters';
 import { StorageModule } from '@/storage/storage.module';
 import { JwtAuthGuard } from '@/auth/guards/jwt-auth.guard';
 import { VerificationModule } from '@/verification/verification.module';
+import { NotificationsModule } from '@/notifications/notifications.module';
 import { ImageProcessingModule } from '@/image-processing/image-processing.module';
 
 @Module({
@@ -42,6 +43,7 @@ import { ImageProcessingModule } from '@/image-processing/image-processing.modul
     PrismaModule,
     StorageModule,
     VerificationModule,
+    NotificationsModule,
     ImageProcessingModule,
     ThrottlerModule.forRoot([
       {
