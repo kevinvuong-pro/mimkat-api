@@ -1,5 +1,5 @@
-import { WsException } from '@nestjs/websockets';
 import type { Server, Socket } from 'socket.io';
+import { WsException } from '@nestjs/websockets';
 
 import { ChatGateway } from '@/chat/chat.gateway';
 import { ChatService } from '@/chat/chat.service';
@@ -7,7 +7,7 @@ import { PrismaService } from '@/prisma/prisma.service';
 
 describe('ChatGateway', () => {
   const chat = {
-    assertDirectMember: jest.fn(),
+    getDirectCallParticipants: jest.fn(),
   };
   const prisma = {};
   const jwt = {};
@@ -20,17 +20,23 @@ describe('ChatGateway', () => {
   );
   const emit = jest.fn();
   const except = jest.fn().mockReturnValue({ emit });
-  const socketServer = { to: jest.fn().mockReturnValue({ except }) };
+  const operator = { to: jest.fn(), except };
+  operator.to.mockReturnValue(operator);
+  const socketServer = { to: jest.fn().mockReturnValue(operator) };
   gateway.server = socketServer as unknown as Server;
 
   beforeEach(() => {
     jest.clearAllMocks();
-    socketServer.to.mockReturnValue({ except });
+    socketServer.to.mockReturnValue(operator);
+    operator.to.mockReturnValue(operator);
     except.mockReturnValue({ emit });
   });
 
-  it('relays a validated direct-call offer only to the other socket in the thread', async () => {
-    chat.assertDirectMember.mockResolvedValue(undefined);
+  it('relays direct-call offers to the peer user room and includes caller details', async () => {
+    chat.getDirectCallParticipants.mockResolvedValue({
+      caller: { id: 'user-a', fullName: 'Caller', username: 'caller' },
+      peer: { id: 'user-b', fullName: 'Peer', username: 'peer' },
+    });
     const client = { id: 'socket-a', data: { userId: 'user-a' } } as unknown as Socket;
 
     await gateway.relayCallSignal(client, {
@@ -39,19 +45,21 @@ describe('ChatGateway', () => {
       description: { type: 'offer', sdp: 'offer-sdp' },
     });
 
-    expect(chat.assertDirectMember).toHaveBeenCalledWith('user-a', 'direct-thread');
+    expect(chat.getDirectCallParticipants).toHaveBeenCalledWith('user-a', 'direct-thread');
     expect(socketServer.to).toHaveBeenCalledWith('conversation:direct-thread');
-    expect(except).toHaveBeenCalledWith('socket-a');
+    expect(operator.to).toHaveBeenCalledWith('user:user-b');
+    expect(except).toHaveBeenCalledWith('user:user-a');
     expect(emit).toHaveBeenCalledWith('call:signal', {
       conversationId: 'direct-thread',
       kind: 'offer',
       description: { type: 'offer', sdp: 'offer-sdp' },
       senderId: 'user-a',
+      sender: { id: 'user-a', fullName: 'Caller', username: 'caller' },
     });
   });
 
   it('rejects call signaling when the caller is not a direct-chat member', async () => {
-    chat.assertDirectMember.mockRejectedValue(new WsException('Private chat only'));
+    chat.getDirectCallParticipants.mockRejectedValue(new WsException('Private chat only'));
     const client = { id: 'socket-a', data: { userId: 'user-a' } } as unknown as Socket;
 
     await expect(

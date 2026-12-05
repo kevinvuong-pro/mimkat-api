@@ -16,6 +16,7 @@ describe('ChatService', () => {
     },
     conversation: {
       create: jest.fn(),
+      findFirst: jest.fn(),
       findMany: jest.fn(),
       count: jest.fn(),
     },
@@ -83,5 +84,27 @@ describe('ChatService', () => {
       }),
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(prisma.conversation.findMany).not.toHaveBeenCalled();
+  });
+
+  it('returns caller and peer details for a direct-call signal', async () => {
+    prisma.conversation.findFirst.mockResolvedValue({
+      members: [
+        { userId: 'caller-id', user: { id: 'caller-id', fullName: 'Caller', username: 'caller' } },
+        { userId: 'peer-id', user: { id: 'peer-id', fullName: 'Peer', username: 'peer' } },
+      ],
+    });
+
+    await expect(service.getDirectCallParticipants('caller-id', 'direct-id')).resolves.toEqual({
+      caller: { id: 'caller-id', fullName: 'Caller', username: 'caller' },
+      peer: { id: 'peer-id', fullName: 'Peer', username: 'peer' },
+    });
+  });
+
+  it('rejects call signaling when the user does not belong to a direct conversation', async () => {
+    prisma.conversation.findFirst.mockResolvedValue(null);
+
+    await expect(
+      service.getDirectCallParticipants('outsider-id', 'direct-id'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
   });
 });

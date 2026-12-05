@@ -258,13 +258,20 @@ export class ChatService {
     if (!membership) throw new ForbiddenException('You are not a member of this conversation');
   }
 
-  async assertDirectMember(userId: string, conversationId: string) {
+  async getDirectCallParticipants(userId: string, conversationId: string) {
     const conversation = await this.prisma.conversation.findFirst({
       where: { id: conversationId, type: ConversationType.DIRECT, members: { some: { userId } } },
-      select: { id: true },
+      select: {
+        members: {
+          select: { userId: true, user: { select: USER_SELECT } },
+        },
+      },
     });
-    if (!conversation)
+    const caller = conversation?.members.find((member) => member.userId === userId)?.user;
+    const peer = conversation?.members.find((member) => member.userId !== userId)?.user;
+    if (!caller || !peer)
       throw new ForbiddenException('Video calls are only available in private chats');
+    return { caller, peer };
   }
 
   private async getGroup(conversationId: string) {

@@ -188,7 +188,10 @@ export class ChatGateway {
     ) {
       throw new WsException('Invalid call signal');
     }
-    await this.chat.assertDirectMember(client.data.userId, payload.conversationId);
+    const { caller, peer } = await this.chat.getDirectCallParticipants(
+      client.data.userId,
+      payload.conversationId,
+    );
     if (payload.kind === 'offer' || payload.kind === 'answer') {
       if (
         !payload.description?.sdp ||
@@ -206,10 +209,12 @@ export class ChatGateway {
     }
     this.server
       .to(conversationRoom(payload.conversationId))
-      .except(client.id)
+      .to(userRoom(peer.id))
+      .except(userRoom(client.data.userId))
       .emit('call:signal', {
         ...payload,
         senderId: client.data.userId,
+        sender: caller,
       });
     return { event: 'call:signal:sent', data: { conversationId: payload.conversationId } };
   }
