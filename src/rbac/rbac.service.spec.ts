@@ -99,6 +99,36 @@ describe('RbacService', () => {
     ).resolves.toBe(true);
   });
 
+  it('checks whether a user has any matching permission and filters authorized user IDs', async () => {
+    prisma.user.findUnique.mockResolvedValue({
+      roles: [{ role: { permissions: [{ permission: { resource: 'chat', action: 'read' } }] } }],
+    });
+    prisma.user.findMany.mockResolvedValue([{ id: 'user-a' }]);
+
+    await expect(
+      rbacService.hasAnyPermission('user-a', [
+        { resource: 'chat', action: 'send' },
+        { resource: 'chat', action: 'read' },
+      ]),
+    ).resolves.toBe(true);
+    await expect(
+      rbacService.hasAnyPermission('user-a', [{ resource: 'chat', action: 'send' }]),
+    ).resolves.toBe(false);
+
+    await expect(
+      rbacService.filterUserIdsWithPermission(['user-a', 'user-b', 'user-a'], 'chat', 'read'),
+    ).resolves.toEqual(['user-a']);
+    expect(prisma.user.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          id: { in: ['user-a', 'user-b'] },
+          isActive: true,
+        }),
+        select: { id: true },
+      }),
+    );
+  });
+
   it('prevents a caller from granting permissions they do not have', async () => {
     prisma.permission.findMany.mockResolvedValue([
       { id: 'permission-id', resource: 'roles', action: 'delete' },

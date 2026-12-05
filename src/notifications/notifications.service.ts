@@ -2,6 +2,7 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { Logger, Injectable, OnModuleInit, NotFoundException } from '@nestjs/common';
 
 import { ChatGateway } from '@/chat/chat.gateway';
+import { RbacService } from '@/rbac/rbac.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { PresenceService } from '@/chat/presence.service';
 import { RegisterFcmTokenDto } from '@/notifications/dto/register-fcm-token.dto';
@@ -23,6 +24,7 @@ export class NotificationsService implements OnModuleInit {
     private readonly firebaseMessaging: FirebaseMessagingService,
     private readonly chatGateway: ChatGateway,
     private readonly presence: PresenceService,
+    private readonly rbacService: RbacService,
   ) {}
 
   onModuleInit() {
@@ -43,8 +45,13 @@ export class NotificationsService implements OnModuleInit {
     const preview =
       message.content.length > 200 ? message.content.slice(0, 200) + '...' : message.content;
 
-    for (const userId of memberIds) {
-      if (userId === senderId) continue;
+    const recipientIds = await this.rbacService.filterUserIdsWithPermission(
+      memberIds.filter((userId) => userId !== senderId),
+      'chat',
+      'read',
+    );
+
+    for (const userId of recipientIds) {
       // Neu nguoi nhan dang online thi socket se day realtime, khong can push.
       if (this.presence.isOnline(userId)) continue;
 
@@ -254,16 +261,18 @@ export class NotificationsService implements OnModuleInit {
     });
 
     // Thong bao realtime toi moi nguoi nhan (tren socket /chat de cap nhat badge thong bao)
-    for (const notification of records) {
-      this.chatGateway.publishNotification(notification.userId, {
-        id: notification.id,
-        type: notification.type,
-        title: notification.title,
-        body: notification.body,
-        url: notification.url,
-        createdAt: notification.createdAt,
-      });
-    }
+    await Promise.all(
+      records.map((notification) =>
+        this.chatGateway.publishNotification(notification.userId, {
+          id: notification.id,
+          type: notification.type,
+          title: notification.title,
+          body: notification.body,
+          url: notification.url,
+          createdAt: notification.createdAt,
+        }),
+      ),
+    );
 
     void this.processDueDeliveries().catch((error: unknown) => {
       this.logger.error('Failed to start notification delivery processing', error);

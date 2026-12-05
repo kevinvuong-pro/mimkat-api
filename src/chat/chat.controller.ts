@@ -1,4 +1,14 @@
-import { Get, Post, Body, Patch, Param, Query, Delete, Controller } from '@nestjs/common';
+import {
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Query,
+  Delete,
+  UseGuards,
+  Controller,
+} from '@nestjs/common';
 
 import {
   SendChatMessageDto,
@@ -9,10 +19,12 @@ import {
 } from '@/chat/dto/chat.dto';
 import { ChatGateway } from '@/chat/chat.gateway';
 import { ChatService } from '@/chat/chat.service';
-import { CurrentUser, type UserPayload } from '@/common/decorators';
+import { RbacGuard } from '@/common/guards/rbac.guard';
 import { getPaginationParams } from '@/common/utils/pagination.util';
+import { CurrentUser, type UserPayload, RequirePermission } from '@/common/decorators';
 
 @Controller('chat')
+@UseGuards(RbacGuard)
 export class ChatController {
   constructor(
     private readonly chatService: ChatService,
@@ -20,6 +32,7 @@ export class ChatController {
   ) {}
 
   @Get('conversations')
+  @RequirePermission('chat', 'read')
   listConversations(
     @CurrentUser() user: UserPayload,
     @Query('page') page?: string,
@@ -32,6 +45,7 @@ export class ChatController {
   }
 
   @Get('users')
+  @RequirePermission('chat', 'read')
   searchUsers(
     @CurrentUser() user: UserPayload,
     @Query('search') search?: string,
@@ -46,11 +60,13 @@ export class ChatController {
   }
 
   @Get('ice-servers')
+  @RequirePermission('chat', 'call')
   getIceServers() {
     return this.chatService.getIceServers();
   }
 
   @Post('conversations/direct')
+  @RequirePermission('chat', 'send')
   async createDirectConversation(
     @CurrentUser() user: UserPayload,
     @Body() dto: CreateDirectConversationDto,
@@ -68,6 +84,7 @@ export class ChatController {
   }
 
   @Post('conversations/groups')
+  @RequirePermission('chat', 'manage_groups')
   async createGroupConversation(
     @CurrentUser() user: UserPayload,
     @Body() dto: CreateGroupConversationDto,
@@ -79,6 +96,7 @@ export class ChatController {
   }
 
   @Patch('conversations/:conversationId')
+  @RequirePermission('chat', 'manage_groups')
   updateGroupConversation(
     @CurrentUser() user: UserPayload,
     @Param('conversationId') conversationId: string,
@@ -88,6 +106,7 @@ export class ChatController {
   }
 
   @Post('conversations/:conversationId/members')
+  @RequirePermission('chat', 'manage_groups')
   async addMembers(
     @CurrentUser() user: UserPayload,
     @Param('conversationId') conversationId: string,
@@ -99,6 +118,7 @@ export class ChatController {
   }
 
   @Delete('conversations/:conversationId/members/:memberId')
+  @RequirePermission('chat', 'manage_groups')
   async removeMember(
     @CurrentUser() user: UserPayload,
     @Param('conversationId') conversationId: string,
@@ -110,6 +130,7 @@ export class ChatController {
   }
 
   @Delete('conversations/:conversationId')
+  @RequirePermission('chat', 'manage_groups')
   async deleteGroupConversation(
     @CurrentUser() user: UserPayload,
     @Param('conversationId') conversationId: string,
@@ -123,6 +144,7 @@ export class ChatController {
   }
 
   @Get('conversations/:conversationId/messages')
+  @RequirePermission('chat', 'read')
   listMessages(
     @CurrentUser() user: UserPayload,
     @Param('conversationId') conversationId: string,
@@ -137,6 +159,7 @@ export class ChatController {
   }
 
   @Post('conversations/:conversationId/messages')
+  @RequirePermission('chat', 'send')
   async sendMessage(
     @CurrentUser() user: UserPayload,
     @Param('conversationId') conversationId: string,
@@ -152,6 +175,7 @@ export class ChatController {
   }
 
   @Post('conversations/:conversationId/read')
+  @RequirePermission('chat', 'read')
   async markConversationRead(
     @CurrentUser() user: UserPayload,
     @Param('conversationId') conversationId: string,
@@ -160,6 +184,7 @@ export class ChatController {
   }
 
   @Get('unread-summary')
+  @RequirePermission('chat', 'read')
   async getUnreadSummary(@CurrentUser() user: UserPayload) {
     return this.chatService.getUnreadSummary(user.id);
   }

@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
+import { RbacService } from '@/rbac/rbac.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { ConversationType } from '@/generated/prisma/client';
 import { CreateGroupConversationDto } from '@/chat/dto/chat.dto';
@@ -23,6 +24,7 @@ export class ChatService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
+    private readonly rbacService: RbacService,
   ) {}
 
   async listConversations(userId: string, { page, limit, skip }: PaginationParams) {
@@ -340,10 +342,9 @@ export class ChatService {
   }
 
   private async assertGroupManager(userId: string) {
-    const role = await this.prisma.userRole.findFirst({
-      where: { userId, role: { name: { in: ['admin', 'system-admin'] } } },
-      select: { userId: true },
-    });
-    if (!role) throw new ForbiddenException('Only admins can manage group conversations');
+    const allowed = await this.rbacService.hasPermission(userId, 'chat', 'manage_groups');
+    if (!allowed) {
+      throw new ForbiddenException('Insufficient permissions to manage group conversations');
+    }
   }
 }

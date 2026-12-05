@@ -12,6 +12,7 @@ import { ConfigService } from '@nestjs/config';
 import type { Socket, Server, Namespace } from 'socket.io';
 
 import { ChatService } from '@/chat/chat.service';
+import { RbacService } from '@/rbac/rbac.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { PresenceService } from '@/chat/presence.service';
 import { ChatEvents, ChatMessageSentEvent } from '@/chat/chat-events';
@@ -66,6 +67,7 @@ export class ChatGateway {
     private readonly prisma: PrismaService,
     private readonly chat: ChatService,
     private readonly presence: PresenceService,
+    private readonly rbacService: RbacService,
   ) {}
 
   afterInit(server: Server | Namespace) {
@@ -135,11 +137,19 @@ export class ChatGateway {
     return this.presence.isOnline(userId);
   }
 
-  publishMessageNew(
+  async publishMessageNew(
     message: { conversationId: string },
     memberUnreadCounts: { userId: string; unreadCount: number }[],
   ) {
+    const allowedUserIds = new Set(
+      await this.rbacService.filterUserIdsWithPermission(
+        memberUnreadCounts.map(({ userId }) => userId),
+        'chat',
+        'read',
+      ),
+    );
     for (const { userId, unreadCount } of memberUnreadCounts) {
+      if (!allowedUserIds.has(userId)) continue;
       this.notifyUser(userId, 'message:new', {
         conversationId: message.conversationId,
         message,
@@ -148,16 +158,21 @@ export class ChatGateway {
     }
   }
 
-  publishConversationNew(
+  async publishConversationNew(
     conversation: { id: string; title: string | null; type: string; updatedAt: Date | string },
     memberIds: string[],
   ) {
-    for (const userId of memberIds) {
+    const allowedUserIds = await this.rbacService.filterUserIdsWithPermission(
+      memberIds,
+      'chat',
+      'read',
+    );
+    for (const userId of allowedUserIds) {
       this.notifyUser(userId, 'conversation:new', conversation);
     }
   }
 
-  publishNotification(
+  async publishNotification(
     userId: string,
     notification: {
       id: string;
@@ -168,6 +183,7 @@ export class ChatGateway {
       createdAt: Date | string;
     },
   ) {
+    if (!(await this.rbacService.hasPermission(userId, 'notifications', 'read'))) return;
     this.notifyUser(userId, 'notification:new', notification);
   }
 
@@ -196,6 +212,7 @@ export class ChatGateway {
     @MessageBody() payload: { conversationId?: string },
   ) {
     if (!payload?.conversationId) throw new WsException('Conversation ID is required');
+    await this.assertPermission(client.data.userId, 'chat', 'read');
     await this.chat.assertMember(client.data.userId, payload.conversationId);
     await client.join(conversationRoom(payload.conversationId));
     return { event: 'conversation:joined', data: { conversationId: payload.conversationId } };
@@ -207,6 +224,7 @@ export class ChatGateway {
     @MessageBody() payload: { conversationId?: string },
   ) {
     if (!payload?.conversationId) throw new WsException('Conversation ID is required');
+    await this.assertPermission(client.data.userId, 'chat', 'read');
     await client.leave(conversationRoom(payload.conversationId));
     return { event: 'conversation:left', data: { conversationId: payload.conversationId } };
   }
@@ -220,12 +238,13 @@ export class ChatGateway {
       throw new WsException('A conversation ID and message content are required');
     }
     if (payload.content.length > 4000) throw new WsException('Message is too long');
+    await this.assertPermission(client.data.userId, 'chat', 'send');
     const { message, memberUnreadCounts } = await this.chat.sendMessage(
       client.data.userId,
       payload.conversationId,
       payload.content,
     );
-    this.publishMessageNew(message, memberUnreadCounts);
+    await this.publishMessageNew(message, memberUnreadCounts);
     ChatEvents.emit(ChatMessageSentEvent, {
       conversationId: payload.conversationId,
       senderId: client.data.userId,
@@ -244,10 +263,12 @@ export class ChatGateway {
     ) {
       throw new WsException('Invalid call signal');
     }
+    await this.assertPermission(client.data.userId, 'chat', 'call');
     const { caller, peer } = await this.chat.getDirectCallParticipants(
       client.data.userId,
       payload.conversationId,
     );
+    await this.assertPermission(peer.id, 'chat', 'call');
     if (payload.kind === 'offer' || payload.kind === 'answer') {
       if (
         !payload.description?.sdp ||
@@ -290,7 +311,19 @@ export class ChatGateway {
     ) {
       throw new WsException('Invalid session');
     }
+    const canConnect = await this.rbacService.hasAnyPermission(identity.sub, [
+      { resource: 'chat', action: 'read' },
+      { resource: 'chat', action: 'send' },
+      { resource: 'chat', action: 'call' },
+      { resource: 'notifications', action: 'read' },
+    ]);
+    if (!canConnect) throw new WsException('Insufficient permissions');
     return identity;
+  }
+
+  private async assertPermission(userId: string, resource: string, action: string) {
+    const allowed = await this.rbacService.hasPermission(userId, resource, action);
+    if (!allowed) throw new WsException('Insufficient permissions');
   }
 
   private async isSessionActive(

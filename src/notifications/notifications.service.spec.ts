@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 
 import { ChatGateway } from '@/chat/chat.gateway';
+import { RbacService } from '@/rbac/rbac.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { PresenceService } from '@/chat/presence.service';
 import { NotificationDeliveryStatus } from '@/generated/prisma/client';
@@ -20,6 +21,10 @@ describe('NotificationsService', () => {
     add: jest.fn(),
     remove: jest.fn(),
     isOnline: jest.fn(() => false),
+  };
+  const rbacService = {
+    hasPermission: jest.fn(),
+    filterUserIdsWithPermission: jest.fn(),
   };
   const prisma = {
     fcmToken: {
@@ -54,6 +59,10 @@ describe('NotificationsService', () => {
 
   beforeEach(async () => {
     jest.clearAllMocks();
+    rbacService.hasPermission.mockResolvedValue(true);
+    rbacService.filterUserIdsWithPermission.mockImplementation((userIds: string[]) =>
+      Promise.resolve(userIds),
+    );
     prisma.$transaction.mockImplementation((operation) =>
       Array.isArray(operation) ? Promise.all(operation) : operation(prisma),
     );
@@ -65,6 +74,7 @@ describe('NotificationsService', () => {
         { provide: FirebaseMessagingService, useValue: firebaseMessaging },
         { provide: ChatGateway, useValue: chatGateway },
         { provide: PresenceService, useValue: presence },
+        { provide: RbacService, useValue: rbacService },
       ],
     }).compile();
 

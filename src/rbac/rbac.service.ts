@@ -65,6 +65,51 @@ export class RbacService {
     return matchesPermission(new Set(await this.getPermissions(userId)), resource, action);
   }
 
+  async hasAnyPermission(
+    userId: string,
+    permissions: { resource: string; action: string }[],
+  ): Promise<boolean> {
+    const grants = new Set(await this.getPermissions(userId));
+    return permissions.some(({ resource, action }) => matchesPermission(grants, resource, action));
+  }
+
+  async filterUserIdsWithPermission(
+    userIds: string[],
+    resource: string,
+    action: string,
+  ): Promise<string[]> {
+    const uniqueIds = [...new Set(userIds)];
+    if (!uniqueIds.length) return [];
+
+    const users = await this.prisma.user.findMany({
+      where: {
+        id: { in: uniqueIds },
+        isActive: true,
+        roles: {
+          some: {
+            role: {
+              permissions: {
+                some: {
+                  permission: {
+                    OR: [
+                      { resource: '*', action: '*' },
+                      { resource, action: '*' },
+                      { resource: '*', action },
+                      { resource, action },
+                    ],
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      select: { id: true },
+    });
+
+    return users.map(({ id }) => id);
+  }
+
   async listRoles({ page, limit, skip }: PaginationParams) {
     const [roles, total] = await Promise.all([
       this.prisma.role.findMany({
