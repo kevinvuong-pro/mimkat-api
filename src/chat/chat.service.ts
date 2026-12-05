@@ -240,16 +240,6 @@ export class ChatService {
     return message;
   }
 
-  async markRead(userId: string, conversationId: string) {
-    await this.assertMember(userId, conversationId);
-    const readAt = new Date();
-    await this.prisma.conversationMember.update({
-      where: { conversationId_userId: { conversationId, userId } },
-      data: { lastReadAt: readAt },
-    });
-    return { conversationId, readAt };
-  }
-
   async assertMember(userId: string, conversationId: string) {
     const membership = await this.prisma.conversationMember.findUnique({
       where: { conversationId_userId: { conversationId, userId } },

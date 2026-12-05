@@ -49,7 +49,6 @@ All responses use the standard API envelope. Collection endpoints use
 | DELETE | `/chat/conversations/:id/members/:userId`          | Admin removes a member                                  |
 | DELETE | `/chat/conversations/:id`                          | Admin deletes a group and its messages                  |
 | POST   | `/chat/conversations/:id/messages`                 | Persist and broadcast a message (`content`)             |
-| PATCH  | `/chat/conversations/:id/read`                     | Update the caller's read timestamp                      |
 | GET    | `/chat/ice-servers`                                | Return WebRTC ICE configuration                         |
 
 Messages are returned newest-first by the API. Clients fetch subsequent pages

@@ -132,9 +132,4 @@ export class ChatController {
     this.chatGateway.publishMessage(message);
     return message;
   }
-
-  @Patch('conversations/:conversationId/read')
-  markRead(@CurrentUser() user: UserPayload, @Param('conversationId') conversationId: string) {
-    return this.chatService.markRead(user.id, conversationId);
-  }
 }

@@ -16,7 +16,6 @@ CREATE TABLE "conversation_members" (
     "conversationId" TEXT NOT NULL,
     "userId" TEXT NOT NULL,
     "joinedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "lastReadAt" TIMESTAMP(3),
 
     CONSTRAINT "conversation_members_pkey" PRIMARY KEY ("conversationId", "userId")
 );
