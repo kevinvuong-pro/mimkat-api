@@ -1,24 +1,77 @@
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { Logger, Injectable, NotFoundException } from '@nestjs/common';
+import { Logger, Injectable, OnModuleInit, NotFoundException } from '@nestjs/common';
 
+import { ChatGateway } from '@/chat/chat.gateway';
 import { PrismaService } from '@/prisma/prisma.service';
+import { PresenceService } from '@/chat/presence.service';
 import { RegisterFcmTokenDto } from '@/notifications/dto/register-fcm-token.dto';
 import { CreateNotificationDto } from '@/notifications/dto/create-notification.dto';
 import { type Prisma, NotificationDeliveryStatus } from '@/generated/prisma/client';
 import { FirebaseMessagingService } from '@/notifications/firebase-messaging.service';
 import { createPaginatedData, type PaginationParams } from '@/common/utils/pagination.util';
+import { ChatEvents, ChatMessageSentEvent, type ChatMessageSentPayload } from '@/chat/chat-events';
 
 const MAX_DELIVERY_ATTEMPTS = 5;
 const DELIVERY_BATCH_SIZE = 100;
 
 @Injectable()
-export class NotificationsService {
+export class NotificationsService implements OnModuleInit {
   private readonly logger = new Logger(NotificationsService.name);
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly firebaseMessaging: FirebaseMessagingService,
+    private readonly chatGateway: ChatGateway,
+    private readonly presence: PresenceService,
   ) {}
+
+  onModuleInit() {
+    ChatEvents.on(ChatMessageSentEvent, (event) => {
+      void this.handleChatMessageSent(event);
+    });
+  }
+
+  private async handleChatMessageSent(payload: ChatMessageSentPayload) {
+    const { conversationId, senderId, memberIds, messageId } = payload;
+    const message = await this.prisma.chatMessage.findUnique({
+      where: { id: messageId },
+      include: { sender: { select: { id: true, fullName: true, username: true } } },
+    });
+    if (!message) return;
+
+    const senderName = message.sender.fullName || message.sender.username || 'Nguoi dung';
+    const preview =
+      message.content.length > 200 ? message.content.slice(0, 200) + '...' : message.content;
+
+    for (const userId of memberIds) {
+      if (userId === senderId) continue;
+      // Neu nguoi nhan dang online thi socket se day realtime, khong can push.
+      if (this.presence.isOnline(userId)) continue;
+
+      const tokens = await this.prisma.fcmToken.findMany({
+        where: { userId, revokedAt: null },
+        select: { token: true },
+      });
+      for (const { token } of tokens) {
+        try {
+          await this.firebaseMessaging.send({
+            token,
+            notification: {
+              title: senderName,
+              body: preview,
+            },
+            data: {
+              type: 'chat',
+              conversationId,
+              url: '/messages',
+            },
+          });
+        } catch (error) {
+          this.logger.warn('Failed to send chat push notification to user ' + userId, error);
+        }
+      }
+    }
+  }
 
   async registerToken(userId: string, sessionId: string, dto: RegisterFcmTokenDto) {
     const now = new Date();
@@ -99,6 +152,12 @@ export class NotificationsService {
     return createPaginatedData(notifications, total, page, limit);
   }
 
+  async getUnreadNotificationCount(userId: string) {
+    return this.prisma.notification.count({
+      where: { userId, readAt: null },
+    });
+  }
+
   async markNotificationRead(userId: string, notificationId: string) {
     const result = await this.prisma.notification.updateMany({
       data: { readAt: new Date() },
@@ -160,7 +219,15 @@ export class NotificationsService {
 
     const records = await this.prisma.$transaction(async (transaction) => {
       const notifications = await transaction.notification.createManyAndReturn({
-        select: { id: true, userId: true },
+        select: {
+          id: true,
+          userId: true,
+          type: true,
+          title: true,
+          body: true,
+          url: true,
+          createdAt: true,
+        },
         data: recipients.map(({ id: userId }) => ({
           userId,
           actorId,
@@ -183,6 +250,18 @@ export class NotificationsService {
 
       return notifications;
     });
+
+    // Thong bao realtime toi moi nguoi nhan (tren socket /chat de cap nhat badge thong bao)
+    for (const notification of records) {
+      this.chatGateway.publishNotification(notification.userId, {
+        id: notification.id,
+        type: notification.type,
+        title: notification.title,
+        body: notification.body,
+        url: notification.url,
+        createdAt: notification.createdAt,
+      });
+    }
 
     void this.processDueDeliveries().catch((error: unknown) => {
       this.logger.error('Failed to start notification delivery processing', error);

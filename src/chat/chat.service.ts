@@ -46,7 +46,11 @@ export class ChatService {
       this.prisma.conversation.count({ where }),
     ]);
 
-    return createPaginatedData(conversations, total, page, limit);
+    const conversationsWithUnread = conversations.map((conversation) => {
+      const membership = conversation.members.find(({ userId: memberId }) => memberId === userId);
+      return { ...conversation, unreadCount: membership?.unreadCount ?? 0 };
+    });
+    return createPaginatedData(conversationsWithUnread, total, page, limit);
   }
 
   async searchUsers(
@@ -115,20 +119,33 @@ export class ChatService {
     if (!target) throw new NotFoundException('User not found');
 
     const privateKey = [userId, targetUserId].sort().join(':');
-    return this.prisma.conversation.upsert({
+
+    // Nếu cuộc hội thoại giữa 2 người đã tồn tại thì không tạo mới và không publish realtime
+    const existing = await this.prisma.conversation.findUnique({
       where: { privateKey },
-      create: {
-        type: ConversationType.DIRECT,
-        privateKey,
-        createdById: userId,
-        members: { create: [{ userId }, { userId: targetUserId }] },
-      },
-      update: {},
       include: {
         members: { include: { user: { select: USER_SELECT } } },
         _count: { select: { members: true } },
       },
     });
+    if (existing) {
+      return { conversation: existing, created: false };
+    }
+
+    const conversation = await this.prisma.conversation.create({
+      data: {
+        type: ConversationType.DIRECT,
+        privateKey,
+        createdById: userId,
+        members: { create: [{ userId }, { userId: targetUserId }] },
+      },
+      include: {
+        members: { include: { user: { select: USER_SELECT } } },
+        _count: { select: { members: true } },
+      },
+    });
+
+    return { conversation, created: true };
   }
 
   async createGroupConversation(userId: string, dto: CreateGroupConversationDto) {
@@ -237,7 +254,56 @@ export class ChatService {
       where: { id: conversationId },
       data: { updatedAt: message.createdAt },
     });
-    return message;
+
+    const members = await this.prisma.conversationMember.findMany({
+      where: { conversationId },
+      select: { userId: true, unreadCount: true },
+    });
+
+    if (members.length) {
+      await this.prisma.$transaction(
+        members
+          .filter(({ userId: memberId }) => memberId !== userId)
+          .map(({ userId }) =>
+            this.prisma.conversationMember.update({
+              where: { conversationId_userId: { conversationId, userId } },
+              data: { unreadCount: { increment: 1 } },
+            }),
+          ),
+      );
+    }
+
+    const memberUnreadCounts = members.map(({ userId: memberId, unreadCount }) => ({
+      userId: memberId,
+      unreadCount: memberId === userId ? unreadCount : unreadCount + 1,
+    }));
+
+    return { message, memberUnreadCounts };
+  }
+
+  async markConversationRead(userId: string, conversationId: string) {
+    await this.assertMember(userId, conversationId);
+    const result = await this.prisma.conversationMember.updateMany({
+      where: { conversationId, userId, unreadCount: { gt: 0 } },
+      data: { unreadCount: 0 },
+    });
+    return { conversationId, unreadCount: 0, reset: result.count > 0 };
+  }
+
+  async getUnreadSummary(userId: string) {
+    const memberships = await this.prisma.conversationMember.findMany({
+      where: { userId, unreadCount: { gt: 0 } },
+      select: { conversationId: true, unreadCount: true },
+      orderBy: { unreadCount: 'desc' },
+    });
+    const conversationUnreadCounts = memberships.map(({ conversationId, unreadCount }) => ({
+      conversationId,
+      unreadCount,
+    }));
+    return {
+      unreadConversationCount: conversationUnreadCounts.length,
+      conversationUnreadCounts,
+    };
   }
 
   async assertMember(userId: string, conversationId: string) {

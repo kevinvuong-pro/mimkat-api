@@ -48,6 +48,12 @@ export class NotificationsController {
     );
   }
 
+  @Get('unread-count')
+  @RequirePermission('notifications', 'read')
+  async unreadCount(@CurrentUser() user: UserPayload) {
+    return this.notificationsService.getUnreadNotificationCount(user.id);
+  }
+
   @Patch(':notificationId/read')
   @RequirePermission('notifications', 'read')
   markRead(@CurrentUser() user: UserPayload, @Param('notificationId') notificationId: string) {

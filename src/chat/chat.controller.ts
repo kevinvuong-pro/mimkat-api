@@ -51,19 +51,31 @@ export class ChatController {
   }
 
   @Post('conversations/direct')
-  createDirectConversation(
+  async createDirectConversation(
     @CurrentUser() user: UserPayload,
     @Body() dto: CreateDirectConversationDto,
   ) {
-    return this.chatService.createDirectConversation(user.id, dto.targetUserId);
+    const { conversation, created } = await this.chatService.createDirectConversation(
+      user.id,
+      dto.targetUserId,
+    );
+    // Chỉ publish realtime khi thực sự tạo cuộc hội thoại mới.
+    // Nếu cuộc hội thoại giữa 2 người đã tồn tại thì không gửi toast conversation:new cho người kia.
+    if (created) {
+      this.chatGateway.publishConversationNew(conversation, [dto.targetUserId]);
+    }
+    return conversation;
   }
 
   @Post('conversations/groups')
-  createGroupConversation(
+  async createGroupConversation(
     @CurrentUser() user: UserPayload,
     @Body() dto: CreateGroupConversationDto,
   ) {
-    return this.chatService.createGroupConversation(user.id, dto);
+    const conversation = await this.chatService.createGroupConversation(user.id, dto);
+    const memberIds = [...new Set([user.id, ...(dto.memberIds ?? [])])];
+    this.chatGateway.publishConversationNew(conversation, memberIds);
+    return conversation;
   }
 
   @Patch('conversations/:conversationId')
@@ -76,12 +88,14 @@ export class ChatController {
   }
 
   @Post('conversations/:conversationId/members')
-  addMembers(
+  async addMembers(
     @CurrentUser() user: UserPayload,
     @Param('conversationId') conversationId: string,
     @Body() dto: AddConversationMembersDto,
   ) {
-    return this.chatService.addMembers(user.id, conversationId, dto.memberIds);
+    const conversation = await this.chatService.addMembers(user.id, conversationId, dto.memberIds);
+    this.chatGateway.publishConversationNew(conversation, dto.memberIds);
+    return conversation;
   }
 
   @Delete('conversations/:conversationId/members/:memberId')
@@ -128,8 +142,25 @@ export class ChatController {
     @Param('conversationId') conversationId: string,
     @Body() dto: SendChatMessageDto,
   ) {
-    const message = await this.chatService.sendMessage(user.id, conversationId, dto.content);
-    this.chatGateway.publishMessage(message);
+    const { message, memberUnreadCounts } = await this.chatService.sendMessage(
+      user.id,
+      conversationId,
+      dto.content,
+    );
+    this.chatGateway.publishMessageNew(message, memberUnreadCounts);
     return message;
+  }
+
+  @Post('conversations/:conversationId/read')
+  async markConversationRead(
+    @CurrentUser() user: UserPayload,
+    @Param('conversationId') conversationId: string,
+  ) {
+    return this.chatService.markConversationRead(user.id, conversationId);
+  }
+
+  @Get('unread-summary')
+  async getUnreadSummary(@CurrentUser() user: UserPayload) {
+    return this.chatService.getUnreadSummary(user.id);
   }
 }

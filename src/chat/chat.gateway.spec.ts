@@ -12,11 +12,13 @@ describe('ChatGateway', () => {
   const prisma = {};
   const jwt = {};
   const config = {};
+  const presence = { add: jest.fn(), remove: jest.fn(), isOnline: jest.fn() };
   const gateway = new ChatGateway(
     jwt as never,
     config as never,
     prisma as unknown as PrismaService,
     chat as unknown as ChatService,
+    presence as never,
   );
   const emit = jest.fn();
   const except = jest.fn().mockReturnValue({ emit });

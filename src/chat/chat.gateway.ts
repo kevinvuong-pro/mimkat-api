@@ -13,6 +13,8 @@ import type { Socket, Server, Namespace } from 'socket.io';
 
 import { ChatService } from '@/chat/chat.service';
 import { PrismaService } from '@/prisma/prisma.service';
+import { PresenceService } from '@/chat/presence.service';
+import { ChatEvents, ChatMessageSentEvent } from '@/chat/chat-events';
 
 interface SocketIdentity {
   exp: number;
@@ -63,6 +65,7 @@ export class ChatGateway {
     private readonly config: ConfigService,
     private readonly prisma: PrismaService,
     private readonly chat: ChatService,
+    private readonly presence: PresenceService,
   ) {}
 
   afterInit(server: Server | Namespace) {
@@ -97,6 +100,7 @@ export class ChatGateway {
       this.logger.error('Failed to join authenticated chat room', error);
       client.disconnect(true);
     });
+    this.presence.add(client.data.userId);
     const sessionCheck = setInterval(() => {
       void this.isSessionActive(client)
         .then((active) => {
@@ -115,11 +119,56 @@ export class ChatGateway {
   }
 
   handleDisconnect(client: ChatSocket) {
+    this.presence.remove(client.data.userId);
     const timers = this.socketTimers.get(client);
     if (!timers) return;
     clearInterval(timers.sessionCheck);
     clearTimeout(timers.tokenExpiry);
     this.socketTimers.delete(client);
+  }
+
+  notifyUser(userId: string, event: string, payload: unknown) {
+    this.server.to(userRoom(userId)).emit(event, payload);
+  }
+
+  isOnline(userId: string) {
+    return this.presence.isOnline(userId);
+  }
+
+  publishMessageNew(
+    message: { conversationId: string },
+    memberUnreadCounts: { userId: string; unreadCount: number }[],
+  ) {
+    for (const { userId, unreadCount } of memberUnreadCounts) {
+      this.notifyUser(userId, 'message:new', {
+        conversationId: message.conversationId,
+        message,
+        unreadCount,
+      });
+    }
+  }
+
+  publishConversationNew(
+    conversation: { id: string; title: string | null; type: string; updatedAt: Date | string },
+    memberIds: string[],
+  ) {
+    for (const userId of memberIds) {
+      this.notifyUser(userId, 'conversation:new', conversation);
+    }
+  }
+
+  publishNotification(
+    userId: string,
+    notification: {
+      id: string;
+      type: string;
+      title: string;
+      body: string | null;
+      url: string | null;
+      createdAt: Date | string;
+    },
+  ) {
+    this.notifyUser(userId, 'notification:new', notification);
   }
 
   publishMessage(message: { conversationId: string }) {
@@ -171,12 +220,19 @@ export class ChatGateway {
       throw new WsException('A conversation ID and message content are required');
     }
     if (payload.content.length > 4000) throw new WsException('Message is too long');
-    const message = await this.chat.sendMessage(
+    const { message, memberUnreadCounts } = await this.chat.sendMessage(
       client.data.userId,
       payload.conversationId,
       payload.content,
     );
-    this.publishMessage(message);
+    this.publishMessageNew(message, memberUnreadCounts);
+    ChatEvents.emit(ChatMessageSentEvent, {
+      conversationId: payload.conversationId,
+      senderId: client.data.userId,
+      memberIds: memberUnreadCounts.map(({ userId }) => userId),
+      messageId: message.id,
+      createdAt: message.createdAt,
+    });
     return { event: 'message:sent', data: message };
   }
 

@@ -1,12 +1,26 @@
 import { Test, TestingModule } from '@nestjs/testing';
 
+import { ChatGateway } from '@/chat/chat.gateway';
 import { PrismaService } from '@/prisma/prisma.service';
+import { PresenceService } from '@/chat/presence.service';
 import { NotificationDeliveryStatus } from '@/generated/prisma/client';
 import { NotificationsService } from '@/notifications/notifications.service';
 import { FirebaseMessagingService } from '@/notifications/firebase-messaging.service';
 
 describe('NotificationsService', () => {
   let service: NotificationsService;
+  const chatGateway = {
+    publishNotification: jest.fn(),
+    publishMessageNew: jest.fn(),
+    publishConversationNew: jest.fn(),
+    notifyUser: jest.fn(),
+    isOnline: jest.fn(() => false),
+  };
+  const presence = {
+    add: jest.fn(),
+    remove: jest.fn(),
+    isOnline: jest.fn(() => false),
+  };
   const prisma = {
     fcmToken: {
       findUnique: jest.fn(),
@@ -49,6 +63,8 @@ describe('NotificationsService', () => {
         NotificationsService,
         { provide: PrismaService, useValue: prisma },
         { provide: FirebaseMessagingService, useValue: firebaseMessaging },
+        { provide: ChatGateway, useValue: chatGateway },
+        { provide: PresenceService, useValue: presence },
       ],
     }).compile();
 
