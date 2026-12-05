@@ -312,6 +312,23 @@ Thiết lập ba biến như sau:
 
 Hai ứng dụng Next.js còn cần cấu hình Firebase Web App và VAPID key công khai trong `.env.example` tương ứng. Các giá trị frontend không thay thế service account và không được chứa private key.
 
+## 7. WebRTC TURN
+
+Chat video dùng STUN mặc định. Để kết nối ổn định qua NAT/firewall, cấu hình
+TURN server tùy chọn trên API:
+
+```env
+TURN_SERVER_URLS="turn:turn.example.com:3478,turns:turn.example.com:5349"
+TURN_USERNAME="short-lived-turn-username"
+TURN_CREDENTIAL="short-lived-turn-credential"
+```
+
+`TURN_SERVER_URLS` nhận một hoặc nhiều URL, phân tách bằng dấu phẩy. Chỉ gửi
+credentials khi cả username và credential đều được cấu hình. Hãy dùng
+credentials có thời hạn ngắn và không đặt thông tin TURN trong biến
+`NEXT_PUBLIC_*`. Trình duyệt cần HTTPS (ngoại trừ localhost) để truy cập
+camera/micro.
+
 ### Cách lấy credentials
 
 1. Mở [Firebase Console](https://console.firebase.google.com/) → chọn project
@@ -337,7 +354,7 @@ File JSON có dạng:
 }
 ```
 
-## 7. CORS (Cross-Origin Resource Sharing)
+## 8. CORS (Cross-Origin Resource Sharing)
 
 ### CORS_ORIGIN
 
@@ -374,7 +391,7 @@ Hãy cấu hình rõ từng frontend origin.
 
 ---
 
-## 8. Server Configuration
+## 9. Server Configuration
 
 ### PORT
 
@@ -415,7 +432,7 @@ NODE_ENV="development"
 
 ---
 
-## 9. AWS S3 Configuration
+## 10. AWS S3 Configuration
 
 ### AWS_REGION
 
