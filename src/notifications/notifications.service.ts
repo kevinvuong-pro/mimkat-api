@@ -153,9 +153,11 @@ export class NotificationsService implements OnModuleInit {
   }
 
   async getUnreadNotificationCount(userId: string) {
-    return this.prisma.notification.count({
+    const unreadCount = await this.prisma.notification.count({
       where: { userId, readAt: null },
     });
+
+    return { unreadCount };
   }
 
   async markNotificationRead(userId: string, notificationId: string) {

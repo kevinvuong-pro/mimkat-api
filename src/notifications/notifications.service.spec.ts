@@ -124,6 +124,17 @@ describe('NotificationsService', () => {
     );
   });
 
+  it('returns the unread notification count wrapped in an object', async () => {
+    prisma.notification.count.mockResolvedValue(4);
+
+    await expect(service.getUnreadNotificationCount('user-a')).resolves.toEqual({
+      unreadCount: 4,
+    });
+    expect(prisma.notification.count).toHaveBeenCalledWith({
+      where: { userId: 'user-a', readAt: null },
+    });
+  });
+
   it('does not disclose or update a notification owned by another user', async () => {
     prisma.notification.updateMany.mockResolvedValue({ count: 0 });
     prisma.notification.findFirst.mockResolvedValue(null);
