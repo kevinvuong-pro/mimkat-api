@@ -197,13 +197,15 @@ model Conversation {
 model ConversationMember {
   conversationId String
   userId         String
-  joinedAt       DateTime  @default(now())
+  joinedAt       DateTime @default(now())
+  unreadCount    Int      @default(0)
 
   conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([conversationId, userId])
   @@index([userId, joinedAt])
+  @@index([userId, unreadCount])
   @@map("conversation_members")
 }
 

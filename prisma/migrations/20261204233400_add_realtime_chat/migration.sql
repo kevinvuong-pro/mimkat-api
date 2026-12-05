@@ -16,6 +16,7 @@ CREATE TABLE "conversation_members" (
     "conversationId" TEXT NOT NULL,
     "userId" TEXT NOT NULL,
     "joinedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "unreadCount" INTEGER NOT NULL DEFAULT 0,
 
     CONSTRAINT "conversation_members_pkey" PRIMARY KEY ("conversationId", "userId")
 );
@@ -33,6 +34,7 @@ CREATE TABLE "chat_messages" (
 CREATE UNIQUE INDEX "conversations_privateKey_key" ON "conversations"("privateKey");
 CREATE INDEX "conversations_type_updatedAt_idx" ON "conversations"("type", "updatedAt");
 CREATE INDEX "conversation_members_userId_joinedAt_idx" ON "conversation_members"("userId", "joinedAt");
+CREATE INDEX "conversation_members_userId_unreadCount_idx" ON "conversation_members"("userId", "unreadCount");
 CREATE INDEX "chat_messages_conversationId_createdAt_id_idx" ON "chat_messages"("conversationId", "createdAt", "id");
 CREATE INDEX "chat_messages_senderId_createdAt_idx" ON "chat_messages"("senderId", "createdAt");
 
