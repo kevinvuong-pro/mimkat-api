@@ -10,20 +10,18 @@ import {
   Controller,
 } from '@nestjs/common';
 
-import {
-  SendChatMessageDto,
-  AddConversationMembersDto,
-  CreateGroupConversationDto,
-  UpdateGroupConversationDto,
-  CreateDirectConversationDto,
-} from '@/chat/dto/chat.dto';
 import { ChatGateway } from '@/chat/chat.gateway';
 import { ChatService } from '@/chat/chat.service';
 import { RbacGuard } from '@/common/guards/rbac.guard';
 import { ConversationType } from '@/generated/prisma/client';
-import { ChatEvents, ChatMessageSentEvent } from '@/chat/chat-events';
 import { getPaginationParams } from '@/common/utils/pagination.util';
+import { SendChatMessageDto } from '@/chat/dto/send-chat-message.dto';
+import { ChatEvents, ChatMessageSentEvent } from '@/common/events/chat-events';
+import { AddConversationMembersDto } from '@/chat/dto/add-conversation-members.dto';
+import { CreateGroupConversationDto } from '@/chat/dto/create-group-conversation.dto';
+import { UpdateGroupConversationDto } from '@/chat/dto/update-group-conversation.dto';
 import { CurrentUser, type UserPayload, RequirePermission } from '@/common/decorators';
+import { CreateDirectConversationDto } from '@/chat/dto/create-direct-conversation.dto';
 
 @Controller('chat')
 @UseGuards(RbacGuard)

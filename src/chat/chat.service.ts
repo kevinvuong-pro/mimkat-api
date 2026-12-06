@@ -9,7 +9,7 @@ import { ConfigService } from '@nestjs/config';
 import { RbacService } from '@/rbac/rbac.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { ConversationType } from '@/generated/prisma/client';
-import { CreateGroupConversationDto } from '@/chat/dto/chat.dto';
+import { CreateGroupConversationDto } from '@/chat/dto/create-group-conversation.dto';
 import { createPaginatedData, type PaginationParams } from '@/common/utils/pagination.util';
 
 const USER_SELECT = {

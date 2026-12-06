@@ -20,7 +20,7 @@ import { ChatService } from '@/chat/chat.service';
 import { RbacService } from '@/rbac/rbac.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { PresenceService } from '@/chat/presence.service';
-import { ChatEvents, ChatMessageSentEvent } from '@/chat/chat-events';
+import { ChatEvents, ChatMessageSentEvent } from '@/common/events/chat-events';
 
 interface SocketIdentity {
   exp: number;

@@ -7,6 +7,11 @@ import {
 } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 
+import {
+  ChatEvents,
+  ChatMessageSentEvent,
+  type ChatMessageSentPayload,
+} from '@/common/events/chat-events';
 import { ChatGateway } from '@/chat/chat.gateway';
 import { RbacService } from '@/rbac/rbac.service';
 import { PrismaService } from '@/prisma/prisma.service';
@@ -16,7 +21,6 @@ import { CreateNotificationDto } from '@/notifications/dto/create-notification.d
 import { type Prisma, NotificationDeliveryStatus } from '@/generated/prisma/client';
 import { FirebaseMessagingService } from '@/notifications/firebase-messaging.service';
 import { createPaginatedData, type PaginationParams } from '@/common/utils/pagination.util';
-import { ChatEvents, ChatMessageSentEvent, type ChatMessageSentPayload } from '@/chat/chat-events';
 
 const MAX_BATCHES_PER_RUN = 20;
 const MAX_DELIVERY_ATTEMPTS = 5;
