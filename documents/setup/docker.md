@@ -278,7 +278,7 @@ docker compose -f dev-compose.yml up -d
 Và cập nhật `DATABASE_URL` trong `.env`:
 
 ```env
-DATABASE_URL="******localhost:5432/mimkat"
+DATABASE_URL="postgresql://kwong2000:your-new-password@localhost:5432/mimkat"
 ```
 
 ## Troubleshooting
@@ -399,7 +399,7 @@ docker compose -f dev-compose.yml exec redis redis-cli ping
 ### Development vs Production
 
 - ⚠️ Cấu hình này chỉ dành cho **development**
-- ⚠️ **KHÔNG** dùng mật khẩu `postgres` cho production
+- ⚠️ **KHÔNG** dùng mật khẩu mặc định (`1234abcd`) cho production
 - ⚠️ Production nên dùng managed database (AWS RDS, Google Cloud SQL, etc.)
 
 ### Security

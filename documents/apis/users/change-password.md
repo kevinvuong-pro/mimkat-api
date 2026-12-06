@@ -88,7 +88,7 @@ Content-Type: application/json
 {
   "success": true,
   "statusCode": 200,
-  "message": "Data retrieved successfully",
+  "message": "Resource updated successfully",
   "data": null,
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/users/password"
@@ -101,7 +101,7 @@ Hoặc khi user Google đặt mật khẩu lần đầu:
 {
   "success": true,
   "statusCode": 200,
-  "message": "Data retrieved successfully",
+  "message": "Resource updated successfully",
   "data": null,
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/users/password"
@@ -244,7 +244,7 @@ curl -X PUT http://localhost:3000/users/password \
 {
   "success": true,
   "statusCode": 200,
-  "message": "Data retrieved successfully",
+  "message": "Resource updated successfully",
   "data": null,
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/users/password"
@@ -274,7 +274,7 @@ curl -X PUT http://localhost:3000/users/password \
 {
   "success": true,
   "statusCode": 200,
-  "message": "Data retrieved successfully",
+  "message": "Resource updated successfully",
   "data": null,
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/users/password"
@@ -324,13 +324,11 @@ curl -X PUT http://localhost:3000/users/password \
 
 4. **Yêu cầu Token**: Yêu cầu JWT access token hợp lệ, đảm bảo chỉ người dùng đã xác thực mới có thể đổi mật khẩu.
 
-5. **Session Invalidation**: Đặt lại mật khẩu, tất cả phiên đăng nhập trên mọi thiết bị sẽ bị xóa để bảo mật. Người dùng cần đăng nhập lại với mật khẩu mới.
+5. **Session Invalidation**: Sau khi thay đổi mật khẩu thành công, tất cả phiên đăng nhập trên mọi thiết bị sẽ bị xóa để bảo mật và buộc đăng nhập lại với mật khẩu mới.
 
-6. **Session invalidation**: Sau khi thay đổi mật khẩu thành công, tất cả session hiện tại bị xóa và user phải đăng nhập lại.
+6. **Người dùng Google OAuth**: Người dùng đăng nhập bằng Google mà chưa có mật khẩu có thể đặt mật khẩu mà không cần mật khẩu hiện tại, cho phép họ sử dụng đăng nhập email/password trong tương lai.
 
-7. **Người dùng Google OAuth**: Người dùng đăng nhập bằng Google mà chưa có mật khẩu có thể đặt mật khẩu mà không cần mật khẩu hiện tại, cho phép họ sử dụng đăng nhập email/password trong tương lai.
-
-8. **JWT Token Required**: Endpoint yêu cầu access token hợp lệ trong `Authorization` header để xác định user.
+7. **JWT Token Required**: Endpoint yêu cầu access token hợp lệ trong `Authorization` header để xác định user.
 
 ---
 
@@ -358,7 +356,7 @@ curl -X PUT http://localhost:3000/users/password \
 
 ### Error: Rate limit exceeded
 
-**Cause**: Quá 5 attempts trong 1 giờ
+**Cause**: Quá 10 attempts trong 1 giờ
 
 **Solution**:
 
@@ -393,8 +391,8 @@ curl -X PUT http://localhost:3000/users/password \
 - **Session invalidation**: Các session hiện tại bị xóa để buộc đăng nhập lại.
 - Người dùng sẽ cần đăng nhập lại bằng mật khẩu mới trên tất cả thiết bị.
 - Hành vi này giống với endpoint `POST /verification/reset-password` để đảm bảo tính nhất quán về bảo mật.
-- Validation mật khẩu tuân theo các quy tắc giống như đăng ký (MinLength: 8, Regex: uppercase + lowercase + number).
+- Validation mật khẩu tuân theo các quy tắc mạnh như đặt lại mật khẩu (MinLength: 8, Regex: uppercase + lowercase + number).
 - **Google OAuth Users**: Có thể set password lần đầu mà không cần current password. Sau đó có thể login bằng cả Google VÀ email/password.
 - **Dual Login Method**: Sau khi Google user set password, họ có 2 options: login bằng Google OAuth hoặc email/password.
-- Rate limit: 5 attempts per hour (3600000ms) để prevent brute force.
+- Rate limit: 10 attempts per hour (3600000ms) để prevent brute force.
 - Password được hash bằng bcrypt với 12 salt rounds trước khi lưu database.

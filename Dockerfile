@@ -1,4 +1,3 @@
-
 FROM node:22.12.0-bookworm-slim AS build
 
 WORKDIR /app

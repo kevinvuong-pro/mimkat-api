@@ -22,8 +22,8 @@ const USER_SELECT = {
 @Injectable()
 export class ChatService {
   constructor(
-    private readonly prisma: PrismaService,
     private readonly config: ConfigService,
+    private readonly prisma: PrismaService,
     private readonly rbacService: RbacService,
   ) {}
 
@@ -31,18 +31,18 @@ export class ChatService {
     const where = { members: { some: { userId } } };
     const [conversations, total] = await Promise.all([
       this.prisma.conversation.findMany({
-        where,
-        orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
         skip,
+        where,
         take: limit,
+        orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
         include: {
-          members: { include: { user: { select: USER_SELECT } } },
+          _count: { select: { members: true } },
           messages: {
             take: 1,
-            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
             include: { sender: { select: USER_SELECT } },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           },
-          _count: { select: { members: true } },
+          members: { include: { user: { select: USER_SELECT } } },
         },
       }),
       this.prisma.conversation.count({ where }),
@@ -76,11 +76,11 @@ export class ChatService {
     };
     const [users, total] = await Promise.all([
       this.prisma.user.findMany({
+        skip,
         where,
+        take: limit,
         select: USER_SELECT,
         orderBy: [{ fullName: 'asc' }, { username: 'asc' }, { id: 'asc' }],
-        skip,
-        take: limit,
       }),
       this.prisma.user.count({ where }),
     ]);
@@ -126,8 +126,8 @@ export class ChatService {
     const existing = await this.prisma.conversation.findUnique({
       where: { privateKey },
       include: {
-        members: { include: { user: { select: USER_SELECT } } },
         _count: { select: { members: true } },
+        members: { include: { user: { select: USER_SELECT } } },
       },
     });
     if (existing) {
@@ -135,15 +135,15 @@ export class ChatService {
     }
 
     const conversation = await this.prisma.conversation.create({
+      include: {
+        _count: { select: { members: true } },
+        members: { include: { user: { select: USER_SELECT } } },
+      },
       data: {
-        type: ConversationType.DIRECT,
         privateKey,
         createdById: userId,
+        type: ConversationType.DIRECT,
         members: { create: [{ userId }, { userId: targetUserId }] },
-      },
-      include: {
-        members: { include: { user: { select: USER_SELECT } } },
-        _count: { select: { members: true } },
       },
     });
 
@@ -154,22 +154,22 @@ export class ChatService {
     await this.assertGroupManager(userId);
     const memberIds = [...new Set([userId, ...(dto.memberIds ?? [])])];
     const users = await this.prisma.user.findMany({
-      where: { id: { in: memberIds }, isActive: true },
       select: { id: true },
+      where: { id: { in: memberIds }, isActive: true },
     });
     if (users.length !== memberIds.length)
       throw new NotFoundException('One or more users were not found');
 
     return this.prisma.conversation.create({
       data: {
+        createdById: userId,
         title: dto.title.trim(),
         type: ConversationType.GROUP,
-        createdById: userId,
         members: { create: memberIds.map((id) => ({ userId: id })) },
       },
       include: {
-        members: { include: { user: { select: USER_SELECT } } },
         _count: { select: { members: true } },
+        members: { include: { user: { select: USER_SELECT } } },
       },
     });
   }
@@ -178,8 +178,8 @@ export class ChatService {
     await this.assertGroupManager(userId);
     await this.getGroup(conversationId);
     return this.prisma.conversation.update({
-      where: { id: conversationId },
       data: { title: title.trim() },
+      where: { id: conversationId },
       include: { members: { include: { user: { select: USER_SELECT } } } },
     });
   }
@@ -189,16 +189,16 @@ export class ChatService {
     await this.getGroup(conversationId);
     const uniqueIds = [...new Set(memberIds)];
     const users = await this.prisma.user.findMany({
-      where: { id: { in: uniqueIds }, isActive: true },
       select: { id: true },
+      where: { id: { in: uniqueIds }, isActive: true },
     });
     if (users.length !== uniqueIds.length)
       throw new NotFoundException('One or more users were not found');
 
     if (uniqueIds.length) {
       await this.prisma.conversationMember.createMany({
-        data: uniqueIds.map((memberId) => ({ conversationId, userId: memberId })),
         skipDuplicates: true,
+        data: uniqueIds.map((memberId) => ({ conversationId, userId: memberId })),
       });
     }
     return this.getGroup(conversationId);
@@ -210,7 +210,7 @@ export class ChatService {
     await this.prisma.conversationMember.deleteMany({
       where: { conversationId, userId: memberId },
     });
-    return { conversationId, memberId, removed: true };
+    return { memberId, removed: true, conversationId };
   }
 
   async deleteGroupConversation(userId: string, conversationId: string) {
@@ -218,8 +218,8 @@ export class ChatService {
     const conversation = await this.getGroup(conversationId);
     await this.prisma.conversation.delete({ where: { id: conversationId } });
     return {
-      conversationId,
       deleted: true,
+      conversationId,
       memberIds: conversation.members.map(({ userId: memberId }) => memberId),
     };
   }
@@ -233,11 +233,11 @@ export class ChatService {
     const where = { conversationId };
     const [messages, total] = await Promise.all([
       this.prisma.chatMessage.findMany({
-        where,
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip,
+        where,
         take: limit,
         include: { sender: { select: USER_SELECT } },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       }),
       this.prisma.chatMessage.count({ where }),
     ]);
@@ -249,8 +249,8 @@ export class ChatService {
     const text = content.trim();
     if (!text) throw new BadRequestException('Message cannot be empty');
     const message = await this.prisma.chatMessage.create({
-      data: { conversationId, senderId: userId, content: text },
       include: { sender: { select: USER_SELECT } },
+      data: { conversationId, senderId: userId, content: text },
     });
     await this.prisma.conversation.update({
       where: { id: conversationId },
@@ -268,8 +268,8 @@ export class ChatService {
           .filter(({ userId: memberId }) => memberId !== userId)
           .map(({ userId }) =>
             this.prisma.conversationMember.update({
-              where: { conversationId_userId: { conversationId, userId } },
               data: { unreadCount: { increment: 1 } },
+              where: { conversationId_userId: { conversationId, userId } },
             }),
           ),
       );
@@ -286,32 +286,32 @@ export class ChatService {
   async markConversationRead(userId: string, conversationId: string) {
     await this.assertMember(userId, conversationId);
     const result = await this.prisma.conversationMember.updateMany({
-      where: { conversationId, userId, unreadCount: { gt: 0 } },
       data: { unreadCount: 0 },
+      where: { conversationId, userId, unreadCount: { gt: 0 } },
     });
     return { conversationId, unreadCount: 0, reset: result.count > 0 };
   }
 
   async getUnreadSummary(userId: string) {
     const memberships = await this.prisma.conversationMember.findMany({
+      orderBy: { unreadCount: 'desc' },
       where: { userId, unreadCount: { gt: 0 } },
       select: { conversationId: true, unreadCount: true },
-      orderBy: { unreadCount: 'desc' },
     });
     const conversationUnreadCounts = memberships.map(({ conversationId, unreadCount }) => ({
-      conversationId,
       unreadCount,
+      conversationId,
     }));
     return {
-      unreadConversationCount: conversationUnreadCounts.length,
       conversationUnreadCounts,
+      unreadConversationCount: conversationUnreadCounts.length,
     };
   }
 
   async assertMember(userId: string, conversationId: string) {
     const membership = await this.prisma.conversationMember.findUnique({
-      where: { conversationId_userId: { conversationId, userId } },
       select: { conversationId: true },
+      where: { conversationId_userId: { conversationId, userId } },
     });
     if (!membership) throw new ForbiddenException('You are not a member of this conversation');
   }

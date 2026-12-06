@@ -21,10 +21,10 @@ export class NotificationsService implements OnModuleInit {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly firebaseMessaging: FirebaseMessagingService,
     private readonly chatGateway: ChatGateway,
-    private readonly presence: PresenceService,
     private readonly rbacService: RbacService,
+    private readonly presence: PresenceService,
+    private readonly firebaseMessaging: FirebaseMessagingService,
   ) {}
 
   onModuleInit() {
@@ -63,14 +63,14 @@ export class NotificationsService implements OnModuleInit {
         try {
           await this.firebaseMessaging.send({
             token,
-            notification: {
-              title: senderName,
-              body: preview,
-            },
             data: {
               type: 'chat',
               conversationId,
               url: '/messages',
+            },
+            notification: {
+              body: preview,
+              title: senderName,
             },
           });
         } catch (error) {
@@ -230,11 +230,11 @@ export class NotificationsService implements OnModuleInit {
       const notifications = await transaction.notification.createManyAndReturn({
         select: {
           id: true,
-          userId: true,
+          url: true,
+          body: true,
           type: true,
           title: true,
-          body: true,
-          url: true,
+          userId: true,
           createdAt: true,
         },
         data: recipients.map(({ id: userId }) => ({
@@ -265,10 +265,10 @@ export class NotificationsService implements OnModuleInit {
       records.map((notification) =>
         this.chatGateway.publishNotification(notification.userId, {
           id: notification.id,
+          url: notification.url,
+          body: notification.body,
           type: notification.type,
           title: notification.title,
-          body: notification.body,
-          url: notification.url,
           createdAt: notification.createdAt,
         }),
       ),
@@ -384,8 +384,8 @@ export class NotificationsService implements OnModuleInit {
           }),
         },
         data: {
-          notificationId: delivery.notification.id,
           url: delivery.notification.url ?? '/',
+          notificationId: delivery.notification.id,
         },
       });
 

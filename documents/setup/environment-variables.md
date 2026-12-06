@@ -195,12 +195,12 @@ MAIL_PORT=587
 - Code hiện tại dùng `secure: false` nên phù hợp với port 587
 - Nếu muốn dùng port 465, cần thay đổi `secure: true` trong `mail.service.ts`
 
-### REQUIRE_EMAIL_VERIFICATION
+### REQUIRE_EMAIL_VERIFICATION_FEATURE
 
 Điều khiển việc tài khoản đăng ký bằng email và mật khẩu có cần xác thực email trước khi đăng nhập hay không.
 
 ```
-REQUIRE_EMAIL_VERIFICATION=true
+REQUIRE_EMAIL_VERIFICATION_FEATURE=true
 ```
 
 - `true` (mặc định): gửi email xác thực; người dùng phải xác thực trước khi đăng nhập.
@@ -312,23 +312,6 @@ Thiết lập ba biến như sau:
 
 Hai ứng dụng Next.js còn cần cấu hình Firebase Web App và VAPID key công khai trong `.env.example` tương ứng. Các giá trị frontend không thay thế service account và không được chứa private key.
 
-## 7. WebRTC TURN
-
-Chat video dùng STUN mặc định. Để kết nối ổn định qua NAT/firewall, cấu hình
-TURN server tùy chọn trên API:
-
-```env
-TURN_SERVER_URLS="turn:turn.example.com:3478,turns:turn.example.com:5349"
-TURN_USERNAME="short-lived-turn-username"
-TURN_CREDENTIAL="short-lived-turn-credential"
-```
-
-`TURN_SERVER_URLS` nhận một hoặc nhiều URL, phân tách bằng dấu phẩy. Chỉ gửi
-credentials khi cả username và credential đều được cấu hình. Hãy dùng
-credentials có thời hạn ngắn và không đặt thông tin TURN trong biến
-`NEXT_PUBLIC_*`. Trình duyệt cần HTTPS (ngoại trừ localhost) để truy cập
-camera/micro.
-
 ### Cách lấy credentials
 
 1. Mở [Firebase Console](https://console.firebase.google.com/) → chọn project
@@ -353,6 +336,23 @@ File JSON có dạng:
   "universe_domain": "googleapis.com"
 }
 ```
+
+## 7. WebRTC TURN
+
+Chat video dùng STUN mặc định. Để kết nối ổn định qua NAT/firewall, cấu hình
+TURN server tùy chọn trên API:
+
+```env
+TURN_SERVER_URLS="turn:turn.example.com:3478,turns:turn.example.com:5349"
+TURN_USERNAME="short-lived-turn-username"
+TURN_CREDENTIAL="short-lived-turn-credential"
+```
+
+`TURN_SERVER_URLS` nhận một hoặc nhiều URL, phân tách bằng dấu phẩy. Chỉ gửi
+credentials khi cả username và credential đều được cấu hình. Hãy dùng
+credentials có thời hạn ngắn và không đặt thông tin TURN trong biến
+`NEXT_PUBLIC_*`. Trình duyệt cần HTTPS (ngoại trừ localhost) để truy cập
+camera/micro.
 
 ## 8. CORS (Cross-Origin Resource Sharing)
 
@@ -633,7 +633,7 @@ MAIL_HOST="smtp.gmail.com"
 MAIL_FROM="noreply@mimkat.com"
 MAIL_USER="your-email@gmail.com"
 MAIL_PASSWORD="your-app-password"
-REQUIRE_EMAIL_VERIFICATION=true
+REQUIRE_EMAIL_VERIFICATION_FEATURE=true
 
 # Redis
 REDIS_URL="redis://localhost:6379"
@@ -645,6 +645,11 @@ FIREBASE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY----
 
 # CORS
 CORS_ORIGIN="http://localhost:3001, http://localhost:3002"
+
+# WebRTC TURN (optional)
+TURN_SERVER_URLS="turn:turn.example.com:3478,turns:turn.example.com:5349"
+TURN_USERNAME="short-lived-turn-username"
+TURN_CREDENTIAL="short-lived-turn-credential"
 
 # Server
 PORT=3000
@@ -749,7 +754,7 @@ CORS_ORIGIN="http://localhost:3001, http://localhost:3002"
 # Không được:
 # - Thiếu protocol: "localhost:3001"
 # - Có slash cuối: "http://localhost:3001/"
-# - Sai separator: "http://localhost:3001,http://localhost:3002" (thiếu space)
+# - Đặt "*" nếu cần Google OAuth redirect allowlist
 ```
 
 ### 5. JWT Token không work
@@ -899,7 +904,6 @@ aws s3 ls s3://your-bucket-name --profile your-profile
 - [ ] Google OAuth callback URL có production URL
 - [ ] Database accessible từ production server
 - [ ] AWS S3 credentials và bucket configured
-- [ ] Cookies `secure: true` requires HTTPS
 - [ ] Frontend gửi đúng Origin/Referer headers trong requests
 
 ---

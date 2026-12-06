@@ -1,9 +1,3 @@
-/*
-  Warnings:
-
-  - A unique constraint covering the columns `[refreshTokenHash]` on the table `sessions` will be added. If there are existing duplicate values, this will fail.
-
-*/
 -- DropIndex
 DROP INDEX "sessions_lastUsedAt_idx";
 

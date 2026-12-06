@@ -46,7 +46,7 @@ GET /auth/google?redirect_url={frontend_url}
 **Ví dụ**:
 
 ```bash
-GET /auth/google?redirect_url=http%3A%2F%2Flocalhost%3A3000
+GET /auth/google?redirect_url=http%3A%2F%2Flocalhost%3A3001
 # hoặc
 GET /auth/google?redirect_url=http%3A%2F%2Flocalhost%3A3002%2Fauth%2Fcallback
 ```
@@ -146,8 +146,8 @@ Backend sẽ:
 
 **Ví dụ Redirect**:
 
-- Nếu client gọi: `GET /auth/google?redirect_url=http://localhost:3000/dashboard`
-- Sau khi xử lý xong, backend sẽ redirect về: `http://localhost:3000/dashboard`
+- Nếu client gọi: `GET /auth/google?redirect_url=http://localhost:3001/dashboard`
+- Sau khi xử lý xong, backend sẽ redirect về: `http://localhost:3001/dashboard#accessToken=...&refreshToken=...`
 
 **Note về Tokens**:
 

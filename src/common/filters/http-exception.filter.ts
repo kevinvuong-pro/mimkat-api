@@ -10,11 +10,9 @@ import { Request, Response } from 'express';
 
 import { ErrorResponse, ValidationError } from '@/common/interfaces';
 
+type HttpExceptionResponse = { error?: string; message?: string | ValidationError[] };
+
 const CDP_PROBE_PATHS = new Set(['/json', '/json/list', '/json/version', '/json/protocol']);
-type HttpExceptionResponse = {
-  message?: string | ValidationError[];
-  error?: string;
-};
 
 function isCdpProbePath(url: string): boolean {
   const path = url.split('?')[0];

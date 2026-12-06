@@ -2,7 +2,7 @@
 
 ## Overview
 
-API xác thực email người dùng khi đăng ký tài khoản yêu cầu xác minh. Email xác thực được gửi tự động sau khi đăng ký nếu `REQUIRE_EMAIL_VERIFICATION=true` (mặc định), và có thể được gửi lại nếu cần. Khi đặt biến này thành `false`, tài khoản đăng ký bằng email và mật khẩu được đánh dấu đã xác thực ngay và không nhận email xác thực.
+API xác thực email người dùng khi đăng ký tài khoản yêu cầu xác minh. Email xác thực được gửi tự động sau khi đăng ký nếu `REQUIRE_EMAIL_VERIFICATION_FEATURE=true` (mặc định), và có thể được gửi lại nếu cần. Khi đặt biến này thành `false`, tài khoản đăng ký bằng email và mật khẩu được đánh dấu đã xác thực ngay và không nhận email xác thực.
 
 **Base URL**: `/verification`
 
@@ -117,7 +117,7 @@ Gửi lại email xác thực cho người dùng chưa xác thực email. Tạo 
 {
   "success": true,
   "statusCode": 200,
-  "message": "Data retrieved successfully",
+  "message": "Resource created successfully",
   "data": null,
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/verification/resend"
@@ -182,7 +182,7 @@ curl -X POST http://localhost:3000/verification/resend \
 - Rate limit (12 requests/hour) ngăn spam email
 - Nếu gửi email thất bại, throw exception (không silent fail như register)
 - API throw exception cụ thể ("User not found", "Email is already verified") thay vì generic response
-- Token được hash với bcrypt 10 salt rounds trước khi lưu
+- Chỉ lưu SHA-256 digest (`verificationTokenDigest`) trong database để tra cứu trực tiếp
 
 ### Business Logic
 
@@ -190,9 +190,9 @@ curl -X POST http://localhost:3000/verification/resend \
 2. **Check exists**: Nếu không tồn tại → throw "User not found"
 3. **Check verified**: Nếu `isEmailVerified = true` → throw "Email is already verified"
 4. **Generate token**: Tạo random 32-byte token (64 hex chars)
-5. **Hash token**: Hash bằng bcrypt với 10 salt rounds và tạo SHA-256 digest
+5. **Digest token**: Tạo SHA-256 digest từ token
 6. **Set expiry**: 48 hours from now
-7. **Update database**: Lưu hashed token, digest và expiry
+7. **Update database**: Lưu `verificationTokenDigest` và `verificationTokenExpiry`
 8. **Send email**: Gửi verification email với plain token
 9. **Return success**: Response không chứa token vì security
 
@@ -221,9 +221,9 @@ const verificationTokenDigest = crypto.createHash('sha256').update(verificationT
 1. User nhận email với plain token
 2. User click link verification
 3. Backend nhận plain token từ query parameter
-4. So sánh plain token với hashed token trong database bằng bcrypt
-5. Nếu khớp và chưa hết hạn → xác thực thành công
-6. Xóa token khỏi database
+4. Tạo SHA-256 digest từ plain token và tra cứu trực tiếp qua `verificationTokenDigest`
+5. Nếu khớp, chưa xác thực (`isEmailVerified = false`) và chưa hết hạn → xác thực thành công
+6. Xóa `verificationTokenDigest` và `verificationTokenExpiry` khỏi database
 
 ---
 
@@ -311,7 +311,7 @@ The Team
 
 **Variables**:
 
-- `{FRONTEND_URL}`: Extracted from request headers (Origin or Referer), fallback to `http://localhost:3001` for development
+- `{FRONTEND_URL}`: Extracted from request headers (Origin or Referer), fallback to origin đầu tiên trong `CORS_ORIGIN` (mặc định `http://localhost:3001`)
 - `{VERIFICATION_TOKEN}`: 64-character hex string (plain text, not hashed)
 
 ---
@@ -347,7 +347,7 @@ The Team
 
 ### Use Case 3: Tried Login Without Verification
 
-1. `REQUIRE_EMAIL_VERIFICATION=true`: user đăng ký nhưng chưa xác thực email
+1. `REQUIRE_EMAIL_VERIFICATION_FEATURE=true`: user đăng ký nhưng chưa xác thực email
 2. User cố gắng login
 3. Backend check: `isEmailVerified = false`
 4. Return error "Please verify your email address before logging in"
@@ -422,7 +422,7 @@ The Team
 
 ## Related Endpoints
 
-- **POST /auth/register**: Tạo user; gửi verification email khi `REQUIRE_EMAIL_VERIFICATION=true`
+- **POST /auth/register**: Tạo user; gửi verification email khi `REQUIRE_EMAIL_VERIFICATION_FEATURE=true`
 - **POST /auth/login**: Check `isEmailVerified` trước khi cho phép login
 - **GET /users/me**: Return `isEmailVerified` status
 
@@ -430,12 +430,12 @@ The Team
 
 ## Notes
 
-- **Automatic Sending**: Verification email được gửi sau register khi `REQUIRE_EMAIL_VERIFICATION=true`
-- **Required for Login**: User phải verify email trước khi login khi `REQUIRE_EMAIL_VERIFICATION=true`
+- **Automatic Sending**: Verification email được gửi sau register khi `REQUIRE_EMAIL_VERIFICATION_FEATURE=true`
+- **Required for Login**: User phải verify email trước khi login khi `REQUIRE_EMAIL_VERIFICATION_FEATURE=true`
 - **Token Format**: 64 hex characters (32 bytes random)
-- **Token Storage**: Hashed với bcrypt 10 salt rounds
+- **Token Storage**: Lưu SHA-256 digest (`verificationTokenDigest`) trong database
 - **Expiry**: 48 hours from creation
 - **Security**: Token rotation (mỗi lần resend tạo token mới)
-- **Performance**: Loop through users để compare (có thể optimize bằng index hoặc alternative approach)
-- **Email Service**: Sử dụng MailService (Nodemailer hoặc SendGrid)
+- **Performance**: Tra cứu trực tiếp qua unique index của `verificationTokenDigest`
+- **Email Service**: Sử dụng MailService (Nodemailer)
 - **Error Handling**: API throw specific exceptions ("User not found", "Email is already verified") thay vì generic responses

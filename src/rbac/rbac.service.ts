@@ -153,10 +153,10 @@ export class RbacService {
       : undefined;
     const [users, total] = await Promise.all([
       this.prisma.user.findMany({
-        where,
-        orderBy: [{ email: 'asc' }, { id: 'asc' }],
         skip,
+        where,
         take: limit,
+        orderBy: [{ email: 'asc' }, { id: 'asc' }],
         select: {
           id: true,
           email: true,
@@ -397,13 +397,13 @@ export class RbacService {
       await this.assertPermissionCodesCanBeGranted(actorId, assignedPermissions, transaction);
 
       const systemAdminRole = await transaction.role.findUnique({
-        where: { name: SYSTEM_ADMIN_ROLE_NAME },
         select: { id: true },
+        where: { name: SYSTEM_ADMIN_ROLE_NAME },
       });
       if (systemAdminRole && !dto.roleIds.includes(systemAdminRole.id)) {
         const currentlySystemAdmin = await transaction.userRole.findUnique({
-          where: { userId_roleId: { userId, roleId: systemAdminRole.id } },
           select: { userId: true },
+          where: { userId_roleId: { userId, roleId: systemAdminRole.id } },
         });
         if (currentlySystemAdmin) {
           const remainingAdmins = await transaction.userRole.count({

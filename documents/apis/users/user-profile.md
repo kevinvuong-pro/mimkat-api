@@ -46,6 +46,19 @@ Authorization: Bearer {accessToken}
     "isEmailVerified": true,
     "hasPassword": true,
     "hasGoogleAuth": false,
+    "roles": [
+      {
+        "name": "user",
+        "description": "Default user role"
+      }
+    ],
+    "permissions": [
+      "chat/read",
+      "chat/send",
+      "chat/call",
+      "notifications/read",
+      "notifications/manage_devices"
+    ],
     "createdAt": "2025-11-07T00:00:00.000Z",
     "updatedAt": "2025-11-07T00:00:00.000Z"
   },
@@ -68,6 +81,8 @@ Authorization: Bearer {accessToken}
 | isEmailVerified | boolean      | Email đã được xác thực chưa (true = verified)                      |
 | hasPassword     | boolean      | User có password được set hay không (computed from password field) |
 | hasGoogleAuth   | boolean      | User có liên kết Google OAuth không (computed from googleId field) |
+| roles           | array        | Danh sách vai trò (`{ name, description }`) được gán cho user      |
+| permissions     | string[]     | Danh sách mã quyền (`resource/action`) tổng hợp từ các roles       |
 | createdAt       | string       | Thời gian tạo tài khoản (ISO 8601 format)                          |
 | updatedAt       | string       | Thời gian cập nhật cuối (ISO 8601 format)                          |
 

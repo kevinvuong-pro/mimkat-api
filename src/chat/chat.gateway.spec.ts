@@ -117,7 +117,7 @@ describe('ChatGateway', () => {
   it('only delivers message:new events to members with chat/read permission', async () => {
     rbacService.filterUserIdsWithPermission.mockResolvedValue(['user-a']);
     const roomOperator = { emit: jest.fn() };
-    socketServer.to.mockReturnValue(roomOperator as never);
+    socketServer.to.mockReturnValue(roomOperator);
 
     await gateway.publishMessageNew({ conversationId: 'conv-1' }, [
       { userId: 'user-a', unreadCount: 1 },

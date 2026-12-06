@@ -149,7 +149,7 @@ MAIL_HOST="smtp.gmail.com"
 MAIL_FROM="noreply@mimkat.com"
 MAIL_USER="your-email@gmail.com"
 MAIL_PASSWORD="your-app-password"
-REQUIRE_EMAIL_VERIFICATION=true
+REQUIRE_EMAIL_VERIFICATION_FEATURE=true
 
 # Redis
 REDIS_URL="redis://localhost:6379"

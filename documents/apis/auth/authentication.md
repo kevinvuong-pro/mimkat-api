@@ -14,7 +14,6 @@ API xác thực người dùng sử dụng Bearer tokens.
 
 - Bcrypt password hashing (12 rounds)
 - JWT tokens (HS256)
-- Token rotation on refresh
 - Session management với device tracking
 - Rate limiting
 - Token rotation khi refresh
@@ -27,7 +26,7 @@ API xác thực người dùng sử dụng Bearer tokens.
 
 ### 1. Register (Đăng ký)
 
-Tạo tài khoản người dùng mới với email và mật khẩu. Khi `REQUIRE_EMAIL_VERIFICATION=true` (mặc định), hệ thống gửi email xác thực và người dùng phải xác thực trước khi đăng nhập. Khi đặt biến này thành `false`, tài khoản được đánh dấu đã xác thực ngay và không gửi email xác thực.
+Tạo tài khoản người dùng mới với email và mật khẩu. Khi `REQUIRE_EMAIL_VERIFICATION_FEATURE=true` (mặc định), hệ thống gửi email xác thực và người dùng phải xác thực trước khi đăng nhập. Khi đặt biến này thành `false`, tài khoản được đánh dấu đã xác thực ngay và không gửi email xác thực.
 
 **Endpoint**: `POST /auth/register`
 
@@ -138,10 +137,10 @@ curl -X POST http://localhost:3000/auth/register \
 #### Notes
 
 - Mật khẩu được hash bằng bcrypt với salt rounds = 12
-- Khi `REQUIRE_EMAIL_VERIFICATION=true`, token xác thực email có hiệu lực 48 giờ
+- Khi `REQUIRE_EMAIL_VERIFICATION_FEATURE=true`, token xác thực email có hiệu lực 48 giờ
 - Khi yêu cầu xác thực được bật, email xác thực được gửi sau khi đăng ký (nếu enqueue thất bại, user vẫn được tạo)
-- Người dùng phải xác thực email trước khi đăng nhập nếu `REQUIRE_EMAIL_VERIFICATION=true`
-- Token xác thực cũng được hash bằng bcrypt (salt rounds = 10) trước khi lưu vào database
+- Người dùng phải xác thực email trước khi đăng nhập nếu `REQUIRE_EMAIL_VERIFICATION_FEATURE=true`
+- Token xác thực được lưu dưới dạng SHA-256 digest (`verificationTokenDigest`) trong database để tra cứu an toàn
 
 ---
 
@@ -177,7 +176,7 @@ curl -X POST http://localhost:3000/auth/register \
 {
   "success": true,
   "statusCode": 200,
-  "message": "Data retrieved successfully",
+  "message": "Resource created successfully",
   "data": {
     "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
     "refreshToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
@@ -321,7 +320,7 @@ curl -X POST http://localhost:3000/auth/login \
 
 **Authentication**: Required (Bearer Token)
 
-#### Headers (Option 1)
+#### Headers
 
 ```
 Authorization: Bearer {accessToken}
@@ -347,7 +346,7 @@ Authorization: Bearer {accessToken}
 {
   "success": true,
   "statusCode": 200,
-  "message": "Data retrieved successfully",
+  "message": "Resource created successfully",
   "data": null,
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/auth/logout"
@@ -447,7 +446,7 @@ Sử dụng refresh token trong request body để lấy cặp access token và 
 {
   "success": true,
   "statusCode": 200,
-  "message": "Data retrieved successfully",
+  "message": "Resource created successfully",
   "data": {
     "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
     "refreshToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."

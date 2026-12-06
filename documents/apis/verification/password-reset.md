@@ -40,7 +40,7 @@ Gửi email chứa link đặt lại mật khẩu cho tài khoản có password.
 {
   "success": true,
   "statusCode": 200,
-  "message": "Data retrieved successfully",
+  "message": "Resource created successfully",
   "data": null,
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/verification/forgot-password"
@@ -136,7 +136,7 @@ curl -X POST http://localhost:3000/verification/forgot-password \
 {
   "success": true,
   "statusCode": 200,
-  "message": "Data retrieved successfully",
+  "message": "Resource created successfully",
   "data": null,
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/verification/reset-password"
@@ -257,10 +257,10 @@ curl -X POST http://localhost:3000/verification/reset-password \
   - User cần đăng nhập lại với mật khẩu mới
 - **Token Security**:
   - Plain token gửi qua email (1 lần)
-  - Hashed token lưu DB (bcrypt 10 rounds for tokens)
-  - Password hash sử dụng 12 rounds (cao hơn)
+  - Lưu SHA-256 digest trong DB (`passwordResetTokenDigest`)
+  - Password hash sử dụng bcrypt 12 rounds
 - **Security Behavior**: Email không tồn tại và OAuth-only trả cùng message lỗi, nhưng có thể phân biệt với tài khoản hợp lệ qua status code.
-- **Token lookup**: SHA-256 digest dùng để tra cứu một user; bcrypt xác minh token, không cần quét toàn bộ users.
+- **Token lookup**: Tra cứu trực tiếp user theo unique index `passwordResetTokenDigest`, không cần quét toàn bộ users.
 
 ---
 
@@ -272,8 +272,7 @@ curl -X POST http://localhost:3000/verification/reset-password \
 // Generate random 32-byte token (64 hex characters)
 const resetToken = crypto.randomBytes(32).toString('hex');
 
-// Hash token before storing in database
-const hashedToken = await bcrypt.hash(resetToken, 10);
+// Store only the SHA-256 digest in the database
 const tokenDigest = crypto.createHash('sha256').update(resetToken).digest('hex');
 ```
 
@@ -400,7 +399,7 @@ The Team
 
 **Variables**:
 
-- `{FRONTEND_URL}`: Extracted from request headers (Origin or Referer), fallback to `http://localhost:3001` for development
+- `{FRONTEND_URL}`: Extracted from request headers (Origin or Referer), fallback to origin đầu tiên trong `CORS_ORIGIN` (mặc định `http://localhost:3001`)
 - `{RESET_TOKEN}`: 64-character hex string (plain text, not hashed)
 
 **Security Note**: Email nên include warning về phishing và không request password qua email
@@ -539,7 +538,7 @@ The Team
 
 ### Problem: Rate limit exceeded
 
-**Cause**: Quá nhiều requests (3+ forgot password hoặc 5+ reset password trong 1 giờ)
+**Cause**: Quá nhiều requests (> 3 forgot password hoặc > 10 reset password trong 1 giờ)
 
 **Solutions**:
 
@@ -591,12 +590,12 @@ The Team
 
 - **Automatic Email Sending**: Reset email được gửi automatically sau forgot-password request
 - **Token Format**: 64 hex characters (32 bytes random)
-- **Token Storage**: Hashed với bcrypt 10 salt rounds
-- **Password Storage**: Hashed với bcrypt 12 salt rounds (stronger than token)
+- **Token Storage**: Lưu SHA-256 digest (`passwordResetTokenDigest`) trong database
+- **Password Storage**: Hashed với bcrypt 12 salt rounds
 - **Expiry**: 1 hour from creation (shorter than email verification for security)
 - **Security**: THROW BadRequestException (400) cho cả email không tồn tại VÀ không có password (message giống nhau để không reveal user existence)
 - **Session Invalidation**: Tất cả sessions bị xóa after reset (force re-login)
-- **Performance**: Loop through users để compare tokens (có thể optimize với index)
-- **Email Service**: Uses MailService (Nodemailer/SendGrid)
+- **Performance**: Tra cứu trực tiếp qua unique index của `passwordResetTokenDigest`
+- **Email Service**: Uses MailService (Nodemailer)
 - **One-Time Use**: Token bị xóa sau successful reset
 - **OAuth Accounts**: Chỉ accounts có password field mới có thể reset

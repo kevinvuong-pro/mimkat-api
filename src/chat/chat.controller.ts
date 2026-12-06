@@ -78,7 +78,7 @@ export class ChatController {
     // Chỉ publish realtime khi thực sự tạo cuộc hội thoại mới.
     // Nếu cuộc hội thoại giữa 2 người đã tồn tại thì không gửi toast conversation:new cho người kia.
     if (created) {
-      this.chatGateway.publishConversationNew(conversation, [dto.targetUserId]);
+      await this.chatGateway.publishConversationNew(conversation, [dto.targetUserId]);
     }
     return conversation;
   }
@@ -91,7 +91,7 @@ export class ChatController {
   ) {
     const conversation = await this.chatService.createGroupConversation(user.id, dto);
     const memberIds = [...new Set([user.id, ...(dto.memberIds ?? [])])];
-    this.chatGateway.publishConversationNew(conversation, memberIds);
+    await this.chatGateway.publishConversationNew(conversation, memberIds);
     return conversation;
   }
 
@@ -113,7 +113,7 @@ export class ChatController {
     @Body() dto: AddConversationMembersDto,
   ) {
     const conversation = await this.chatService.addMembers(user.id, conversationId, dto.memberIds);
-    this.chatGateway.publishConversationNew(conversation, dto.memberIds);
+    await this.chatGateway.publishConversationNew(conversation, dto.memberIds);
     return conversation;
   }
 
@@ -170,7 +170,7 @@ export class ChatController {
       conversationId,
       dto.content,
     );
-    this.chatGateway.publishMessageNew(message, memberUnreadCounts);
+    await this.chatGateway.publishMessageNew(message, memberUnreadCounts);
     return message;
   }
 

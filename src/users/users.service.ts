@@ -276,11 +276,11 @@ export class UsersService {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 5_000);
     const params = new URLSearchParams({
+      zoom: '10',
       format: 'jsonv2',
+      addressdetails: '1',
       lat: String(latitude),
       lon: String(longitude),
-      zoom: '10',
-      addressdetails: '1',
     });
 
     try {

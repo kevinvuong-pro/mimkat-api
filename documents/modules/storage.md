@@ -47,7 +47,7 @@ Hiện tại sử dụng S3Service làm provider mặc định.
 
 Khởi tạo kết nối với storage provider.
 
-**Lưu ý:** Method này được gọi tự động khi service được inject vào các module khác.
+**Lưu ý:** `S3Service` triển khai `OnModuleInit` nên `initialize()` được NestJS tự động gọi khi module khởi tạo.
 
 #### `upload(file: Buffer, key: string, mimetype: string): Promise<string>`
 
@@ -143,10 +143,7 @@ Kiểm tra bucket có tồn tại và accessible không.
 
 **Throws:**
 
-- `Error` với message cụ thể nếu:
-  - Bucket không tồn tại (`NoSuchBucket`)
-  - Không có quyền truy cập (`Forbidden`)
-  - Lỗi kết nối khác
+- Re-throw lỗi từ AWS SDK (`NoSuchBucket`, `Forbidden`, lỗi kết nối...) sau khi log `Failed to access S3 bucket "<bucketName>"`.
 
 **Logging:**
 

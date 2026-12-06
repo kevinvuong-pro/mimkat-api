@@ -1,5 +1,5 @@
-import { ForbiddenException, BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { ForbiddenException, BadRequestException } from '@nestjs/common';
 
 import { ChatService } from '@/chat/chat.service';
 import { RbacService } from '@/rbac/rbac.service';
@@ -32,8 +32,8 @@ describe('ChatService', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     service = new ChatService(
-      prisma as unknown as PrismaService,
       config as unknown as ConfigService,
+      prisma as unknown as PrismaService,
       rbacService as unknown as RbacService,
     );
   });

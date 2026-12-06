@@ -13,10 +13,10 @@ export class AppController implements OnModuleDestroy {
   private redisConnection?: Promise<void>;
 
   constructor(
-    private readonly appService: AppService,
-    private readonly prisma: PrismaService,
-    private readonly storage: StorageService,
     private readonly config: ConfigService,
+    private readonly prisma: PrismaService,
+    private readonly appService: AppService,
+    private readonly storage: StorageService,
   ) {}
 
   @Public()

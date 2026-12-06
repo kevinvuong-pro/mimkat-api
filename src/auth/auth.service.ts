@@ -59,8 +59,8 @@ export class AuthService {
       data: {
         userId,
         expiresAt,
-        refreshTokenHash: '', // Will be updated after token generation
         absoluteExpiresAt,
+        refreshTokenHash: '', // Will be updated after token generation
         lastUsedAt: new Date(),
         ipAddress: deviceInfo?.ipAddress,
         userAgent: deviceInfo?.userAgent,
@@ -148,7 +148,7 @@ export class AuthService {
   async register(registerDto: RegisterDto, frontendUrl: string) {
     const { email, password } = registerDto;
     const requiresEmailVerification =
-      process.env.REQUIRE_EMAIL_VERIFICATION?.toLowerCase() !== 'false';
+      process.env.REQUIRE_EMAIL_VERIFICATION_FEATURE?.toLowerCase() !== 'false';
 
     // Check if email already exists
     const existingUser = await this.prisma.user.findUnique({ where: { email } });

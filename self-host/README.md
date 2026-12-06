@@ -33,6 +33,10 @@ as private Compose/Coolify secrets to enable push delivery. Set all three or
 leave all three empty. If they are empty, inbox messages are still stored but
 FCM delivery waits until the credentials are configured.
 
+Optionally set `TURN_SERVER_URLS`, `TURN_USERNAME`, and `TURN_CREDENTIAL` for
+WebRTC calls across NATs and restrictive firewalls. Leave them empty if using
+only the default STUN server.
+
 `TRAEFIK_CERTRESOLVER` must exactly match a certificate resolver configured in
 Traefik. The default assumes an ACME resolver named `letsencrypt`. If the VPS
 uses a Cloudflare Origin Certificate instead, install that certificate and key
@@ -43,8 +47,8 @@ Compose files); `tls=true` must remain enabled.
 ## Coolify
 
 Create a separate Compose-based resource for this repository, set the Compose
-file to `self-host/compose.yml`, and add the variables from `.env.example` as
-Coolify environment variables/secrets. The Compose file passes those values
+file to `self-host/compose.yml`, and add the variables from
+`self-host/.env.example` as Coolify environment variables/secrets. The Compose file passes those values
 directly through `environment`, so Coolify does not need a
 `self-host/.env.production` file. The external `proxy` network and the Traefik
 labels assume that Coolify's Traefik is attached to that network. Do not reuse

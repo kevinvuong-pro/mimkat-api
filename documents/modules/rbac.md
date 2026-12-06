@@ -47,23 +47,27 @@ Mỗi Permission được xác định bằng cặp `resource/action`:
 
 Ví dụ:
 
-| Resource      | Action         | Permission                     | Ý nghĩa                              |
-| ------------- | -------------- | ------------------------------ | ------------------------------------ |
-| users         | read           | `users/read`                   | Xem thông tin người dùng             |
-| users         | create         | `users/create`                 | Tạo người dùng                       |
-| users         | update         | `users/update`                 | Cập nhật người dùng                  |
-| users         | delete         | `users/delete`                 | Xóa người dùng                       |
-| roles         | read           | `roles/read`                   | Xem danh sách vai trò                |
-| roles         | create         | `roles/create`                 | Tạo vai trò                          |
-| roles         | update         | `roles/update`                 | Cập nhật vai trò                     |
-| roles         | delete         | `roles/delete`                 | Xóa vai trò                          |
-| posts         | read           | `posts/read`                   | Xem bài viết                         |
-| posts         | create         | `posts/create`                 | Tạo bài viết                         |
-| posts         | update         | `posts/update`                 | Cập nhật bài viết                    |
-| posts         | delete         | `posts/delete`                 | Xóa bài viết                         |
-| notifications | read           | `notifications/read`           | Xem inbox của chính mình             |
-| notifications | manage_devices | `notifications/manage_devices` | Quản lý thiết bị push của chính mình |
-| notifications | create         | `notifications/create`         | Gửi thông báo cho người dùng (admin) |
+| Resource      | Action         | Permission                     | Ý nghĩa                                  |
+| ------------- | -------------- | ------------------------------ | ---------------------------------------- |
+| users         | read           | `users/read`                   | Xem thông tin người dùng                 |
+| users         | create         | `users/create`                 | Tạo người dùng                           |
+| users         | update         | `users/update`                 | Cập nhật người dùng                      |
+| users         | delete         | `users/delete`                 | Xóa người dùng                           |
+| roles         | read           | `roles/read`                   | Xem danh sách vai trò                    |
+| roles         | create         | `roles/create`                 | Tạo vai trò                              |
+| roles         | update         | `roles/update`                 | Cập nhật vai trò                         |
+| roles         | delete         | `roles/delete`                 | Xóa vai trò                              |
+| posts         | read           | `posts/read`                   | Xem bài viết                             |
+| posts         | create         | `posts/create`                 | Tạo bài viết                             |
+| posts         | update         | `posts/update`                 | Cập nhật bài viết                        |
+| posts         | delete         | `posts/delete`                 | Xóa bài viết                             |
+| notifications | read           | `notifications/read`           | Xem inbox của chính mình                 |
+| notifications | manage_devices | `notifications/manage_devices` | Quản lý thiết bị push của chính mình     |
+| notifications | create         | `notifications/create`         | Gửi thông báo cho người dùng (admin)     |
+| chat          | read           | `chat/read`                    | Xem hội thoại, tin nhắn, đánh dấu đã đọc |
+| chat          | send           | `chat/send`                    | Gửi tin nhắn và tạo chat trực tiếp       |
+| chat          | call           | `chat/call`                    | Gọi video 1-1 và nhận tín hiệu cuộc gọi  |
+| chat          | manage_groups  | `chat/manage_groups`           | Tạo, sửa, xóa nhóm và quản lý thành viên |
 
 Ví dụ, Permission `users/delete` có nghĩa là người dùng sở hữu quyền này được
 phép thực hiện chức năng xóa người dùng, trong phạm vi mà backend cho phép.
@@ -192,15 +196,20 @@ việc gán Role và thời điểm gán Role.
 
 ## 3. Khởi tạo
 
-Chạy các migration Prisma `20261203000000_add_rbac` và
-`20261204121900_add_push_notifications`. Migration RBAC tạo các vai trò mặc
-định `system-admin`, `admin`, `user` cùng danh mục quyền quản trị RBAC ban đầu.
-Các tài khoản hiện có được gán vai trò `user`. Tài khoản đăng ký mới bằng email
-hoặc Google cũng tự động nhận vai trò `user`.
+Chạy các migration Prisma `20261203000000_add_rbac`,
+`20261204132103_add_push_notifications` và `20261204233400_add_realtime_chat`.
+Migration RBAC tạo các vai trò mặc định `system-admin`, `admin`, `user` cùng
+danh mục quyền quản trị RBAC ban đầu. Các tài khoản hiện có được gán vai trò
+`user`. Tài khoản đăng ký mới bằng email hoặc Google cũng tự động nhận vai trò
+`user`.
 
-Migration `20261204121900_add_push_notifications` bổ sung các quyền
+Migration `20261204132103_add_push_notifications` bổ sung các quyền
 `notifications/read` và `notifications/manage_devices` cho role `user` và
 `admin`, đồng thời cấp `notifications/create` cho role `admin`.
+
+Migration `20261204233400_add_realtime_chat` bổ sung các quyền `chat/read`,
+`chat/send`, `chat/call` cho role `user` và `admin`, đồng thời cấp
+`chat/manage_groups` cho role `admin`.
 
 Migration không tự chọn tài khoản làm quản trị viên hệ thống đầu tiên. Sau khi
 xác định tài khoản đáng tin cậy, hãy gán vai trò này thủ công:
@@ -398,6 +407,9 @@ người dùng; backend vẫn là nơi quyết định quyền truy cập cuối
 Role và Permission mới chỉ có tác dụng với những endpoint/chức năng đã được
 cấu hình kiểm tra quyền.
 
-Hiện tại, RBAC chỉ được áp dụng cho các endpoint quản lý nêu trên. Quyền truy
-cập các endpoint API hiện có vẫn giữ nguyên cho đến khi chúng được cấu hình
-yêu cầu quyền cụ thể.
+Hiện tại, RBAC (`RbacGuard` / `@RequirePermission`) đã được áp dụng cho các
+endpoint quản trị `/admin/rbac/*`, các endpoint thông báo `/notifications/*`,
+`/admin/notifications`, và toàn bộ module chat `/chat/*` (cả REST và Socket.IO).
+Các endpoint xác thực và hồ sơ cá nhân (`/auth/*`, `/verification/*`,
+`/users/*`) vẫn sử dụng `JwtAuthGuard` hoặc `@Public()` theo phạm vi của người
+dùng hiện tại.
