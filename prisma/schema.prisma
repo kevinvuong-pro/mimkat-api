@@ -48,6 +48,11 @@ model User {
   // Authentication
   sessions Session[]
 
+  // Realtime Chat
+  conversationMemberships ConversationMember[]
+  sentMessages            ChatMessage[]
+  conversationsCreated    Conversation[]       @relation("ConversationCreator")
+
   // Push Notification
   fcmTokens FcmToken[]
 
@@ -161,6 +166,62 @@ model Session {
   @@index([userId, lastUsedAt])
   @@index([absoluteExpiresAt])
   @@map("sessions")
+}
+
+// ============================================================
+// REALTIME CHAT
+// ============================================================
+
+enum ConversationType {
+  DIRECT
+  GROUP
+}
+
+model Conversation {
+  id          String           @id @default(uuid())
+  type        ConversationType
+  title       String?
+  privateKey  String?          @unique
+  createdById String
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  createdBy User                 @relation("ConversationCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  members   ConversationMember[]
+  messages  ChatMessage[]
+
+  @@index([type, updatedAt])
+  @@map("conversations")
+}
+
+model ConversationMember {
+  conversationId String
+  userId         String
+  joinedAt       DateTime @default(now())
+  unreadCount    Int      @default(0)
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([conversationId, userId])
+  @@index([userId, joinedAt])
+  @@index([userId, unreadCount])
+  @@map("conversation_members")
+}
+
+model ChatMessage {
+  id             String   @id @default(uuid())
+  conversationId String
+  senderId       String
+  content        String
+  createdAt      DateTime @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt, id])
+  @@index([senderId, createdAt])
+  @@map("chat_messages")
 }
 
 // ============================================================
