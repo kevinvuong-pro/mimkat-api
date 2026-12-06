@@ -90,9 +90,11 @@ export class RbacController {
     @Query('search') search?: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
+    @Query('isActive') isActive?: string,
   ) {
     const pagination = getPaginationParams(Number(page), Number(limit));
-    return this.rbacService.listUsers(search, pagination);
+    const activeFilter = isActive === 'true' ? true : isActive === 'false' ? false : undefined;
+    return this.rbacService.listUsers(search, pagination, activeFilter);
   }
 
   @Put('users/:userId/roles')

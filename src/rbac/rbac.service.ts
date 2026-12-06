@@ -36,6 +36,7 @@ export class RbacService {
     const user = await database.user.findUnique({
       where: { id: userId },
       select: {
+        isActive: true,
         roles: {
           select: {
             role: {
@@ -49,14 +50,15 @@ export class RbacService {
         },
       },
     });
+    if (!user || user.isActive === false) return [];
 
     return [
       ...new Set(
-        user?.roles.flatMap(({ role }) =>
+        user.roles.flatMap(({ role }) =>
           role.permissions.map(({ permission }) =>
             permissionCode(permission.resource, permission.action),
           ),
-        ) ?? [],
+        ),
       ),
     ];
   }
@@ -140,17 +142,24 @@ export class RbacService {
     return createPaginatedData(permissions, total, page, limit);
   }
 
-  async listUsers(search: string | undefined, { page, limit, skip }: PaginationParams) {
+  async listUsers(
+    search: string | undefined,
+    { page, limit, skip }: PaginationParams,
+    isActive?: boolean,
+  ) {
     const query = search?.trim();
-    const where = query
-      ? {
-          OR: [
-            { email: { contains: query, mode: 'insensitive' as const } },
-            { username: { contains: query, mode: 'insensitive' as const } },
-            { fullName: { contains: query, mode: 'insensitive' as const } },
-          ],
-        }
-      : undefined;
+    const where = {
+      ...(isActive !== undefined ? { isActive } : {}),
+      ...(query
+        ? {
+            OR: [
+              { email: { contains: query, mode: 'insensitive' as const } },
+              { username: { contains: query, mode: 'insensitive' as const } },
+              { fullName: { contains: query, mode: 'insensitive' as const } },
+            ],
+          }
+        : {}),
+    };
     const [users, total] = await Promise.all([
       this.prisma.user.findMany({
         skip,
@@ -217,6 +226,9 @@ export class RbacService {
       );
       if (role.isSystem && !(await this.isSystemAdmin(actorId, transaction))) {
         throw new ForbiddenException('System roles can only be changed by a system admin');
+      }
+      if (role.isSystem && dto.name && dto.name !== role.name) {
+        throw new ConflictException('System role names cannot be changed');
       }
       if (dto.name && dto.name !== role.name) {
         const existing = await transaction.role.findUnique({ where: { name: dto.name } });
@@ -407,7 +419,7 @@ export class RbacService {
         });
         if (currentlySystemAdmin) {
           const remainingAdmins = await transaction.userRole.count({
-            where: { roleId: systemAdminRole.id },
+            where: { roleId: systemAdminRole.id, user: { isActive: true } },
           });
           if (remainingAdmins <= 1) {
             throw new ConflictException('At least one system admin must remain assigned');

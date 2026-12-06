@@ -165,20 +165,34 @@ export class ChatService {
       return { conversation: existing, created: false };
     }
 
-    const conversation = await this.prisma.conversation.create({
-      include: {
-        _count: { select: { members: true } },
-        members: { include: { user: { select: USER_SELECT } } },
-      },
-      data: {
-        privateKey,
-        createdById: userId,
-        type: ConversationType.DIRECT,
-        members: { create: [{ userId }, { userId: targetUserId }] },
-      },
-    });
+    try {
+      const conversation = await this.prisma.conversation.create({
+        include: {
+          _count: { select: { members: true } },
+          members: { include: { user: { select: USER_SELECT } } },
+        },
+        data: {
+          privateKey,
+          createdById: userId,
+          type: ConversationType.DIRECT,
+          members: { create: [{ userId }, { userId: targetUserId }] },
+        },
+      });
 
-    return { conversation, created: true };
+      return { conversation, created: true };
+    } catch (error) {
+      if ((error as { code?: string })?.code === 'P2002') {
+        const concurrent = await this.prisma.conversation.findUnique({
+          where: { privateKey },
+          include: {
+            _count: { select: { members: true } },
+            members: { include: { user: { select: USER_SELECT } } },
+          },
+        });
+        if (concurrent) return { conversation: concurrent, created: false };
+      }
+      throw error;
+    }
   }
 
   async createGroupConversation(userId: string, dto: CreateGroupConversationDto) {
@@ -218,7 +232,7 @@ export class ChatService {
 
   async addMembers(userId: string, conversationId: string, memberIds: string[]) {
     await this.assertGroupManager(userId);
-    await this.getGroup(conversationId);
+    const group = await this.getGroup(conversationId);
     await this.assertMember(userId, conversationId);
     const uniqueIds = [...new Set(memberIds)];
     const users = await this.prisma.user.findMany({
@@ -228,23 +242,36 @@ export class ChatService {
     if (users.length !== uniqueIds.length)
       throw new NotFoundException('One or more users were not found');
 
-    if (uniqueIds.length) {
+    const existingMemberIds = new Set(group.members.map(({ userId: id }) => id));
+    const addedMemberIds = uniqueIds.filter((id) => !existingMemberIds.has(id));
+
+    if (addedMemberIds.length) {
       await this.prisma.conversationMember.createMany({
         skipDuplicates: true,
-        data: uniqueIds.map((memberId) => ({ conversationId, userId: memberId })),
+        data: addedMemberIds.map((memberId) => ({ conversationId, userId: memberId })),
       });
     }
-    return this.getGroup(conversationId);
+    const conversation = await this.getGroup(conversationId);
+    return { conversation, addedMemberIds, existingMemberIds: [...existingMemberIds] };
   }
 
   async removeMember(userId: string, conversationId: string, memberId: string) {
     await this.assertGroupManager(userId);
-    await this.getGroup(conversationId);
+    const group = await this.getGroup(conversationId);
     await this.assertMember(userId, conversationId);
+    if (memberId === userId) {
+      throw new BadRequestException('You cannot remove yourself from the group');
+    }
+    if (group.members.length <= 1) {
+      throw new BadRequestException('Cannot remove the last member of a group');
+    }
     await this.prisma.conversationMember.deleteMany({
       where: { conversationId, userId: memberId },
     });
-    return { memberId, removed: true, conversationId };
+    const remainingMemberIds = group.members
+      .map(({ userId: id }) => id)
+      .filter((id) => id !== memberId);
+    return { memberId, removed: true, conversationId, remainingMemberIds };
   }
 
   async deleteGroupConversation(userId: string, conversationId: string) {
@@ -346,7 +373,12 @@ export class ChatService {
 
   async getDirectCallParticipants(userId: string, conversationId: string) {
     const conversation = await this.prisma.conversation.findFirst({
-      where: { id: conversationId, type: ConversationType.DIRECT, members: { some: { userId } } },
+      where: {
+        id: conversationId,
+        type: ConversationType.DIRECT,
+        members: { some: { userId } },
+        AND: { members: { some: { userId: { not: userId }, user: { isActive: true } } } },
+      },
       select: {
         members: {
           select: { userId: true, user: { select: USER_SELECT } },

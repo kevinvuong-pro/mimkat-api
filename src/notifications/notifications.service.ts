@@ -14,6 +14,7 @@ import { ChatEvents, ChatMessageSentEvent, type ChatMessageSentPayload } from '@
 
 const MAX_DELIVERY_ATTEMPTS = 5;
 const DELIVERY_BATCH_SIZE = 100;
+const MAX_BATCHES_PER_RUN = 20;
 
 @Injectable()
 export class NotificationsService implements OnModuleInit {
@@ -352,19 +353,23 @@ export class NotificationsService implements OnModuleInit {
       },
     });
 
-    const dueDeliveries = await this.prisma.notificationDelivery.findMany({
-      select: { id: true },
-      take: DELIVERY_BATCH_SIZE,
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      where: {
-        attempts: { lt: MAX_DELIVERY_ATTEMPTS },
-        status: NotificationDeliveryStatus.PENDING,
-        OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }],
-      },
-    });
+    for (let batch = 0; batch < MAX_BATCHES_PER_RUN; batch += 1) {
+      const dueDeliveries = await this.prisma.notificationDelivery.findMany({
+        select: { id: true },
+        take: DELIVERY_BATCH_SIZE,
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        where: {
+          attempts: { lt: MAX_DELIVERY_ATTEMPTS },
+          status: NotificationDeliveryStatus.PENDING,
+          OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }],
+        },
+      });
 
-    for (const { id } of dueDeliveries) {
-      await this.processDelivery(id, now);
+      for (const { id } of dueDeliveries) {
+        await this.processDelivery(id, now);
+      }
+
+      if (dueDeliveries.length < DELIVERY_BATCH_SIZE) break;
     }
   }
 
@@ -470,9 +475,9 @@ export class NotificationsService implements OnModuleInit {
       });
 
       const acceptedAt = new Date();
-      await this.prisma.$transaction([
-        this.prisma.notificationDelivery.update({
-          where: { id: deliveryId },
+      await this.prisma.$transaction(async (transaction) => {
+        const updated = await transaction.notificationDelivery.updateMany({
+          where: { id: deliveryId, status: NotificationDeliveryStatus.PROCESSING },
           data: {
             status: NotificationDeliveryStatus.ACCEPTED,
             acceptedAt,
@@ -481,12 +486,14 @@ export class NotificationsService implements OnModuleInit {
             providerMessageId,
             nextAttemptAt: null,
           },
-        }),
-        this.prisma.fcmToken.update({
-          where: { id: delivery.fcmTokenId },
-          data: { lastSuccessAt: acceptedAt, lastUsedAt: acceptedAt },
-        }),
-      ]);
+        });
+        if (updated.count > 0) {
+          await transaction.fcmToken.update({
+            where: { id: delivery.fcmTokenId },
+            data: { lastSuccessAt: acceptedAt, lastUsedAt: acceptedAt },
+          });
+        }
+      });
     } catch (error) {
       const errorCode = this.getErrorCode(error);
       const isInvalidToken = [

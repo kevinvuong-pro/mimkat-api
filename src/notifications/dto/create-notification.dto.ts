@@ -35,7 +35,7 @@ export class CreateNotificationDto {
   @IsString()
   @IsOptional()
   @MaxLength(256)
-  @Matches(/^\/(?!\/)/, { message: 'url must be a same-origin path' })
+  @Matches(/^\/(?![\\/])/, { message: 'url must be a same-origin path' })
   url?: string;
 
   @IsObject()

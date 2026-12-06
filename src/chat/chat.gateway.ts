@@ -226,17 +226,34 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
     this.server.to(conversationRoom(message.conversationId)).emit('message:new', message);
   }
 
-  removeUserFromConversation(conversationId: string, userId: string) {
-    const room = conversationRoom(conversationId);
-    this.server.in(userRoom(userId)).socketsLeave(room);
-    this.server.to(userRoom(userId)).emit('conversation:removed', { conversationId });
+  async publishConversationUpdated(conversationId: string, memberIds: string[]) {
+    const allowedUserIds = await this.rbacService.filterUserIdsWithPermission(
+      memberIds,
+      'chat',
+      'read',
+    );
+    for (const userId of allowedUserIds) {
+      this.notifyUser(userId, 'conversation:updated', { conversationId });
+    }
   }
 
-  publishConversationDeleted(conversationId: string, memberIds: string[]) {
+  async removeUserFromConversation(conversationId: string, userId: string) {
     const room = conversationRoom(conversationId);
-    this.server.to(room).emit('conversation:deleted', { conversationId });
+    this.server.in(userRoom(userId)).socketsLeave(room);
+    if (await this.rbacService.hasPermission(userId, 'chat', 'read')) {
+      this.server.to(userRoom(userId)).emit('conversation:removed', { conversationId });
+    }
+  }
+
+  async publishConversationDeleted(conversationId: string, memberIds: string[]) {
+    const room = conversationRoom(conversationId);
     this.server.in(room).socketsLeave(room);
-    for (const userId of memberIds) {
+    const allowedUserIds = await this.rbacService.filterUserIdsWithPermission(
+      memberIds,
+      'chat',
+      'read',
+    );
+    for (const userId of allowedUserIds) {
       this.server.to(userRoom(userId)).emit('conversation:deleted', { conversationId });
     }
   }
@@ -334,9 +351,9 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
   private async authenticate(client: ChatSocket): Promise<SocketIdentity> {
     const token = client.handshake.auth?.token;
     if (typeof token !== 'string' || !token) throw new WsException('Authentication required');
-    const identity = await this.jwt.verifyAsync<SocketIdentity>(token, {
-      secret: this.config.get<string>('JWT_SECRET') || 'default-secret',
-    });
+    const secret = this.config.get<string>('JWT_SECRET')?.trim();
+    if (!secret) throw new WsException('Authentication configuration error');
+    const identity = await this.jwt.verifyAsync<SocketIdentity>(token, { secret });
     if (
       !identity.sub ||
       !identity.sessionId ||

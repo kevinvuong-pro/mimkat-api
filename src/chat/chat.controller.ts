@@ -106,12 +106,21 @@ export class ChatController {
 
   @Patch('conversations/:conversationId')
   @RequirePermission('chat', 'manage_groups')
-  updateGroupConversation(
+  async updateGroupConversation(
     @CurrentUser() user: UserPayload,
     @Param('conversationId') conversationId: string,
     @Body() dto: UpdateGroupConversationDto,
   ) {
-    return this.chatService.updateGroupConversation(user.id, conversationId, dto.title);
+    const conversation = await this.chatService.updateGroupConversation(
+      user.id,
+      conversationId,
+      dto.title,
+    );
+    await this.chatGateway.publishConversationUpdated(
+      conversationId,
+      conversation.members.map(({ userId }) => userId),
+    );
+    return conversation;
   }
 
   @Post('conversations/:conversationId/members')
@@ -121,8 +130,17 @@ export class ChatController {
     @Param('conversationId') conversationId: string,
     @Body() dto: AddConversationMembersDto,
   ) {
-    const conversation = await this.chatService.addMembers(user.id, conversationId, dto.memberIds);
-    await this.chatGateway.publishConversationNew(conversation, dto.memberIds);
+    const { conversation, addedMemberIds, existingMemberIds } = await this.chatService.addMembers(
+      user.id,
+      conversationId,
+      dto.memberIds,
+    );
+    if (addedMemberIds.length) {
+      await this.chatGateway.publishConversationNew(conversation, addedMemberIds);
+    }
+    if (existingMemberIds.length) {
+      await this.chatGateway.publishConversationUpdated(conversationId, existingMemberIds);
+    }
     return conversation;
   }
 
@@ -133,8 +151,15 @@ export class ChatController {
     @Param('conversationId') conversationId: string,
     @Param('memberId') memberId: string,
   ) {
-    const result = await this.chatService.removeMember(user.id, conversationId, memberId);
-    this.chatGateway.removeUserFromConversation(conversationId, memberId);
+    const { remainingMemberIds, ...result } = await this.chatService.removeMember(
+      user.id,
+      conversationId,
+      memberId,
+    );
+    await this.chatGateway.removeUserFromConversation(conversationId, memberId);
+    if (remainingMemberIds.length) {
+      await this.chatGateway.publishConversationUpdated(conversationId, remainingMemberIds);
+    }
     return result;
   }
 
@@ -148,7 +173,7 @@ export class ChatController {
       user.id,
       conversationId,
     );
-    this.chatGateway.publishConversationDeleted(conversationId, memberIds);
+    await this.chatGateway.publishConversationDeleted(conversationId, memberIds);
     return result;
   }
 
