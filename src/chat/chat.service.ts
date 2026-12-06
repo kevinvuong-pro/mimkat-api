@@ -292,28 +292,21 @@ export class ChatService {
       data: { updatedAt: message.createdAt },
     });
 
-    const members = await this.prisma.conversationMember.findMany({
+    await this.prisma.$transaction([
+      this.prisma.conversationMember.updateMany({
+        where: { conversationId, userId: { not: userId } },
+        data: { unreadCount: { increment: 1 } },
+      }),
+      this.prisma.conversationMember.updateMany({
+        where: { conversationId, userId },
+        data: { unreadCount: 0, lastReadAt: message.createdAt },
+      }),
+    ]);
+
+    const memberUnreadCounts = await this.prisma.conversationMember.findMany({
       where: { conversationId },
       select: { userId: true, unreadCount: true },
     });
-
-    if (members.length) {
-      await this.prisma.$transaction(
-        members
-          .filter(({ userId: memberId }) => memberId !== userId)
-          .map(({ userId }) =>
-            this.prisma.conversationMember.update({
-              data: { unreadCount: { increment: 1 } },
-              where: { conversationId_userId: { conversationId, userId } },
-            }),
-          ),
-      );
-    }
-
-    const memberUnreadCounts = members.map(({ userId: memberId, unreadCount }) => ({
-      userId: memberId,
-      unreadCount: memberId === userId ? unreadCount : unreadCount + 1,
-    }));
 
     return { message, memberUnreadCounts };
   }

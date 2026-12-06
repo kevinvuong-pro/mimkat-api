@@ -6,21 +6,27 @@ import { Injectable } from '@nestjs/common';
  */
 @Injectable()
 export class PresenceService {
-  private readonly onlineUsers = new Set<string>();
+  private readonly onlineCounts = new Map<string, number>();
 
   add(userId: string) {
-    this.onlineUsers.add(userId);
+    this.onlineCounts.set(userId, (this.onlineCounts.get(userId) ?? 0) + 1);
   }
 
   remove(userId: string) {
-    this.onlineUsers.delete(userId);
+    const count = this.onlineCounts.get(userId);
+    if (!count) return;
+    if (count <= 1) {
+      this.onlineCounts.delete(userId);
+    } else {
+      this.onlineCounts.set(userId, count - 1);
+    }
   }
 
   isOnline(userId: string) {
-    return this.onlineUsers.has(userId);
+    return (this.onlineCounts.get(userId) ?? 0) > 0;
   }
 
   getOnlineUsers() {
-    return this.onlineUsers;
+    return new Set(this.onlineCounts.keys());
   }
 }
