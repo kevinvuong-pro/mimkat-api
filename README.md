@@ -134,7 +134,7 @@ Create a `.env` file in the root directory with the following environment variab
 # Database
 DATABASE_URL="postgresql://kwong2000:1234abcd@localhost:5432/mimkat"
 
-# JWT
+# JWT (required at startup; no default fallback)
 JWT_SECRET="your-jwt-secret-key-at-least-32-chars"
 JWT_REFRESH_SECRET="your-jwt-refresh-secret-key-at-least-32-chars"
 
@@ -145,6 +145,8 @@ GOOGLE_CALLBACK_URL="http://localhost:3000/auth/google/callback"
 
 # Email
 MAIL_PORT=587
+# Optional: leave blank to auto-detect (`true` for port 465, `false` otherwise)
+MAIL_SECURE=
 MAIL_HOST="smtp.gmail.com"
 MAIL_FROM="noreply@mimkat.com"
 MAIL_USER="your-email@gmail.com"
@@ -170,6 +172,8 @@ TURN_CREDENTIAL="short-lived-turn-credential"
 # Server
 PORT=3000
 NODE_ENV="development"
+# Optional: defaults to `1` in production, `false` otherwise
+TRUST_PROXY=1
 
 # AWS S3 Configuration
 AWS_REGION="ap-southeast-1"
@@ -253,7 +257,8 @@ mimkat-api/
 │   │   ├── users/         # User endpoints docs
 │   │   └── verification/  # Verification endpoints docs
 │   ├── modules/           # Module documentation
-│   └── setup/             # Setup guides
+│   ├── setup/             # Setup guides
+│   └── tasks/             # Task documentation
 ├── prisma/
 │   ├── schema.prisma      # Database schema
 │   └── migrations/        # Database migrations
@@ -262,6 +267,9 @@ mimkat-api/
 │   │   ├── guards/        # Auth guards (JWT, Google)
 │   │   ├── strategies/    # Passport strategies
 │   │   └── dto/           # Auth DTOs
+│   ├── chat/              # Realtime chat & WebRTC signaling
+│   ├── notifications/     # Notification inbox & FCM push delivery
+│   ├── rbac/              # Role-based access control
 │   ├── users/             # User management module
 │   │   └── dto/           # User DTOs
 │   ├── verification/      # Email verification & password reset
@@ -354,9 +362,10 @@ documented in
 
 ## Health check
 
-`GET /health` checks PostgreSQL, Redis, and the configured storage bucket. It
-returns `200` when all three dependencies are available and `503` otherwise.
-The self-host Compose service uses this endpoint for its container health check.
+`GET /health` is `@Public()` and skips global rate limiting (`@SkipThrottle()`).
+It checks PostgreSQL, Redis, and the configured storage bucket, returning `200`
+when all three dependencies are available and `503` otherwise. The self-host
+Compose service uses this endpoint for its container health check.
 
 ## 🚀 Deployment
 
@@ -371,10 +380,11 @@ npm run build
 Ensure all production environment variables are properly configured:
 
 - `NODE_ENV=production`
+- `TRUST_PROXY` (defaults to `1` in production; set `2` behind Cloudflare + Traefik)
 - Production database URL
-- JWT secrets (different from development)
+- JWT secrets (required at startup, different from development)
 - AWS credentials
-- SMTP credentials
+- SMTP credentials (and optional `MAIL_SECURE` if overriding port auto-detection)
 - CORS_ORIGIN (production frontend URL)
 
 ### 3. Run migrations

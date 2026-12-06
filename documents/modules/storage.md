@@ -59,7 +59,7 @@ Upload file lên storage.
 - `key: string` - Storage key (path) của file (ví dụ: `general/avatars/user-id.webp`)
 - `mimetype: string` - MIME type của file (ví dụ: `image/webp`, `image/jpeg`)
 
-**Returns:** `Promise<string>` - Storage key (URI-encoded)
+**Returns:** `Promise<string>` - Raw storage key nguyên bản (giữ nguyên key đã truyền vào `PutObjectCommand` để `delete(key)` khớp chính xác)
 
 **Throws:**
 
@@ -164,7 +164,7 @@ Upload file lên S3 bucket.
 
 **Returns:**
 
-- URI-encoded storage key (không phải full URL)
+- Raw storage key nguyên bản (không phải full URL và không URI-encode, để `delete(key)` khớp nguyên bản với `PutObjectCommand` Key)
 
 **Example:**
 

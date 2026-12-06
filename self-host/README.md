@@ -37,6 +37,15 @@ Optionally set `TURN_SERVER_URLS`, `TURN_USERNAME`, and `TURN_CREDENTIAL` for
 WebRTC calls across NATs and restrictive firewalls. Leave them empty if using
 only the default STUN server.
 
+Configure `TRUST_PROXY` according to the number of reverse-proxy hops in front
+of the API. It defaults to `1` in production (for Traefik alone); set
+`TRUST_PROXY=2` when traffic passes through both Cloudflare and Traefik so rate
+limiting and session IP tracking see the real client IP.
+
+`MAIL_SECURE` is optional. Leave it blank to auto-detect TLS mode (`true` for
+port `465`, `false` otherwise), or explicitly set `true` or `false` to override
+the default.
+
 `TRAEFIK_CERTRESOLVER` must exactly match a certificate resolver configured in
 Traefik. The default assumes an ACME resolver named `letsencrypt`. If the VPS
 uses a Cloudflare Origin Certificate instead, install that certificate and key

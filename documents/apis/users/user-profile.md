@@ -108,14 +108,14 @@ Authorization: Bearer {accessToken}
 }
 ```
 
-- **403 Forbidden**: User không tồn tại hoặc bị vô hiệu hóa
+- **401 Unauthorized**: User không tồn tại, bị vô hiệu hóa, hoặc session không hợp lệ (từ `JwtStrategy`)
 
 ```json
 {
   "success": false,
-  "statusCode": 403,
+  "statusCode": 401,
   "message": "User does not exist",
-  "error": "Forbidden",
+  "error": "Unauthorized",
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/users/me"
 }
@@ -126,9 +126,22 @@ hoặc
 ```json
 {
   "success": false,
-  "statusCode": 403,
+  "statusCode": 401,
   "message": "Account has been disabled",
-  "error": "Forbidden",
+  "error": "Unauthorized",
+  "timestamp": "2025-11-12T10:00:00.000Z",
+  "path": "/users/me"
+}
+```
+
+hoặc
+
+```json
+{
+  "success": false,
+  "statusCode": 401,
+  "message": "Session is invalid or has been logged out",
+  "error": "Unauthorized",
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/users/me"
 }
@@ -266,9 +279,9 @@ curl -X GET http://localhost:3000/users/johndoe \
 
 1. **Extract userId**: Lấy userId từ JWT token payload (`sub` field)
 2. **Query database**: Tìm user với Prisma `findUnique({ where: { id: userId } })`
-3. **Check user exists**: Throw `ForbiddenException` (403) nếu user không tồn tại (via JWT Strategy)
-4. **Check user active**: Throw `ForbiddenException` (403) nếu user bị disabled (via JWT Strategy)
-5. **Check session valid**: Throw `ForbiddenException` (403) nếu session không tồn tại hoặc đã bị logout (via JWT Strategy)
+3. **Check user exists**: Throw `UnauthorizedException` (401) nếu user không tồn tại (via JWT Strategy)
+4. **Check user active**: Throw `UnauthorizedException` (401) nếu user bị disabled (via JWT Strategy)
+5. **Check session valid**: Throw `UnauthorizedException` (401) nếu session không tồn tại hoặc đã bị logout (via JWT Strategy)
 6. **Select fields**: Chỉ select các fields cần thiết (bao gồm `password` và `googleId` để check)
 7. **Compute flags**:
    - `hasPassword = !!user.password`

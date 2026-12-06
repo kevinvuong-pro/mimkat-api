@@ -168,10 +168,6 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
     this.server.to(userRoom(userId)).emit(event, payload);
   }
 
-  isOnline(userId: string) {
-    return this.presence.isOnline(userId);
-  }
-
   async publishMessageNew(
     message: { conversationId: string },
     memberUnreadCounts: { userId: string; unreadCount: number }[],
@@ -220,10 +216,6 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
   ) {
     if (!(await this.rbacService.hasPermission(userId, 'notifications', 'read'))) return;
     this.notifyUser(userId, 'notification:new', notification);
-  }
-
-  publishMessage(message: { conversationId: string }) {
-    this.server.to(conversationRoom(message.conversationId)).emit('message:new', message);
   }
 
   async publishConversationUpdated(conversationId: string, memberIds: string[]) {

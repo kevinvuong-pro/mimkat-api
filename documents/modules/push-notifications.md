@@ -1,6 +1,6 @@
 # Push notifications (FCM)
 
-Mimkat stores notification inbox entries, browser registration tokens, and per-device delivery attempts in PostgreSQL. Firebase Cloud Messaging (FCM) delivers web push to both the regular web app and its installed PWA. The client asks for browser permission only after the user selects **Enable push**. When a new inbox notification is created, the API also emits `notification:new` on the Socket.IO `/chat` namespace for real-time badge updates. In addition, incoming chat messages (`ChatMessageSentEvent`) trigger FCM pushes to offline recipients without creating inbox entries.
+Mimkat stores notification inbox entries, browser registration tokens, and per-device delivery attempts in PostgreSQL. Firebase Cloud Messaging (FCM) delivers web push to both the regular web app and its installed PWA. The client asks for browser permission only after the user selects **Enable push**; once granted, a global `PushTokenSync` runs on login to silently register or sync the existing browser FCM token (unless the user has opted out). When a new inbox notification is created, the API also emits `notification:new` on the Socket.IO `/chat` namespace for real-time badge updates. In addition, incoming chat messages (`ChatMessageSentEvent`, emitted by both REST and Socket.IO message sends) trigger FCM pushes to offline, active recipients with `chat/read` permission and live sessions—revoking invalid tokens on failure—without creating inbox entries.
 
 ## Setup
 
@@ -16,7 +16,7 @@ Mimkat stores notification inbox entries, browser registration tokens, and per-d
    npx prisma generate
    ```
 
-6. Serve the web apps over HTTPS (localhost is permitted for development). Each app registers its root-scoped `/sw.js`; the worker forwards foreground messages to the open app, displays background notifications, and opens only same-origin destinations.
+6. Serve the web apps over HTTPS (localhost is permitted for development). Each app registers its root-scoped `/sw.js`; the worker forwards foreground messages (including `url`) only to a single focused/visible window client (preferring the focused tab), displays background notifications, and opens only same-origin destinations.
 
 See each repository's `.env.example` for the expected variable names. Push is disabled in a web app until its Firebase configuration is present. The API can still store inbox notifications when FCM credentials are unavailable; queued device deliveries wait for credentials and are retried.
 
@@ -41,7 +41,7 @@ All endpoints require an authenticated session and use the standard success resp
 | `GET`    | `/notifications?page=1&limit=10`      | `notifications/read`           | Return the caller's paginated inbox                                                                           |
 | `GET`    | `/notifications/unread-count`         | `notifications/read`           | Return `{ unreadCount }` for the caller's unread inbox notifications                                          |
 | `PATCH`  | `/notifications/:notificationId/read` | `notifications/read`           | Mark an owned notification as read                                                                            |
-| `POST`   | `/admin/notifications`                | `notifications/create`         | Send to up to 500 selected active users, or all active users with a valid FCM session when `userIds` is empty |
+| `POST`   | `/admin/notifications`                | `notifications/create`         | Send to up to 500 selected active users with `notifications/read`, or all active users with `notifications/read` and a valid FCM session when `userIds` is empty |
 
 Example request to register a browser:
 
@@ -67,6 +67,6 @@ Example send request:
 }
 ```
 
-`userIds` is required. Leave it empty to broadcast to every active user with a non-revoked FCM token associated with a live session. When specific users are selected, the API also saves inbox entries for them if they have no active device. `title`, `type`, and `body` are required. `url`, when present, must be a same-origin path beginning with one `/` and is limited to 256 characters. FCM previews are limited to 500 characters; the inbox retains the full message. FCM tokens are bound to their registering session, so logging out or deleting that session removes the token and its pending deliveries. Invalid registration tokens are revoked, and transient delivery errors retry with exponential delay up to five attempts. A scheduled worker reclaims deliveries left in `PROCESSING` by an interrupted worker.
+`userIds` is required. `createForUsers` filters recipients to active users who hold `notifications/read` permission; leave `userIds` empty to broadcast to every eligible active user with a non-revoked FCM token associated with a live session. When specific users are selected, the API also saves inbox entries for eligible recipients even if they have no active device. `title`, `type`, and `body` are required. `url`, when present, must match `^\/(?![\\/])` (a same-origin path beginning with a single `/`, rejecting both `//` and `/\`) and is limited to 256 characters. FCM previews are limited to 500 characters; the inbox retains the full message. FCM tokens are bound to their registering session, so logging out or deleting that session removes the token and its pending deliveries. Invalid registration tokens are revoked, and transient delivery errors retry with exponential delay up to five attempts—re-checking `notifications/read`, `isActive`, and a live session before retrying. A scheduled worker reclaims deliveries left in `PROCESSING` by an interrupted worker.
 
 The admin app's **Notifications** page requires `notifications/read` to view its inbox and `notifications/create` (plus `users/read` for recipient selection) to compose a message. The client app's **Notifications** page provides the inbox and browser opt-in controls.

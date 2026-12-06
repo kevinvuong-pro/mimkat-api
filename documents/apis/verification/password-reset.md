@@ -12,7 +12,7 @@ API đặt lại mật khẩu cho người dùng quên mật khẩu. Chỉ áp d
 
 ### 1. Forgot Password (Quên mật khẩu)
 
-Gửi email chứa link đặt lại mật khẩu cho tài khoản có password. Với email không có tài khoản hoặc tài khoản OAuth-only, API trả cùng message lỗi; tuy nhiên status `400` so với `200` của tài khoản hợp lệ có thể tiết lộ trạng thái tài khoản.
+Gửi email chứa link đặt lại mật khẩu cho tài khoản đang hoạt động có password. Với email không tồn tại, tài khoản OAuth-only (không có password), hoặc tài khoản bị vô hiệu hóa, API vẫn trả về `200 OK` âm thầm (không gửi email) để ngăn chặn account enumeration.
 
 **Endpoint**: `POST /verification/forgot-password`
 
@@ -34,7 +34,7 @@ Gửi email chứa link đặt lại mật khẩu cho tài khoản có password.
 
 #### Response
 
-**Success (200 OK)** - Trả về khi email thuộc tài khoản có password. Email gửi lỗi được log và không làm đổi response thành lỗi.
+**Success (200 OK)** - Luôn trả về `200 OK` với mọi email hợp lệ về mặt định dạng (chống enumeration). Email chỉ được gửi thực tế khi tài khoản tồn tại, đang hoạt động (`isActive = true`) và có password; nếu gửi email lỗi, lỗi được log và không làm đổi response thành lỗi.
 
 ```json
 {
@@ -49,27 +49,31 @@ Gửi email chứa link đặt lại mật khẩu cho tài khoản có password.
 
 **Behavior thực tế**:
 
-- **Khi user TỒN TẠI và có password**: Email được gửi thực tế, trả về 200 OK
-- **Khi user KHÔNG TỒN TẠI**: Trả `400 Bad Request` với message bên dưới.
-- **Khi user KHÔNG CÓ PASSWORD** (OAuth-only): Trả cùng `400 Bad Request` và message.
-- Hai trường hợp lỗi có cùng message, nhưng status `400` vẫn khác với response `200` của tài khoản có password.
+- **Khi user TỒN TẠI, đang active (`isActive = true`) và có password**: Email được gửi thực tế, trả về `200 OK`
+- **Khi user KHÔNG TỒN TẠI (`!user`), KHÔNG CÓ PASSWORD (`!user.password`, OAuth-only), hoặc BỊ VÔ HIỆU HÓA (`!user.isActive`)**: Không tạo token, không gửi email, trả về `200 OK` âm thầm (`data: null`) để chống account enumeration (không còn ném `400 Bad Request`).
 
 **Error Responses**
 
-- **400 Bad Request**: Email không tồn tại hoặc account không có password
+- **400 Bad Request**: Định dạng email không hợp lệ (validation error)
 
 ```json
 {
   "success": false,
   "statusCode": 400,
-  "message": "If an account with that email exists, we sent a password reset link.",
+  "message": "Validation failed",
   "error": "Bad Request",
+  "errors": [
+    {
+      "field": "email",
+      "constraint": "isEmail",
+      "message": "email must be an email",
+      "value": "invalid-email"
+    }
+  ],
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/verification/forgot-password"
 }
 ```
-
-**Note**: Message giống nhau cho cả 2 trường hợp; tuy nhiên response status vẫn cho phép phân biệt nhóm lỗi này với tài khoản có password.
 
 - **429 Too Many Requests**: Vượt quá rate limit
 
@@ -100,7 +104,7 @@ curl -X POST http://localhost:3000/verification/forgot-password \
 - Tài khoản chỉ có Google OAuth (không có password) không thể đặt lại mật khẩu
 - Token có hiệu lực 1 giờ (ngắn hơn email verification để tăng bảo mật)
 - Nếu gửi email thất bại, log error nhưng không throw exception (vẫn return 200)
-- Nếu user không tồn tại hoặc không có password, ném `BadRequestException` với cùng message. Status code vẫn khác với tài khoản có password.
+- Nếu `!user || !user.password || !user.isActive`, API trả về `200 OK` âm thầm (không ném `400 Bad Request`) để chống account enumeration
 
 ---
 
@@ -229,7 +233,7 @@ curl -X POST http://localhost:3000/verification/reset-password \
 **Forgot Password Flow (forgotPassword)**:
 
 1. **Lookup User**: Tìm user theo email.
-2. **Check Password Capability**: Nếu không có user hoặc user không có password, ném cùng `BadRequestException` (400).
+2. **Check Eligibility (Silent Return)**: Nếu `!user || !user.password || !user.isActive`, return ngay và trả về `200 OK` âm thầm (không gửi email, không ném `400 Bad Request`).
 3. **Generate Reset Token**: Tạo token ngẫu nhiên 32-byte (64 hex chars).
 4. **Digest token**: Tạo SHA-256 digest của token để lưu và tra cứu.
 5. **Set Expiry**: Đặt thời hạn 1 giờ.
@@ -241,10 +245,10 @@ curl -X POST http://localhost:3000/verification/reset-password \
 
 1. **Digest token**: Tạo SHA-256 digest.
 2. **Find user**: Tra cứu bằng `passwordResetTokenDigest`.
-3. **Validate Token**: Kiểm tra expiry sau khi digest khớp; token không hợp lệ/hết hạn sẽ trả `400 Bad Request`.
+3. **Validate Token & Account Status**: Kiểm tra `user.isActive` và thời hạn token sau khi digest khớp; nếu tài khoản bị vô hiệu hóa hoặc token không hợp lệ/hết hạn sẽ trả `400 Bad Request`.
 4. **Hash New Password**: Hash password mới với bcrypt (12 salt rounds).
-5. **Update User**: Lưu password hash và xóa `passwordResetTokenExpiry`, `passwordResetTokenDigest`.
-6. **Invalidate Sessions**: Xóa mọi session của user.
+5. **Atomic Update & Invalidate Sessions (`$transaction`)**: Thực hiện trong cùng một Prisma `$transaction` để tiêu thụ (consume) reset token nguyên tử (cập nhật password hash, xóa `passwordResetTokenDigest` và `passwordResetTokenExpiry`) và xóa toàn bộ sessions của user.
+6. **Emit Event**: Phát `SessionRevokedEvent` để thông báo thu hồi phiên đăng nhập.
 7. **Return**: Response thành công có `data: null`.
 
 #### Notes
@@ -259,7 +263,7 @@ curl -X POST http://localhost:3000/verification/reset-password \
   - Plain token gửi qua email (1 lần)
   - Lưu SHA-256 digest trong DB (`passwordResetTokenDigest`)
   - Password hash sử dụng bcrypt 12 rounds
-- **Security Behavior**: Email không tồn tại và OAuth-only trả cùng message lỗi, nhưng có thể phân biệt với tài khoản hợp lệ qua status code.
+- **Security Behavior**: Email không tồn tại, tài khoản OAuth-only (`!user.password`), và tài khoản bị vô hiệu hóa (`!user.isActive`) đều trả `200 OK` âm thầm (không gửi email) để ngăn chặn account enumeration.
 - **Token lookup**: Tra cứu trực tiếp user theo unique index `passwordResetTokenDigest`, không cần quét toàn bộ users.
 
 ---
@@ -326,26 +330,26 @@ await prisma.session.deleteMany({
 
 **Solution**: Yêu cầu gửi lại email reset bằng `/verification/forgot-password`
 
-### OAuth Account
+### OAuth Account / Non-existent / Inactive Account (Forgot Password)
 
-**Scenario**: User chỉ có Google account (không có password) cố đặt lại mật khẩu
+**Scenario**: User chỉ có Google account (không có password), email không tồn tại, hoặc tài khoản bị vô hiệu hóa (`!user || !user.password || !user.isActive`) cố đặt lại mật khẩu
 
 **Response**:
 
 ```json
 {
-  "success": false,
-  "statusCode": 400,
-  "message": "If an account with that email exists, we sent a password reset link.",
-  "error": "Bad Request",
+  "success": true,
+  "statusCode": 200,
+  "message": "Resource created successfully",
+  "data": null,
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/verification/forgot-password"
 }
 ```
 
-**Note**: Không gửi email thực tế; API trả `400 Bad Request` với message giống nhau cho trường hợp email không tồn tại và OAuth-only.
+**Note**: Không gửi email thực tế; API trả `200 OK` âm thầm cho tất cả các trường hợp này để chống account enumeration.
 
-**Solution**: Thông báo user sử dụng Google login
+**Solution**: Nếu là tài khoản Google-only, hướng dẫn user sử dụng Google login
 
 ### Password Too Weak
 
@@ -444,7 +448,7 @@ The Team
 2. User quên và cố reset password
 3. User nhập email vào forgot password form
 4. Backend check: user không có password field
-5. Throw BadRequestException với message "If an account with that email exists, we sent a password reset link."
+5. Trả về `200 OK` âm thầm (không gửi email) để chống account enumeration
 6. User không nhận email (vì không eligible)
 7. User thử login → nhớ ra dùng Google
 8. User login với Google successfully
@@ -593,7 +597,7 @@ The Team
 - **Token Storage**: Lưu SHA-256 digest (`passwordResetTokenDigest`) trong database
 - **Password Storage**: Hashed với bcrypt 12 salt rounds
 - **Expiry**: 1 hour from creation (shorter than email verification for security)
-- **Security**: THROW BadRequestException (400) cho cả email không tồn tại VÀ không có password (message giống nhau để không reveal user existence)
+- **Security (Anti-Enumeration)**: Trả về `200 OK` âm thầm khi `!user || !user.password || !user.isActive` (không ném `400 Bad Request`) để không tiết lộ trạng thái tài khoản
 - **Session Invalidation**: Tất cả sessions bị xóa after reset (force re-login)
 - **Performance**: Tra cứu trực tiếp qua unique index của `passwordResetTokenDigest`
 - **Email Service**: Uses MailService (Nodemailer)

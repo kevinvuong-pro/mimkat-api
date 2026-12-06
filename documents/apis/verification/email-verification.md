@@ -126,31 +126,28 @@ Gửi lại email xác thực cho người dùng chưa xác thực email. Tạo 
 
 **Error Responses**
 
-- **400 Bad Request**: Email không hợp lệ hoặc user không tồn tại
+- **400 Bad Request**: Định dạng email không hợp lệ (validation error)
 
 ```json
 {
   "success": false,
   "statusCode": 400,
-  "message": "User not found",
+  "message": "Validation failed",
   "error": "Bad Request",
+  "errors": [
+    {
+      "field": "email",
+      "constraint": "isEmail",
+      "message": "email must be an email",
+      "value": "invalid-email"
+    }
+  ],
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/verification/resend"
 }
 ```
 
-- **400 Bad Request**: Email đã được xác thực
-
-```json
-{
-  "success": false,
-  "statusCode": 400,
-  "message": "Email is already verified",
-  "error": "Bad Request",
-  "timestamp": "2025-11-12T10:00:00.000Z",
-  "path": "/verification/resend"
-}
-```
+> **Anti-enumeration**: Khi email không tồn tại (`!user`), email đã được xác thực (`user.isEmailVerified === true`), hoặc tài khoản bị vô hiệu hóa (`!user.isActive`), API **không trả về lỗi** mà trả về `200 OK` (âm thầm bỏ qua việc gửi email) để ngăn chặn lộ trạng thái tài khoản / xác thực email.
 
 - **429 Too Many Requests**: Vượt quá rate limit
 
@@ -181,20 +178,19 @@ curl -X POST http://localhost:3000/verification/resend \
 - Token mới có hiệu lực 48 giờ từ thời điểm tạo
 - Rate limit (12 requests/hour) ngăn spam email
 - Nếu gửi email thất bại, throw exception (không silent fail như register)
-- API throw exception cụ thể ("User not found", "Email is already verified") thay vì generic response
+- **Chống enumeration**: Nếu `!user || user.isEmailVerified || !user.isActive`, `resendVerificationEmail` trả về `200 OK` một cách âm thầm (không gửi email và không throw lỗi) để không tiết lộ tài khoản tồn tại hay trạng thái xác thực
 - Chỉ lưu SHA-256 digest (`verificationTokenDigest`) trong database để tra cứu trực tiếp
 
 ### Business Logic
 
 1. **Find user**: Query user bằng email
-2. **Check exists**: Nếu không tồn tại → throw "User not found"
-3. **Check verified**: Nếu `isEmailVerified = true` → throw "Email is already verified"
-4. **Generate token**: Tạo random 32-byte token (64 hex chars)
-5. **Digest token**: Tạo SHA-256 digest từ token
-6. **Set expiry**: 48 hours from now
-7. **Update database**: Lưu `verificationTokenDigest` và `verificationTokenExpiry`
-8. **Send email**: Gửi verification email với plain token
-9. **Return success**: Response không chứa token vì security
+2. **Check eligibility (silent return)**: Nếu `!user || user.isEmailVerified || !user.isActive` → return ngay và trả `200 OK` (không gửi email)
+3. **Generate token**: Tạo random 32-byte token (64 hex chars)
+4. **Digest token**: Tạo SHA-256 digest từ token
+5. **Set expiry**: 48 hours from now
+6. **Update database**: Lưu `verificationTokenDigest` và `verificationTokenExpiry`
+7. **Send email**: Gửi verification email với plain token
+8. **Return success**: Response không chứa token vì security
 
 ---
 
@@ -248,41 +244,16 @@ const verificationTokenDigest = crypto.createHash('sha256').update(verificationT
 
 **Solution**: Sử dụng endpoint `POST /verification/resend`
 
-### Email Already Verified
+### Email Already Verified / User Not Found / Inactive Account (Resend)
 
-**Scenario**: User đã verify nhưng click link lần nữa
+**Scenario**: Gọi `POST /verification/resend` cho email không tồn tại, email đã xác thực, hoặc tài khoản bị vô hiệu hóa (`!user || user.isEmailVerified || !user.isActive`)
 
-**Response**:
+**Response**: Trả về `200 OK` như bình thường (`data: null`) nhưng không gửi email, nhằm chống enumeration.
 
-```json
-{
-  "success": false,
-  "statusCode": 400,
-  "message": "Email is already verified",
-  "error": "Bad Request",
-  "timestamp": "2025-11-12T10:00:00.000Z",
-  "path": "/verification/resend"
-}
-```
+**Solution**:
 
-**Solution**: User có thể đăng nhập ngay
-
-### User Not Found
-
-**Scenario**: Gửi lại verification cho email không tồn tại
-
-**Response**:
-
-```json
-{
-  "success": false,
-  "statusCode": 400,
-  "message": "User not found",
-  "error": "Bad Request",
-  "timestamp": "2025-11-12T10:00:00.000Z",
-  "path": "/verification/resend"
-}
-```
+- Nếu tài khoản đã xác thực, user có thể đăng nhập trực tiếp
+- Nếu email chưa nhận được, kiểm tra lại địa chỉ email hoặc thư mục spam
 
 ---
 
@@ -438,4 +409,4 @@ The Team
 - **Security**: Token rotation (mỗi lần resend tạo token mới)
 - **Performance**: Tra cứu trực tiếp qua unique index của `verificationTokenDigest`
 - **Email Service**: Sử dụng MailService (Nodemailer)
-- **Error Handling**: API throw specific exceptions ("User not found", "Email is already verified") thay vì generic responses
+- **Anti-Enumeration**: `POST /verification/resend` trả về `200 OK` âm thầm khi `!user || user.isEmailVerified || !user.isActive` để ngăn chặn lộ thông tin tài khoản hoặc trạng thái xác thực email

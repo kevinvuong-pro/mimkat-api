@@ -240,7 +240,7 @@ Tất cả endpoint bên dưới đều yêu cầu phiên đăng nhập hợp l�
 | GET           | `/admin/rbac/permissions`                      | `permissions/read`   |
 | POST          | `/admin/rbac/permissions`                      | `permissions/manage` |
 | PATCH, DELETE | `/admin/rbac/permissions/:permissionId`        | `permissions/manage` |
-| GET           | `/admin/rbac/users?search=...&page=1&limit=10` | `users/read`         |
+| GET           | `/admin/rbac/users?search=...&isActive=true\|false&page=1&limit=10` | `users/read`         |
 | PUT           | `/admin/rbac/users/:userId/roles`              | `users/assign_roles` |
 
 Ba endpoint GET danh sách roles, permissions và users đều hỗ trợ `page` và
@@ -249,7 +249,7 @@ Ba endpoint GET danh sách roles, permissions và users đều hỗ trợ `page`
 `meta` gồm `page`, `total`, `perPage`, `totalPages`, `hasNextPage` và
 `hasPreviousPage`.
 
-Endpoint users vẫn hỗ trợ lọc theo `search`.
+Endpoint users hỗ trợ lọc theo `search` và tham số tùy chọn `isActive` (`true` hoặc `false`).
 
 ### 4.1. Quy tắc phân quyền quản trị
 
@@ -264,6 +264,7 @@ API áp dụng các quy tắc bảo vệ sau:
 - Quản trị viên không phải `system-admin` không được cấp những quyền mà chính
   họ không sở hữu.
 - Quản trị viên không phải `system-admin` không được sửa vai trò hệ thống.
+- Không thể đổi tên các vai trò hệ thống (`409 Conflict: System role names cannot be changed`), kể cả bởi `system-admin` (tuy nhiên `system-admin` vẫn có thể chỉnh sửa quyền và mô tả của các vai trò hệ thống khác ngoài `system-admin`).
 - Quản trị viên không được thay đổi vai trò của người dùng đang có quyền cao
   hơn họ.
 - Không thể xóa các vai trò hệ thống.

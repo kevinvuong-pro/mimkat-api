@@ -385,7 +385,7 @@ model User {
 ### Storage Security
 
 - **Path traversal protection:** Key cannot contain `..`
-- **Key sanitization:** Auto URI-encode keys
+- **Key consistency:** `S3Service.upload()` returns the raw storage key verbatim so `delete(key)` matches the `PutObjectCommand` `Key` verbatim
 - **Private storage:** Files accessible via authenticated URL only (optional)
 
 ### Rate Limiting

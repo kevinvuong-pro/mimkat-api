@@ -15,7 +15,6 @@ describe('NotificationsService', () => {
     publishMessageNew: jest.fn(),
     publishConversationNew: jest.fn(),
     notifyUser: jest.fn(),
-    isOnline: jest.fn(() => false),
   };
   const presence = {
     add: jest.fn(),

@@ -25,8 +25,4 @@ export class PresenceService {
   isOnline(userId: string) {
     return (this.onlineCounts.get(userId) ?? 0) > 0;
   }
-
-  getOnlineUsers() {
-    return new Set(this.onlineCounts.keys());
-  }
 }

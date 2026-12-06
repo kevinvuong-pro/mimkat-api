@@ -125,14 +125,14 @@ Authorization: Bearer {accessToken}
 }
 ```
 
-- **403 Forbidden**: User không tồn tại hoặc bị vô hiệu hóa
+- **401 Unauthorized**: User không tồn tại, bị vô hiệu hóa, hoặc session không hợp lệ (từ `JwtStrategy`)
 
 ```json
 {
   "success": false,
-  "statusCode": 403,
+  "statusCode": 401,
   "message": "User does not exist",
-  "error": "Forbidden",
+  "error": "Unauthorized",
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/users/sessions"
 }
@@ -143,9 +143,22 @@ hoặc
 ```json
 {
   "success": false,
-  "statusCode": 403,
+  "statusCode": 401,
   "message": "Account has been disabled",
-  "error": "Forbidden",
+  "error": "Unauthorized",
+  "timestamp": "2025-11-12T10:00:00.000Z",
+  "path": "/users/sessions"
+}
+```
+
+hoặc
+
+```json
+{
+  "success": false,
+  "statusCode": 401,
+  "message": "Session is invalid or has been logged out",
+  "error": "Unauthorized",
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/users/sessions"
 }
@@ -300,14 +313,14 @@ Authorization: Bearer {accessToken}
 }
 ```
 
-- **403 Forbidden**: User không tồn tại hoặc bị vô hiệu hóa
+- **401 Unauthorized**: User không tồn tại, bị vô hiệu hóa, hoặc session không hợp lệ (từ `JwtStrategy`)
 
 ```json
 {
   "success": false,
-  "statusCode": 403,
+  "statusCode": 401,
   "message": "User does not exist",
-  "error": "Forbidden",
+  "error": "Unauthorized",
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/users/sessions/:sessionId"
 }
@@ -318,9 +331,22 @@ hoặc
 ```json
 {
   "success": false,
-  "statusCode": 403,
+  "statusCode": 401,
   "message": "Account has been disabled",
-  "error": "Forbidden",
+  "error": "Unauthorized",
+  "timestamp": "2025-11-12T10:00:00.000Z",
+  "path": "/users/sessions/:sessionId"
+}
+```
+
+hoặc
+
+```json
+{
+  "success": false,
+  "statusCode": 401,
+  "message": "Session is invalid or has been logged out",
+  "error": "Unauthorized",
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/users/sessions/:sessionId"
 }
@@ -371,6 +397,8 @@ Client gọi endpoint này sau khi trình duyệt lấy được vị trí. Nế
 
 **Authentication**: Required (`Authorization: Bearer <accessToken>`)
 
+**Rate Limit**: 2 requests / 1 phút (`@Throttle({ default: { limit: 2, ttl: 60000 } })`)
+
 #### Request Body
 
 ```json
@@ -386,6 +414,8 @@ Client gọi endpoint này sau khi trình duyệt lấy được vị trí. Nế
 
 - Tọa độ chỉ được lưu cho session hiện tại từ access token; client không thể chỉ định session khác.
 - Request bị từ chối với `400 Bad Request` nếu latitude/longitude không phải số hữu hạn hoặc nằm ngoài phạm vi hợp lệ; trả `404 Not Found` nếu session hiện tại không tồn tại hoặc không thuộc user.
+- **Skip reverse-geocoding khi tọa độ ít thay đổi**: Nếu session hiện tại đã có `location` và cả `latitude` lẫn `longitude` thay đổi nhỏ hơn `0.001` độ so với tọa độ đã lưu, API sẽ bỏ qua việc gọi OpenStreetMap Nominatim và giữ nguyên `location` hiện có.
+- **In-memory cache**: Kết quả reverse-geocoding từ Nominatim được cache trong bộ nhớ theo tọa độ làm tròn 3 chữ số thập phân (`toFixed(3)`) trong **24 giờ** (tối đa **500 entries**).
 - API gửi tọa độ đến OpenStreetMap Nominatim để reverse-geocode và lưu khu vực/quốc gia dạng text cùng tọa độ. Nếu dịch vụ không khả dụng hoặc không tìm được địa điểm, API vẫn lưu tọa độ và đặt `location` thành chuỗi `latitude, longitude`.
 - Migration xóa `location` dạng text cũ (vị trí ước lượng theo IP), sau đó thêm lại trường này với ý nghĩa địa điểm reverse-geocoded; dữ liệu cũ không được chuyển đổi.
 - Danh sách sessions trả `location` nullable. Client hiển thị "Unknown" nếu thiếu latitude hoặc longitude; nếu có đủ tọa độ nhưng thiếu địa điểm, client hiển thị chuỗi `latitude, longitude`. Có tọa độ thì vẫn cho phép mở OpenStreetMap.
@@ -581,6 +611,7 @@ Access Token và Refresh Token đều chứa:
 {
   "sub": "userId", // User ID
   "sessionId": "sessionId", // Session ID
+  "jti": "550e8400-e29b-41d4-a716-446655440000", // JWT ID (UUID)
   "iat": 1699430400, // Issued at
   "exp": 1699434000 // Expiration
 }
