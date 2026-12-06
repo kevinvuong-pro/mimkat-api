@@ -17,7 +17,6 @@ import type { Request, Response } from 'express';
 import { LoginDto } from '@/auth/dto/login.dto';
 import { AuthService } from '@/auth/auth.service';
 import { RegisterDto } from '@/auth/dto/register.dto';
-import { JwtAuthGuard } from '@/auth/guards/jwt-auth.guard';
 import { RefreshTokenDto } from '@/auth/dto/refresh-token.dto';
 import { DeviceUtil, extractFrontendUrl, isAllowedFrontendUrl } from '@/common/utils';
 import { GoogleAuthGuard, OAUTH_STATE_COOKIE } from '@/auth/guards/google-auth.guard';
@@ -49,7 +48,6 @@ export class AuthController {
 
   @Post('logout')
   @HttpCode(HttpStatus.OK)
-  @UseGuards(JwtAuthGuard)
   async logout(@CurrentUser() user: UserPayload, @Body() refreshTokenDto: RefreshTokenDto) {
     const refreshToken = refreshTokenDto.refreshToken;
 

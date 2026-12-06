@@ -36,25 +36,26 @@ export class AuthService {
   }
 
   private async generateTokens(userId: string, sessionId: string) {
-    const accessToken = await this.jwtService.signAsync(
-      { sub: userId, sessionId, jti: crypto.randomUUID() },
-      {
-        secret: process.env.JWT_SECRET,
-        expiresIn: this.msToJwtExpirationString(
-          AUTH_CONSTANTS.ACCESS_TOKEN_EXPIRATION,
-        ) as `${number}${'d' | 'h' | 'm' | 's'}`,
-      },
-    );
-
-    const refreshToken = await this.jwtService.signAsync(
-      { sub: userId, sessionId, jti: crypto.randomUUID() },
-      {
-        secret: process.env.JWT_REFRESH_SECRET,
-        expiresIn: this.msToJwtExpirationString(
-          AUTH_CONSTANTS.REFRESH_TOKEN_EXPIRATION,
-        ) as `${number}${'d' | 'h' | 'm' | 's'}`,
-      },
-    );
+    const [accessToken, refreshToken] = await Promise.all([
+      this.jwtService.signAsync(
+        { sub: userId, sessionId, jti: crypto.randomUUID() },
+        {
+          secret: process.env.JWT_SECRET,
+          expiresIn: this.msToJwtExpirationString(
+            AUTH_CONSTANTS.ACCESS_TOKEN_EXPIRATION,
+          ) as `${number}${'d' | 'h' | 'm' | 's'}`,
+        },
+      ),
+      this.jwtService.signAsync(
+        { sub: userId, sessionId, jti: crypto.randomUUID() },
+        {
+          secret: process.env.JWT_REFRESH_SECRET,
+          expiresIn: this.msToJwtExpirationString(
+            AUTH_CONSTANTS.REFRESH_TOKEN_EXPIRATION,
+          ) as `${number}${'d' | 'h' | 'm' | 's'}`,
+        },
+      ),
+    ]);
 
     return {
       accessToken,
@@ -62,24 +63,34 @@ export class AuthService {
     };
   }
 
-  private async createSession(userId: string, deviceInfo?: DeviceInfo) {
+  private async createSessionWithTokens(userId: string, deviceInfo?: DeviceInfo) {
+    const sessionId = crypto.randomUUID();
+    const tokens = await this.generateTokens(userId, sessionId);
+    const hashedRefreshToken = await bcrypt.hash(
+      this.hashRefreshTokenInput(tokens.refreshToken),
+      10,
+    );
+
     const now = new Date();
     const expiresAt = new Date(now.getTime() + AUTH_CONSTANTS.REFRESH_TOKEN_EXPIRATION);
     const absoluteExpiresAt = new Date(now.getTime() + AUTH_CONSTANTS.SESSION_ABSOLUTE_EXPIRATION);
 
-    return this.prisma.session.create({
+    await this.prisma.session.create({
       data: {
+        id: sessionId,
         userId,
         expiresAt,
         absoluteExpiresAt,
-        refreshTokenHash: '', // Will be updated after token generation
-        lastUsedAt: new Date(),
+        refreshTokenHash: hashedRefreshToken,
+        lastUsedAt: now,
         ipAddress: deviceInfo?.ipAddress,
         userAgent: deviceInfo?.userAgent,
         deviceName: deviceInfo?.deviceName,
         deviceType: deviceInfo?.deviceType,
       },
     });
+
+    return tokens;
   }
 
   private hashRefreshTokenInput(refreshToken: string): string {
@@ -102,18 +113,19 @@ export class AuthService {
 
     const session = await this.prisma.session.findUnique({
       where: { id: payload.sessionId },
+      select: {
+        id: true,
+        userId: true,
+        expiresAt: true,
+        absoluteExpiresAt: true,
+        refreshTokenHash: true,
+        user: { select: { isActive: true } },
+      },
     });
 
-    if (!session || session.userId !== payload.sub) {
+    if (!session || session.userId !== payload.sub || !session.user?.isActive) {
       return null;
     }
-
-    const user = await this.prisma.user.findUnique({
-      select: { isActive: true },
-      where: { id: session.userId },
-    });
-
-    if (!user?.isActive) return null;
 
     const isMatch = await bcrypt.compare(
       this.hashRefreshTokenInput(refreshToken),
@@ -127,6 +139,7 @@ export class AuthService {
     const now = new Date();
 
     const activeTokens = await this.prisma.session.findMany({
+      select: { id: true },
       orderBy: { lastUsedAt: 'asc' },
       where: {
         userId,
@@ -175,7 +188,10 @@ export class AuthService {
       process.env.REQUIRE_EMAIL_VERIFICATION_FEATURE?.toLowerCase() !== 'false';
 
     // Check if email already exists
-    const existingUser = await this.prisma.user.findUnique({ where: { email } });
+    const existingUser = await this.prisma.user.findUnique({
+      where: { email },
+      select: { id: true },
+    });
 
     if (existingUser) throw new ConflictException('Email already in use');
 
@@ -243,7 +259,15 @@ export class AuthService {
     const { password } = loginDto;
 
     // Find user by email
-    const user = await this.prisma.user.findUnique({ where: { email } });
+    const user = await this.prisma.user.findUnique({
+      where: { email },
+      select: {
+        id: true,
+        password: true,
+        isActive: true,
+        isEmailVerified: true,
+      },
+    });
 
     // Always run bcrypt.compare to prevent timing/account enumeration before status checks
     const isPasswordValid = await bcrypt.compare(
@@ -268,23 +292,8 @@ export class AuthService {
     // Check session limit
     await this.enforceSessionLimit(user.id);
 
-    // Create session first to get session ID
-    const session = await this.createSession(user.id, deviceInfo);
-
-    // Generate tokens with session ID
-    const tokens = await this.generateTokens(user.id, session.id);
-
-    // Hash refresh token before storing
-    const hashedRefreshToken = await bcrypt.hash(
-      this.hashRefreshTokenInput(tokens.refreshToken),
-      10,
-    );
-
-    // Update session with hashed refresh token
-    await this.prisma.session.update({
-      where: { id: session.id },
-      data: { refreshTokenHash: hashedRefreshToken },
-    });
+    // Generate tokens and create session atomically in a single DB write
+    const tokens = await this.createSessionWithTokens(user.id, deviceInfo);
 
     // Return tokens in response body for localStorage storage
     return {
@@ -432,25 +441,7 @@ export class AuthService {
     // Check session limit
     await this.enforceSessionLimit(user.id);
 
-    // Create session first to get session ID
-    const session = await this.createSession(user.id, deviceInfo);
-
-    // Generate tokens with session ID
-    const tokens = await this.generateTokens(user.id, session.id);
-
-    // Hash refresh token before storing
-    const hashedRefreshToken = await bcrypt.hash(
-      this.hashRefreshTokenInput(tokens.refreshToken),
-      10,
-    );
-
-    // Update session with hashed refresh token
-    await this.prisma.session.update({
-      where: { id: session.id },
-      data: { refreshTokenHash: hashedRefreshToken },
-    });
-
-    // Return tokens in response body for localStorage storage
-    return tokens;
+    // Generate tokens and create session atomically in a single DB write
+    return this.createSessionWithTokens(user.id, deviceInfo);
   }
 }

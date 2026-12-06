@@ -221,8 +221,8 @@ export class ChatService {
 
   async updateGroupConversation(userId: string, conversationId: string, title: string) {
     await this.assertGroupManager(userId);
-    await this.getGroup(conversationId);
-    await this.assertMember(userId, conversationId);
+    const group = await this.getGroup(conversationId);
+    this.assertMemberInGroup(userId, group.members);
     return this.prisma.conversation.update({
       data: { title: title.trim() },
       where: { id: conversationId },
@@ -233,7 +233,7 @@ export class ChatService {
   async addMembers(userId: string, conversationId: string, memberIds: string[]) {
     await this.assertGroupManager(userId);
     const group = await this.getGroup(conversationId);
-    await this.assertMember(userId, conversationId);
+    this.assertMemberInGroup(userId, group.members);
     const uniqueIds = [...new Set(memberIds)];
     const users = await this.prisma.user.findMany({
       select: { id: true },
@@ -258,7 +258,7 @@ export class ChatService {
   async removeMember(userId: string, conversationId: string, memberId: string) {
     await this.assertGroupManager(userId);
     const group = await this.getGroup(conversationId);
-    await this.assertMember(userId, conversationId);
+    this.assertMemberInGroup(userId, group.members);
     if (memberId === userId) {
       throw new BadRequestException('You cannot remove yourself from the group');
     }
@@ -277,7 +277,7 @@ export class ChatService {
   async deleteGroupConversation(userId: string, conversationId: string) {
     await this.assertGroupManager(userId);
     const conversation = await this.getGroup(conversationId);
-    await this.assertMember(userId, conversationId);
+    this.assertMemberInGroup(userId, conversation.members);
     await this.prisma.conversation.delete({ where: { id: conversationId } });
     return {
       deleted: true,
@@ -310,32 +310,35 @@ export class ChatService {
     await this.assertMember(userId, conversationId);
     const text = content.trim();
     if (!text) throw new BadRequestException('Message cannot be empty');
-    const message = await this.prisma.chatMessage.create({
-      include: { sender: { select: USER_SELECT } },
-      data: { conversationId, senderId: userId, content: text },
-    });
-    await this.prisma.conversation.update({
-      where: { id: conversationId },
-      data: { updatedAt: message.createdAt },
-    });
 
-    await this.prisma.$transaction([
-      this.prisma.conversationMember.updateMany({
-        where: { conversationId, userId: { not: userId } },
-        data: { unreadCount: { increment: 1 } },
-      }),
-      this.prisma.conversationMember.updateMany({
-        where: { conversationId, userId },
-        data: { unreadCount: 0 },
-      }),
-    ]);
+    return this.prisma.$transaction(async (tx) => {
+      const message = await tx.chatMessage.create({
+        include: { sender: { select: USER_SELECT } },
+        data: { conversationId, senderId: userId, content: text },
+      });
 
-    const memberUnreadCounts = await this.prisma.conversationMember.findMany({
-      where: { conversationId },
-      select: { userId: true, unreadCount: true },
+      await Promise.all([
+        tx.conversation.update({
+          where: { id: conversationId },
+          data: { updatedAt: message.createdAt },
+        }),
+        tx.conversationMember.updateMany({
+          where: { conversationId, userId: { not: userId } },
+          data: { unreadCount: { increment: 1 } },
+        }),
+        tx.conversationMember.updateMany({
+          where: { conversationId, userId },
+          data: { unreadCount: 0 },
+        }),
+      ]);
+
+      const memberUnreadCounts = await tx.conversationMember.findMany({
+        where: { conversationId },
+        select: { userId: true, unreadCount: true },
+      });
+
+      return { message, memberUnreadCounts };
     });
-
-    return { message, memberUnreadCounts };
   }
 
   async markConversationRead(userId: string, conversationId: string) {
@@ -390,6 +393,12 @@ export class ChatService {
     if (!caller || !peer)
       throw new ForbiddenException('Video calls are only available in private chats');
     return { caller, peer };
+  }
+
+  private assertMemberInGroup(userId: string, members: { userId: string }[]) {
+    if (!members.some((member) => member.userId === userId)) {
+      throw new ForbiddenException('You are not a member of this conversation');
+    }
   }
 
   private async getGroup(conversationId: string) {

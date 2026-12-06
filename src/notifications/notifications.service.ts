@@ -1,5 +1,11 @@
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { Logger, Injectable, OnModuleInit, NotFoundException } from '@nestjs/common';
+import {
+  Logger,
+  Injectable,
+  OnModuleInit,
+  OnModuleDestroy,
+  NotFoundException,
+} from '@nestjs/common';
 
 import { ChatGateway } from '@/chat/chat.gateway';
 import { RbacService } from '@/rbac/rbac.service';
@@ -14,11 +20,19 @@ import { ChatEvents, ChatMessageSentEvent, type ChatMessageSentPayload } from '@
 
 const MAX_DELIVERY_ATTEMPTS = 5;
 const DELIVERY_BATCH_SIZE = 100;
+const DELIVERY_CONCURRENCY = 10;
 const MAX_BATCHES_PER_RUN = 20;
 
 @Injectable()
-export class NotificationsService implements OnModuleInit {
+export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(NotificationsService.name);
+  private isProcessingDeliveries = false;
+  private rerunDeliveriesRequested = false;
+  private readonly onChatMessageSent = (event: ChatMessageSentPayload) => {
+    void this.handleChatMessageSent(event).catch((error: unknown) => {
+      this.logger.error('Failed to process chat push notification', error);
+    });
+  };
 
   constructor(
     private readonly prisma: PrismaService,
@@ -29,51 +43,56 @@ export class NotificationsService implements OnModuleInit {
   ) {}
 
   onModuleInit() {
-    ChatEvents.on(ChatMessageSentEvent, (event) => {
-      void this.handleChatMessageSent(event);
-    });
+    ChatEvents.on(ChatMessageSentEvent, this.onChatMessageSent);
+  }
+
+  onModuleDestroy() {
+    ChatEvents.off(ChatMessageSentEvent, this.onChatMessageSent);
   }
 
   private async handleChatMessageSent(payload: ChatMessageSentPayload) {
     if (!this.firebaseMessaging.isConfigured()) return;
 
     const { conversationId, senderId, memberIds, messageId } = payload;
-    const message = await this.prisma.chatMessage.findUnique({
-      where: { id: messageId },
-      include: { sender: { select: { id: true, fullName: true, username: true } } },
-    });
-    if (!message) return;
+    // Neu nguoi nhan dang online thi socket se day realtime, khong can push.
+    const offlineMemberIds = memberIds.filter(
+      (userId) => userId !== senderId && !this.presence.isOnline(userId),
+    );
+    if (!offlineMemberIds.length) return;
+
+    const [message, recipientIds] = await Promise.all([
+      this.prisma.chatMessage.findUnique({
+        where: { id: messageId },
+        include: { sender: { select: { id: true, fullName: true, username: true } } },
+      }),
+      this.rbacService.filterUserIdsWithPermission(offlineMemberIds, 'chat', 'read'),
+    ]);
+    if (!message || !recipientIds.length) return;
 
     const senderName = message.sender.fullName || message.sender.username || 'Nguoi dung';
     const preview =
       message.content.length > 200 ? message.content.slice(0, 200) + '...' : message.content;
 
-    const recipientIds = await this.rbacService.filterUserIdsWithPermission(
-      memberIds.filter((userId) => userId !== senderId),
-      'chat',
-      'read',
-    );
     const now = new Date();
-
-    for (const userId of recipientIds) {
-      // Neu nguoi nhan dang online thi socket se day realtime, khong can push.
-      if (this.presence.isOnline(userId)) continue;
-
-      const tokens = await this.prisma.fcmToken.findMany({
-        where: {
-          userId,
-          revokedAt: null,
-          user: { isActive: true },
-          session: {
-            is: {
-              expiresAt: { gt: now },
-              absoluteExpiresAt: { gt: now },
-            },
+    const tokens = await this.prisma.fcmToken.findMany({
+      where: {
+        userId: { in: recipientIds },
+        revokedAt: null,
+        user: { isActive: true },
+        session: {
+          is: {
+            expiresAt: { gt: now },
+            absoluteExpiresAt: { gt: now },
           },
         },
-        select: { id: true, token: true },
-      });
-      for (const { id: tokenId, token } of tokens) {
+      },
+      select: { id: true, token: true, userId: true },
+    });
+    if (!tokens.length) return;
+
+    const invalidTokenIds: string[] = [];
+    await Promise.allSettled(
+      tokens.map(async ({ id: tokenId, token, userId }) => {
         try {
           await this.firebaseMessaging.send({
             token,
@@ -93,13 +112,20 @@ export class NotificationsService implements OnModuleInit {
             errorCode === 'messaging/registration-token-not-registered' ||
             errorCode === 'messaging/invalid-registration-token'
           ) {
-            await this.prisma.fcmToken
-              .update({ where: { id: tokenId }, data: { revokedAt: new Date() } })
-              .catch(() => undefined);
+            invalidTokenIds.push(tokenId);
           }
           this.logger.warn('Failed to send chat push notification to user ' + userId, error);
         }
-      }
+      }),
+    );
+
+    if (invalidTokenIds.length) {
+      await this.prisma.fcmToken
+        .updateMany({
+          where: { id: { in: invalidTokenIds } },
+          data: { revokedAt: new Date() },
+        })
+        .catch(() => undefined);
     }
   }
 
@@ -294,19 +320,17 @@ export class NotificationsService implements OnModuleInit {
       return notifications;
     });
 
-    // Thong bao realtime toi moi nguoi nhan (tren socket /chat de cap nhat badge thong bao)
-    await Promise.all(
-      records.map((notification) =>
-        this.chatGateway.publishNotification(notification.userId, {
-          id: notification.id,
-          url: notification.url,
-          body: notification.body,
-          type: notification.type,
-          title: notification.title,
-          createdAt: notification.createdAt,
-        }),
-      ),
-    );
+    // Thong bao realtime toi moi nguoi nhan (da kiem tra quyen notifications/read o tren)
+    for (const notification of records) {
+      this.chatGateway.notifyUser(notification.userId, 'notification:new', {
+        id: notification.id,
+        url: notification.url,
+        body: notification.body,
+        type: notification.type,
+        title: notification.title,
+        createdAt: notification.createdAt,
+      });
+    }
 
     void this.processDueDeliveries().catch((error: unknown) => {
       this.logger.error('Failed to start notification delivery processing', error);
@@ -325,33 +349,51 @@ export class NotificationsService implements OnModuleInit {
 
   async processDueDeliveries() {
     if (!this.firebaseMessaging.isConfigured()) return;
+    if (this.isProcessingDeliveries) {
+      this.rerunDeliveriesRequested = true;
+      return;
+    }
 
+    this.isProcessingDeliveries = true;
+    try {
+      do {
+        this.rerunDeliveriesRequested = false;
+        await this.runDueDeliveriesCycle();
+      } while (this.rerunDeliveriesRequested);
+    } finally {
+      this.isProcessingDeliveries = false;
+    }
+  }
+
+  private async runDueDeliveriesCycle() {
     const now = new Date();
     const staleProcessingBefore = new Date(now.getTime() - 5 * 60_000);
-    await this.prisma.notificationDelivery.updateMany({
-      where: {
-        attempts: { lt: MAX_DELIVERY_ATTEMPTS },
-        updatedAt: { lt: staleProcessingBefore },
-        status: NotificationDeliveryStatus.PROCESSING,
-      },
-      data: {
-        nextAttemptAt: now,
-        status: NotificationDeliveryStatus.PENDING,
-        lastError: 'Delivery worker stopped before recording a result',
-      },
-    });
-    await this.prisma.notificationDelivery.updateMany({
-      where: {
-        attempts: { gte: MAX_DELIVERY_ATTEMPTS },
-        updatedAt: { lt: staleProcessingBefore },
-        status: NotificationDeliveryStatus.PROCESSING,
-      },
-      data: {
-        failedAt: now,
-        status: NotificationDeliveryStatus.FAILED,
-        lastError: 'Delivery worker stopped after the final attempt',
-      },
-    });
+    await Promise.all([
+      this.prisma.notificationDelivery.updateMany({
+        where: {
+          attempts: { lt: MAX_DELIVERY_ATTEMPTS },
+          updatedAt: { lt: staleProcessingBefore },
+          status: NotificationDeliveryStatus.PROCESSING,
+        },
+        data: {
+          nextAttemptAt: now,
+          status: NotificationDeliveryStatus.PENDING,
+          lastError: 'Delivery worker stopped before recording a result',
+        },
+      }),
+      this.prisma.notificationDelivery.updateMany({
+        where: {
+          attempts: { gte: MAX_DELIVERY_ATTEMPTS },
+          updatedAt: { lt: staleProcessingBefore },
+          status: NotificationDeliveryStatus.PROCESSING,
+        },
+        data: {
+          failedAt: now,
+          status: NotificationDeliveryStatus.FAILED,
+          lastError: 'Delivery worker stopped after the final attempt',
+        },
+      }),
+    ]);
 
     for (let batch = 0; batch < MAX_BATCHES_PER_RUN; batch += 1) {
       const dueDeliveries = await this.prisma.notificationDelivery.findMany({
@@ -365,8 +407,9 @@ export class NotificationsService implements OnModuleInit {
         },
       });
 
-      for (const { id } of dueDeliveries) {
-        await this.processDelivery(id, now);
+      for (let i = 0; i < dueDeliveries.length; i += DELIVERY_CONCURRENCY) {
+        const chunk = dueDeliveries.slice(i, i + DELIVERY_CONCURRENCY);
+        await Promise.allSettled(chunk.map(({ id }) => this.processDelivery(id, now)));
       }
 
       if (dueDeliveries.length < DELIVERY_BATCH_SIZE) break;

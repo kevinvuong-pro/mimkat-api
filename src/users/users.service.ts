@@ -148,7 +148,10 @@ export class UsersService {
   }
 
   async updateProfile(userId: string, updateProfileDto: UpdateProfileDto) {
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, username: true },
+    });
 
     if (!user) throw new NotFoundException('User not found');
 
@@ -156,6 +159,7 @@ export class UsersService {
     if (updateProfileDto.username && updateProfileDto.username !== user.username) {
       const existingUser = await this.prisma.user.findUnique({
         where: { username: updateProfileDto.username },
+        select: { id: true },
       });
 
       if (existingUser) throw new ConflictException('Username is already taken');
@@ -186,7 +190,10 @@ export class UsersService {
   }
 
   async changePassword(userId: string, currentPassword: string | undefined, newPassword: string) {
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, password: true },
+    });
 
     if (!user) throw new NotFoundException('User not found');
 
@@ -239,6 +246,19 @@ export class UsersService {
         where,
         take: limit,
         orderBy: { lastUsedAt: 'desc' },
+        select: {
+          id: true,
+          latitude: true,
+          location: true,
+          createdAt: true,
+          expiresAt: true,
+          longitude: true,
+          lastUsedAt: true,
+          ipAddress: true,
+          deviceName: true,
+          deviceType: true,
+          absoluteExpiresAt: true,
+        },
       }),
       this.prisma.session.count({ where }),
     ]);

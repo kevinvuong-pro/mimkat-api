@@ -63,13 +63,15 @@ const SOCKET_REQUIRED_PERMISSIONS = [
       ? process.env.CORS_ORIGIN.split(',')
           .map((origin) => origin.trim())
           .filter(Boolean)
-      : '*',
+      : process.env.NODE_ENV === 'production'
+        ? false
+        : '*',
     credentials: false,
   },
 })
 export class ChatGateway implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(ChatGateway.name);
-  private readonly socketTimers = new WeakMap<Socket, SocketTimers>();
+  private readonly socketTimers = new Map<string, SocketTimers>();
   private readonly handleSessionRevoked = ({ userId, sessionIds }: SessionRevokedPayload) => {
     if (!this.server) return;
     if (sessionIds?.length) {
@@ -101,6 +103,11 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
 
   onModuleDestroy() {
     SessionEvents.off(SessionRevokedEvent, this.handleSessionRevoked);
+    for (const timers of this.socketTimers.values()) {
+      clearInterval(timers.sessionCheck);
+      clearTimeout(timers.tokenExpiry);
+    }
+    this.socketTimers.clear();
   }
 
   afterInit(server: Server | Namespace) {
@@ -148,20 +155,24 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
           client.disconnect(true);
         });
     }, 30_000);
+    sessionCheck.unref();
     const tokenExpiry = setTimeout(
       () => client.disconnect(true),
       Math.max(0, client.data.tokenExpiresAt - Date.now()),
     );
-    this.socketTimers.set(client, { sessionCheck, tokenExpiry });
+    tokenExpiry.unref();
+    this.socketTimers.set(client.id, { sessionCheck, tokenExpiry });
   }
 
   handleDisconnect(client: ChatSocket) {
-    this.presence.remove(client.data.userId);
-    const timers = this.socketTimers.get(client);
+    if (client.data?.userId) {
+      this.presence.remove(client.data.userId);
+    }
+    const timers = this.socketTimers.get(client.id);
     if (!timers) return;
     clearInterval(timers.sessionCheck);
     clearTimeout(timers.tokenExpiry);
-    this.socketTimers.delete(client);
+    this.socketTimers.delete(client.id);
   }
 
   notifyUser(userId: string, event: string, payload: unknown) {
@@ -355,11 +366,6 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
     ) {
       throw new WsException('Invalid session');
     }
-    const canConnect = await this.rbacService.hasAnyPermission(
-      identity.sub,
-      SOCKET_REQUIRED_PERMISSIONS,
-    );
-    if (!canConnect) throw new WsException('Insufficient permissions');
     return identity;
   }
 

@@ -18,6 +18,9 @@ export class MailService implements OnModuleDestroy {
       secure,
       port,
       host: this.configService.get<string>('MAIL_HOST'),
+      connectionTimeout: 10_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 15_000,
       auth: {
         user: this.configService.get<string>('MAIL_USER'),
         pass: this.configService.get<string>('MAIL_PASSWORD'),

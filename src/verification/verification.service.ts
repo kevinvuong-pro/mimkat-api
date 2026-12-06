@@ -2,8 +2,8 @@ import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 import { Logger, Injectable, BadRequestException } from '@nestjs/common';
 
-import { MailService } from '@/mail/mail.service';
 import { PrismaService } from '@/prisma/prisma.service';
+import { MailQueueService } from '@/mail/queue/mail-queue.service';
 import { SessionEvents, SessionRevokedEvent } from '@/common/events/session-events';
 
 @Injectable()
@@ -12,7 +12,7 @@ export class VerificationService {
 
   constructor(
     private prisma: PrismaService,
-    private mailService: MailService,
+    private mailQueueService: MailQueueService,
   ) {}
 
   async verifyEmail(token: string) {
@@ -20,35 +20,31 @@ export class VerificationService {
       throw new BadRequestException('Invalid or expired verification token');
     }
     const tokenDigest = crypto.createHash('sha256').update(token.trim()).digest('hex');
-    const user = await this.prisma.user.findUnique({
+    const now = new Date();
+    const updated = await this.prisma.user.updateMany({
       where: {
+        isEmailVerified: false,
         verificationTokenDigest: tokenDigest,
+        verificationTokenExpiry: { gte: now },
       },
-    });
-
-    if (
-      !user ||
-      user.isEmailVerified ||
-      !user.verificationTokenExpiry ||
-      user.verificationTokenExpiry < new Date()
-    ) {
-      throw new BadRequestException('Invalid or expired verification token');
-    }
-
-    // Update user as verified
-    await this.prisma.user.update({
-      where: { id: user.id },
       data: {
         isEmailVerified: true,
         verificationTokenExpiry: null,
         verificationTokenDigest: null,
       },
     });
+
+    if (updated.count === 0) {
+      throw new BadRequestException('Invalid or expired verification token');
+    }
   }
 
   async resendVerificationEmail(email: string, frontendUrl: string) {
     const normalizedEmail = email.trim().toLowerCase();
-    const user = await this.prisma.user.findUnique({ where: { email: normalizedEmail } });
+    const user = await this.prisma.user.findUnique({
+      where: { email: normalizedEmail },
+      select: { id: true, isEmailVerified: true, isActive: true },
+    });
 
     // Return silently to prevent account / verification status enumeration
     if (!user || user.isEmailVerified || !user.isActive) return;
@@ -72,13 +68,27 @@ export class VerificationService {
       },
     });
 
-    // Send verification email
-    await this.mailService.sendVerificationEmail(normalizedEmail, verificationToken, frontendUrl);
+    // Enqueue verification email (do not expose SMTP/queue errors to prevent account enumeration)
+    try {
+      await this.mailQueueService.enqueueVerificationEmail({
+        email: normalizedEmail,
+        token: verificationToken,
+        frontendUrl,
+      });
+    } catch (error) {
+      this.logger.error(
+        'Failed to enqueue verification email job',
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
   }
 
   async forgotPassword(email: string, frontendUrl: string) {
     const normalizedEmail = email.trim().toLowerCase();
-    const user = await this.prisma.user.findUnique({ where: { email: normalizedEmail } });
+    const user = await this.prisma.user.findUnique({
+      where: { email: normalizedEmail },
+      select: { id: true, password: true, isActive: true },
+    });
 
     // Don't reveal if user exists or not (security best practice): return HTTP 200 silently
     if (!user || !user.password || !user.isActive) {
@@ -101,13 +111,17 @@ export class VerificationService {
       },
     });
 
-    // Send password reset email
+    // Enqueue password reset email
     try {
-      await this.mailService.sendPasswordResetEmail(email, resetToken, frontendUrl);
+      await this.mailQueueService.enqueuePasswordResetEmail({
+        email: normalizedEmail,
+        token: resetToken,
+        frontendUrl,
+      });
     } catch (error) {
-      // Log email sending errors without failing the password reset flow
+      // Log email enqueue errors without failing the password reset flow
       this.logger.error(
-        'Failed to send password reset email',
+        'Failed to enqueue password reset email job',
         error instanceof Error ? error.stack : String(error),
       );
     }
@@ -122,6 +136,11 @@ export class VerificationService {
     const user = await this.prisma.user.findUnique({
       where: {
         passwordResetTokenDigest: tokenDigest,
+      },
+      select: {
+        id: true,
+        isActive: true,
+        passwordResetTokenExpiry: true,
       },
     });
 
