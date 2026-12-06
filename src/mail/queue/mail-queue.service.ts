@@ -15,16 +15,14 @@ export class MailQueueService {
   async enqueueVerificationEmail(data: SendVerificationEmailJobData) {
     await this.mailQueue.add(SEND_VERIFICATION_EMAIL_JOB, data, {
       attempts: 5,
-      removeOnComplete: {
-        count: 1000,
-        age: 24 * 60 * 60,
-      },
+      removeOnComplete: true,
       backoff: {
         delay: 3000,
         type: 'exponential',
       },
       removeOnFail: {
-        age: 7 * 24 * 60 * 60,
+        count: 100,
+        age: 24 * 60 * 60,
       },
     });
   }

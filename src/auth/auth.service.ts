@@ -199,20 +199,27 @@ export class AuthService {
         })()
       : undefined;
 
-    await this.prisma.user.create({
-      select: {
-        id: true,
-        email: true,
-        createdAt: true,
-      },
-      data: {
-        roles: { create: { role: { connect: { name: 'user' } } } },
-        isEmailVerified: !requiresEmailVerification,
-        ...(verification?.fields ?? {}),
-        password: hashedPassword,
-        email,
-      },
-    });
+    try {
+      await this.prisma.user.create({
+        select: {
+          id: true,
+          email: true,
+          createdAt: true,
+        },
+        data: {
+          roles: { create: { role: { connect: { name: 'user' } } } },
+          isEmailVerified: !requiresEmailVerification,
+          ...(verification?.fields ?? {}),
+          password: hashedPassword,
+          email,
+        },
+      });
+    } catch (error) {
+      if ((error as { code?: string })?.code === 'P2002') {
+        throw new ConflictException('Email already in use');
+      }
+      throw error;
+    }
 
     if (verification) {
       try {

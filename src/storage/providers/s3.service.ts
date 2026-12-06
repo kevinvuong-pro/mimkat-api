@@ -84,11 +84,9 @@ export class S3Service implements IStorageService, OnModuleInit {
 
       await this.s3Client.send(command);
 
-      // Return encoded storage key for database storage
-      // The public URL will be constructed by UsersService.buildAvatarUrl() when needed
-      const encodedKey = encodeURI(key);
-
-      return encodedKey;
+      // Return raw storage key so delete(key) matches PutObjectCommand Key verbatim.
+      // Public URLs are URI-encoded when constructed in UsersService.buildAvatarUrl().
+      return key;
     } catch (error) {
       this.logger.error(
         `Failed to upload file to S3: ${error instanceof Error ? error.message : String(error)}`,

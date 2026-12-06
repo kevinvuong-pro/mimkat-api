@@ -122,11 +122,17 @@ export class UsersService {
         throw new BadRequestException('Failed to upload avatar');
       });
 
-    // Update database with new avatar key
-    const updatedUser = await this.prisma.user.updateMany({
-      where: { id: userId, avatar: user.avatar },
-      data: { avatar: avatarKey },
-    });
+    // Update database with new avatar key (clean up uploaded object on DB error)
+    let updatedUser: { count: number };
+    try {
+      updatedUser = await this.prisma.user.updateMany({
+        where: { id: userId, avatar: user.avatar },
+        data: { avatar: avatarKey },
+      });
+    } catch (error) {
+      await this.storage.delete(avatarKey);
+      throw error;
+    }
 
     // Check for race condition: each upload has its own key, so a failed update
     // can safely remove only the file created by that request.
@@ -156,20 +162,27 @@ export class UsersService {
     }
 
     // Update user profile
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: {
-        ...(updateProfileDto.username !== undefined && {
-          username: updateProfileDto.username,
-        }),
-        ...(updateProfileDto.fullName !== undefined && {
-          fullName: updateProfileDto.fullName,
-        }),
-        ...(updateProfileDto.phoneNumber !== undefined && {
-          phoneNumber: updateProfileDto.phoneNumber,
-        }),
-      },
-    });
+    try {
+      await this.prisma.user.update({
+        where: { id: userId },
+        data: {
+          ...(updateProfileDto.username !== undefined && {
+            username: updateProfileDto.username,
+          }),
+          ...(updateProfileDto.fullName !== undefined && {
+            fullName: updateProfileDto.fullName,
+          }),
+          ...(updateProfileDto.phoneNumber !== undefined && {
+            phoneNumber: updateProfileDto.phoneNumber,
+          }),
+        },
+      });
+    } catch (error) {
+      if ((error as { code?: string })?.code === 'P2002') {
+        throw new ConflictException('Username is already taken');
+      }
+      throw error;
+    }
   }
 
   async changePassword(userId: string, currentPassword: string | undefined, newPassword: string) {
@@ -194,14 +207,14 @@ export class UsersService {
     // Hash new password
     const hashedPassword = await bcrypt.hash(newPassword, 12);
 
-    // Update password
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: { password: hashedPassword },
-    });
-
-    // Invalidate all existing sessions for security
-    await this.prisma.session.deleteMany({ where: { userId } });
+    // Atomically update password and invalidate all existing sessions
+    await this.prisma.$transaction([
+      this.prisma.user.update({
+        where: { id: userId },
+        data: { password: hashedPassword },
+      }),
+      this.prisma.session.deleteMany({ where: { userId } }),
+    ]);
     SessionEvents.emit(SessionRevokedEvent, { userId });
   }
 
@@ -370,16 +383,15 @@ export class UsersService {
   }
 
   async logoutDevice(userId: string, sessionId: string) {
-    const token = await this.prisma.session.findFirst({
+    const result = await this.prisma.session.deleteMany({
       where: {
         userId,
         id: sessionId,
       },
     });
 
-    if (!token) throw new BadRequestException('Session not found');
+    if (result.count === 0) throw new BadRequestException('Session not found');
 
-    await this.prisma.session.delete({ where: { id: sessionId } });
     SessionEvents.emit(SessionRevokedEvent, { sessionIds: [sessionId] });
   }
 

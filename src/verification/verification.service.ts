@@ -114,32 +114,54 @@ export class VerificationService {
   }
 
   async resetPassword(token: string, newPassword: string) {
-    const tokenDigest = crypto.createHash('sha256').update(token).digest('hex');
+    if (typeof token !== 'string' || !token.trim()) {
+      throw new BadRequestException('Invalid or expired reset token');
+    }
+    const tokenDigest = crypto.createHash('sha256').update(token.trim()).digest('hex');
+    const now = new Date();
     const user = await this.prisma.user.findUnique({
       where: {
         passwordResetTokenDigest: tokenDigest,
       },
     });
 
-    if (!user || !user.passwordResetTokenExpiry || user.passwordResetTokenExpiry < new Date()) {
+    if (
+      !user ||
+      !user.isActive ||
+      !user.passwordResetTokenExpiry ||
+      user.passwordResetTokenExpiry < now
+    ) {
       throw new BadRequestException('Invalid or expired reset token');
     }
 
     // Hash new password
     const hashedPassword = await bcrypt.hash(newPassword, 12);
 
-    // Update user password and clear reset token
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: {
-        password: hashedPassword,
-        passwordResetTokenExpiry: null,
-        passwordResetTokenDigest: null,
-      },
+    // Atomically consume reset token and invalidate all existing sessions
+    const updatedCount = await this.prisma.$transaction(async (transaction) => {
+      const updated = await transaction.user.updateMany({
+        where: {
+          id: user.id,
+          isActive: true,
+          passwordResetTokenDigest: tokenDigest,
+          passwordResetTokenExpiry: { gte: now },
+        },
+        data: {
+          password: hashedPassword,
+          passwordResetTokenExpiry: null,
+          passwordResetTokenDigest: null,
+        },
+      });
+      if (updated.count === 0) return 0;
+
+      await transaction.session.deleteMany({ where: { userId: user.id } });
+      return updated.count;
     });
 
-    // Invalidate all existing sessions for security
-    await this.prisma.session.deleteMany({ where: { userId: user.id } });
+    if (updatedCount === 0) {
+      throw new BadRequestException('Invalid or expired reset token');
+    }
+
     SessionEvents.emit(SessionRevokedEvent, { userId: user.id });
   }
 }

@@ -2,10 +2,9 @@ import helmet from 'helmet';
 import compression from 'compression';
 import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
-import { Logger, HttpException, ValidationPipe } from '@nestjs/common';
+import { Logger, HttpException, ValidationPipe, type ValidationError } from '@nestjs/common';
 
 import { AppModule } from '@/app.module';
-import { HttpExceptionFilter } from '@/common/filters';
 import { ResponseInterceptor } from '@/common/interceptors';
 
 function parseTrustProxy(value?: string): boolean | number | string {
@@ -49,7 +48,9 @@ async function bootstrap() {
       ? process.env.CORS_ORIGIN.split(',')
           .map((origin) => origin.trim())
           .filter(Boolean)
-      : '*',
+      : process.env.NODE_ENV === 'production'
+        ? false
+        : '*',
     methods: ['GET', 'PUT', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
   });
 
@@ -61,18 +62,26 @@ async function bootstrap() {
       forbidNonWhitelisted: true, // Throw error nếu có property không mong muốn
       transformOptions: { enableImplicitConversion: true },
       exceptionFactory: (errors) => {
-        const formattedErrors = errors.flatMap((error) => {
-          if (!error.constraints) return [];
+        const flattenErrors = (
+          list: ValidationError[],
+          parentPath = '',
+        ): { field: string; message: string; constraint: string }[] =>
+          list.flatMap((error) => {
+            const fieldPath = parentPath ? `${parentPath}.${error.property}` : error.property;
+            const own = error.constraints
+              ? Object.entries(error.constraints).map(([key, message]) => ({
+                  constraint: key,
+                  message,
+                  field: fieldPath,
+                }))
+              : [];
+            const nested = error.children?.length ? flattenErrors(error.children, fieldPath) : [];
+            return [...own, ...nested];
+          });
 
-          return Object.entries(error.constraints).map(([key, message]) => ({
-            constraint: key,
-            message: message,
-            value: error.value,
-            field: error.property,
-          }));
-        });
+        const formattedErrors = flattenErrors(errors);
 
-        const exception = new HttpException(
+        return new HttpException(
           {
             statusCode: 400,
             error: 'Bad Request',
@@ -80,16 +89,12 @@ async function bootstrap() {
           },
           400,
         );
-
-        return exception;
       },
     }),
   );
 
-  // Global exception filter - Format all error responses
-  app.useGlobalFilters(new HttpExceptionFilter());
-
   // Global response interceptor - Format all success responses
+  // (HttpExceptionFilter is already registered via APP_FILTER in AppModule)
   app.useGlobalInterceptors(new ResponseInterceptor());
 
   // Compression - Enable response compression

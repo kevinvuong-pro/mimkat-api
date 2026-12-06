@@ -1,24 +1,32 @@
 import * as nodemailer from 'nodemailer';
 import { Transporter } from 'nodemailer';
 import { ConfigService } from '@nestjs/config';
-import { Logger, Injectable } from '@nestjs/common';
+import { Logger, Injectable, OnModuleDestroy } from '@nestjs/common';
 
 @Injectable()
-export class MailService {
+export class MailService implements OnModuleDestroy {
   private readonly transporter: Transporter;
   private readonly logger = new Logger(MailService.name);
 
   constructor(private readonly configService: ConfigService) {
+    const port = Number(this.configService.get<number>('MAIL_PORT'));
+    const secureEnv = this.configService.get<string>('MAIL_SECURE');
+    const secure = secureEnv !== undefined ? secureEnv === 'true' : port === 465;
+
     this.transporter = nodemailer.createTransport({
       // Use TLS/SSL: true for port 465 (implicit TLS), false for port 587/25 (STARTTLS)
-      secure: false,
+      secure,
+      port,
       host: this.configService.get<string>('MAIL_HOST'),
-      port: this.configService.get<number>('MAIL_PORT'),
       auth: {
         user: this.configService.get<string>('MAIL_USER'),
         pass: this.configService.get<string>('MAIL_PASSWORD'),
       },
     });
+  }
+
+  onModuleDestroy() {
+    this.transporter.close();
   }
 
   async sendVerificationEmail(email: string, token: string, frontendUrl: string) {

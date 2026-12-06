@@ -18,11 +18,13 @@ interface DeviceRequestHeaders {
 export class DeviceUtil {
   static extractDeviceInfo(req: Request): DeviceInfo {
     const ipAddress = this.getIpAddress(req);
-    const userAgent = req.headers['user-agent'] || 'Unknown';
+    const rawUserAgent = req.headers['user-agent'] || 'Unknown';
+    const userAgent = rawUserAgent.slice(0, 512);
 
     const deviceType = this.getDeviceType(userAgent);
     const clientHints = req.headers as DeviceRequestHeaders;
-    const deviceName = clientHints['x-device-model']?.trim() || this.getDeviceName(userAgent);
+    const rawDeviceName = clientHints['x-device-model']?.trim() || this.getDeviceName(userAgent);
+    const deviceName = rawDeviceName.replace(/[\r\n\t]+/g, ' ').slice(0, 100);
     return {
       ipAddress,
       userAgent,
