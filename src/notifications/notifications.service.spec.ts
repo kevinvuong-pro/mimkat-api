@@ -191,11 +191,12 @@ describe('NotificationsService', () => {
     expect(firebaseMessaging.send).not.toHaveBeenCalled();
   });
 
-  it('broadcasts to unique active users with a valid FCM session', async () => {
+  it('broadcasts to unique active users with a valid FCM session excluding the actor', async () => {
     prisma.fcmToken.findMany.mockResolvedValue([
       { id: 'token-a', userId: 'user-a' },
       { id: 'token-b', userId: 'user-a' },
       { id: 'token-c', userId: 'user-b' },
+      { id: 'token-admin', userId: 'admin-id' },
     ]);
     prisma.notification.createManyAndReturn.mockResolvedValue([
       { id: 'notification-a', userId: 'user-a' },
@@ -216,6 +217,7 @@ describe('NotificationsService', () => {
       expect.objectContaining({
         where: expect.objectContaining({
           revokedAt: null,
+          userId: { not: 'admin-id' },
           user: { isActive: true },
           session: expect.any(Object),
         }),
@@ -223,10 +225,10 @@ describe('NotificationsService', () => {
     );
     expect(prisma.notification.createManyAndReturn).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.arrayContaining([
+        data: [
           expect.objectContaining({ userId: 'user-a' }),
           expect.objectContaining({ userId: 'user-b' }),
-        ]),
+        ],
       }),
     );
     expect(prisma.notificationDelivery.createMany).toHaveBeenCalledWith({

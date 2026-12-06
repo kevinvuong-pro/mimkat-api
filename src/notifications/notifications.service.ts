@@ -249,7 +249,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
           absoluteExpiresAt: { gt: now },
         },
       },
-      ...(userIds.length ? { userId: { in: userIds } } : {}),
+      userId: userIds.length ? { in: userIds } : { not: actorId },
     };
     const tokens = await this.prisma.fcmToken.findMany({
       select: { id: true, userId: true },
@@ -267,7 +267,9 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
         throw new NotFoundException('One or more active users were not found');
       }
     } else {
-      recipients = [...new Set(tokens.map(({ userId }) => userId))].map((id) => ({ id }));
+      recipients = [...new Set(tokens.map(({ userId }) => userId))]
+        .filter((id) => id !== actorId)
+        .map((id) => ({ id }));
     }
 
     if (!recipients.length) return { created: 0 };
