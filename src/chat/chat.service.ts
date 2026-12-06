@@ -326,7 +326,7 @@ export class ChatService {
       }),
       this.prisma.conversationMember.updateMany({
         where: { conversationId, userId },
-        data: { unreadCount: 0, lastReadAt: message.createdAt },
+        data: { unreadCount: 0 },
       }),
     ]);
 
