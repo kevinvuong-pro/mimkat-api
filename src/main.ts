@@ -1,15 +1,28 @@
 import helmet from 'helmet';
 import compression from 'compression';
 import { NestFactory } from '@nestjs/core';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { Logger, HttpException, ValidationPipe } from '@nestjs/common';
 
 import { AppModule } from '@/app.module';
 import { HttpExceptionFilter } from '@/common/filters';
 import { ResponseInterceptor } from '@/common/interceptors';
 
+function parseTrustProxy(value?: string): boolean | number | string {
+  const normalized = value?.trim();
+  if (!normalized) return process.env.NODE_ENV === 'production' ? 1 : false;
+  if (normalized === 'true') return true;
+  if (normalized === 'false') return false;
+  const numeric = Number(normalized);
+  if (Number.isInteger(numeric) && numeric >= 0) return numeric;
+  return normalized;
+}
+
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+
+  app.set('trust proxy', parseTrustProxy(process.env.TRUST_PROXY));
 
   // Helmet - Security headers middleware
   app.use(

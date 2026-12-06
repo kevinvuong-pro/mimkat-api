@@ -360,7 +360,10 @@ export class AuthService {
 
     // If user exists by email but doesn't have Google linked yet
     if (user && !user.googleId) {
-      // Link Google account to existing user
+      const wasUnverified = !user.isEmailVerified;
+      // Link Google account to existing user.
+      // If the existing account was never email-verified, wipe its password, verification/reset
+      // tokens, and sessions to prevent pre-account takeover by whoever pre-registered the email.
       user = await this.prisma.user.update({
         where: { id: user.id },
         data: {
@@ -368,8 +371,21 @@ export class AuthService {
           googleId: googleUser.googleId,
           avatar: user.avatar || googleUser.avatar,
           fullName: user.fullName || googleFullName,
+          ...(wasUnverified
+            ? {
+                password: null,
+                verificationTokenDigest: null,
+                verificationTokenExpiry: null,
+                passwordResetTokenDigest: null,
+                passwordResetTokenExpiry: null,
+              }
+            : {}),
         },
       });
+      if (wasUnverified) {
+        await this.prisma.session.deleteMany({ where: { userId: user.id } });
+        SessionEvents.emit(SessionRevokedEvent, { userId: user.id });
+      }
     }
 
     // If user doesn't exist at all, create new user with Google

@@ -1,3 +1,4 @@
+import { isIP } from 'net';
 import { Request } from 'express';
 import { UAParser } from 'ua-parser-js';
 
@@ -31,15 +32,11 @@ export class DeviceUtil {
   }
 
   private static getIpAddress(req: Request): string {
-    // Check for IP in various headers (for proxied requests)
-    const forwarded = req.headers['x-forwarded-for'];
-    if (forwarded) {
-      const ips = (forwarded as string).split(',');
-
-      return ips[0].trim();
-    }
-
-    return (req.headers['x-real-ip'] as string) || req.socket.remoteAddress || 'Unknown';
+    // Rely on Express's req.ip (respecting configured trust proxy) instead of
+    // blindly trusting client-spoofable X-Forwarded-For / X-Real-IP headers.
+    const candidate = (req.ip || req.socket?.remoteAddress || '').trim();
+    const normalized = candidate.startsWith('::ffff:') ? candidate.slice(7) : candidate;
+    return isIP(normalized) ? normalized : 'Unknown';
   }
 
   private static getDeviceType(userAgent: string): string {
