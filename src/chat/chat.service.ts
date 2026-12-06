@@ -27,8 +27,39 @@ export class ChatService {
     private readonly rbacService: RbacService,
   ) {}
 
-  async listConversations(userId: string, { page, limit, skip }: PaginationParams) {
-    const where = { members: { some: { userId } } };
+  async listConversations(
+    userId: string,
+    { page, limit, skip }: PaginationParams,
+    filters?: { search?: string; type?: ConversationType },
+  ) {
+    const query = filters?.search?.trim();
+    const where = {
+      members: { some: { userId } },
+      ...(filters?.type ? { type: filters.type } : {}),
+      ...(query
+        ? filters?.type === ConversationType.GROUP
+          ? { title: { contains: query, mode: 'insensitive' as const } }
+          : {
+              OR: [
+                { title: { contains: query, mode: 'insensitive' as const } },
+                {
+                  members: {
+                    some: {
+                      userId: { not: userId },
+                      user: {
+                        OR: [
+                          { fullName: { contains: query, mode: 'insensitive' as const } },
+                          { username: { contains: query, mode: 'insensitive' as const } },
+                          { email: { contains: query, mode: 'insensitive' as const } },
+                        ],
+                      },
+                    },
+                  },
+                },
+              ],
+            }
+        : {}),
+    };
     const [conversations, total] = await Promise.all([
       this.prisma.conversation.findMany({
         skip,

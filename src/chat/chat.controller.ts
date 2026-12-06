@@ -10,6 +10,7 @@ import {
   Controller,
 } from '@nestjs/common';
 
+import { ConversationType } from '@/generated/prisma/client';
 import {
   SendChatMessageDto,
   AddConversationMembersDto,
@@ -37,10 +38,15 @@ export class ChatController {
     @CurrentUser() user: UserPayload,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
+    @Query('search') search?: string,
+    @Query('type') type?: string,
   ) {
+    const conversationType =
+      type === ConversationType.GROUP || type === ConversationType.DIRECT ? type : undefined;
     return this.chatService.listConversations(
       user.id,
       getPaginationParams(Number(page), Number(limit)),
+      { search, type: conversationType },
     );
   }
 
@@ -90,8 +96,10 @@ export class ChatController {
     @Body() dto: CreateGroupConversationDto,
   ) {
     const conversation = await this.chatService.createGroupConversation(user.id, dto);
-    const memberIds = [...new Set([user.id, ...(dto.memberIds ?? [])])];
-    await this.chatGateway.publishConversationNew(conversation, memberIds);
+    const recipientIds = [...new Set((dto.memberIds ?? []).filter((id) => id !== user.id))];
+    if (recipientIds.length > 0) {
+      await this.chatGateway.publishConversationNew(conversation, recipientIds);
+    }
     return conversation;
   }
 
