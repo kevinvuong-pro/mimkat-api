@@ -1,5 +1,6 @@
 import Redis from 'ioredis';
 import { ConfigService } from '@nestjs/config';
+import { SkipThrottle } from '@nestjs/throttler';
 import { Get, Controller, OnModuleDestroy, ServiceUnavailableException } from '@nestjs/common';
 
 import { AppService } from '@/app.service';
@@ -13,10 +14,10 @@ export class AppController implements OnModuleDestroy {
   private redisConnection?: Promise<void>;
 
   constructor(
-    private readonly appService: AppService,
-    private readonly prisma: PrismaService,
-    private readonly storage: StorageService,
     private readonly config: ConfigService,
+    private readonly prisma: PrismaService,
+    private readonly appService: AppService,
+    private readonly storage: StorageService,
   ) {}
 
   @Public()
@@ -26,6 +27,7 @@ export class AppController implements OnModuleDestroy {
   }
 
   @Public()
+  @SkipThrottle()
   @Get('health')
   async getHealth(): Promise<{
     status: 'ok';
@@ -53,12 +55,15 @@ export class AppController implements OnModuleDestroy {
   }
 
   private async checkRedis(): Promise<void> {
-    if (!this.redis || this.redis.status === 'end') {
+    if (!this.redis || this.redis.status === 'end' || this.redis.status === 'close') {
+      this.redis?.disconnect();
       this.redis = new Redis(this.config.getOrThrow<string>('REDIS_URL'), {
         lazyConnect: true,
         connectTimeout: 2000,
         maxRetriesPerRequest: 1,
+        retryStrategy: () => null,
       });
+      this.redis.on('error', () => undefined);
       this.redisConnection = undefined;
     }
 

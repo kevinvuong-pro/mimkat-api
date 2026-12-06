@@ -30,8 +30,10 @@ export function createPaginatedData<T>(
 }
 
 export function getPaginationParams(page?: number, limit?: number): PaginationParams {
-  const normalizedPage = Math.max(1, page || 1);
-  const normalizedLimit = Math.min(100, Math.max(1, limit || 10));
+  const safePage = typeof page === 'number' && Number.isFinite(page) ? Math.trunc(page) : 1;
+  const safeLimit = typeof limit === 'number' && Number.isFinite(limit) ? Math.trunc(limit) : 10;
+  const normalizedPage = Math.max(1, safePage || 1);
+  const normalizedLimit = Math.min(100, Math.max(1, safeLimit || 10));
 
   return {
     page: normalizedPage,

@@ -28,11 +28,11 @@ Yêu cầu JWT token trong:
 
 Tất cả các trường đều là **optional** (có thể gửi một hoặc nhiều trường):
 
-| Field         | Type   | Required | Validation                                                                                                                                                                                 | Description               |
-| ------------- | ------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- |
-| `username`    | string | No       | - Min: 3 characters<br>- Max: 20 characters<br>- Pattern: chỉ chữ cái, số, dấu chấm (.), gạch dưới (\_)<br>- Bắt đầu và kết thúc bằng chữ hoặc số<br>- Không có hai dấu đặc biệt liên tiếp | Username duy nhất         |
-| `fullName`    | string | No       | - Max: 100 characters                                                                                                                                                                      | Tên đầy đủ của người dùng |
-| `phoneNumber` | string | No       | - Min: 10 characters<br>- Max: 20 characters<br>- Pattern: số, +, -, khoảng trắng, ngoặc đơn                                                                                               | Số điện thoại             |
+| Field         | Type   | Required | Validation                                                                                                                                                                                                                                                  | Description               |
+| ------------- | ------ | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+| `username`    | string | No       | - Min: 3 characters<br>- Max: 20 characters<br>- Pattern: chỉ chữ cái, số, dấu chấm (.), gạch dưới (\_)<br>- Bắt đầu và kết thúc bằng chữ hoặc số<br>- Không có hai dấu đặc biệt liên tiếp<br>- Không thuộc danh sách reserved usernames (case-insensitive) | Username duy nhất         |
+| `fullName`    | string | No       | - Max: 100 characters                                                                                                                                                                                                                                       | Tên đầy đủ của người dùng |
+| `phoneNumber` | string | No       | - Min: 10 characters<br>- Max: 20 characters<br>- Pattern: số, +, -, khoảng trắng, ngoặc đơn                                                                                                                                                                | Số điện thoại             |
 
 ## Response
 
@@ -73,8 +73,8 @@ Khi dữ liệu không hợp lệ:
     {
       "field": "username",
       "constraint": "matches",
-      "message": "Username must start and end with a letter or number, contain only letters, numbers, dots, and underscores, and cannot have consecutive special characters",
-      "value": "ab"
+      "message": "Username is reserved or invalid. It must start and end with a letter or number, contain only letters, numbers, dots, and underscores, and cannot have consecutive special characters",
+      "value": "admin"
     },
     {
       "field": "phoneNumber",
@@ -223,6 +223,7 @@ curl -X PUT http://localhost:3000/users/me \
 - Chỉ chấp nhận: chữ cái (a-z, A-Z), số (0-9), dấu chấm (.), gạch dưới (\_)
 - Bắt đầu và kết thúc bằng chữ cái hoặc số
 - Không được có hai dấu đặc biệt (. hoặc \_) liên tiếp
+- Không thuộc danh sách **reserved usernames** (không phân biệt hoa/thường): `me`, `api`, `auth`, `home`, `null`, `admin`, `login`, `avatar`, `health`, `sessions`, `password`, `messages`, `register`, `undefined`, `notifications`, `access-control`, `verify-email`, `reset-password`, `forgot-password`
 - Phải là duy nhất trong hệ thống
 - Ví dụ username hợp lệ:
   - `john.doe`
@@ -234,6 +235,7 @@ curl -X PUT http://localhost:3000/users/me \
   - `user..name` (hai dấu chấm liên tiếp)
   - `name_` (kết thúc bằng gạch dưới)
   - `ab` (quá ngắn, dưới 3 ký tự)
+  - `admin`, `me`, `sessions` (thuộc danh sách reserved usernames)
 
 ### Full Name
 

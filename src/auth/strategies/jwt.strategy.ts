@@ -1,6 +1,6 @@
 import { PassportStrategy } from '@nestjs/passport';
 import { Strategy, ExtractJwt } from 'passport-jwt';
-import { Injectable, ForbiddenException } from '@nestjs/common';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
 
 import { PrismaService } from '@/prisma/prisma.service';
 
@@ -12,46 +12,54 @@ interface JwtPayload {
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
   constructor(private prisma: PrismaService) {
+    const secret = process.env.JWT_SECRET?.trim();
+    if (!secret) {
+      throw new Error('JWT_SECRET environment variable is required');
+    }
     super({
       ignoreExpiration: false,
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
-      secretOrKey: process.env.JWT_SECRET || 'default-secret',
+      secretOrKey: secret,
     });
   }
 
   async validate(payload: JwtPayload) {
-    const user = await this.prisma.user.findUnique({
-      where: { id: payload.sub },
-      select: {
-        id: true,
-        isActive: true,
-      },
-    });
-
-    if (!user) {
-      throw new ForbiddenException('User does not exist');
-    }
-
-    if (!user.isActive) {
-      throw new ForbiddenException('Account has been disabled');
-    }
-
     const session = await this.prisma.session.findUnique({
       where: { id: payload.sessionId },
+      select: {
+        id: true,
+        userId: true,
+        expiresAt: true,
+        absoluteExpiresAt: true,
+        user: {
+          select: {
+            id: true,
+            isActive: true,
+          },
+        },
+      },
     });
 
     const now = new Date();
     if (
       !session ||
       session.expiresAt < now ||
-      session.userId !== user.id ||
+      session.userId !== payload.sub ||
       session.absoluteExpiresAt < now
     ) {
-      throw new ForbiddenException('Session is invalid or has been logged out');
+      throw new UnauthorizedException('Session is invalid or has been logged out');
+    }
+
+    if (!session.user) {
+      throw new UnauthorizedException('User does not exist');
+    }
+
+    if (!session.user.isActive) {
+      throw new UnauthorizedException('Account has been disabled');
     }
 
     return {
-      id: user.id,
+      id: session.user.id,
       sessionId: session.id,
     };
   }

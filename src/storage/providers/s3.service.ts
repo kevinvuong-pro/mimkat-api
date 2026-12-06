@@ -5,11 +5,11 @@ import {
   DeleteObjectCommand,
 } from '@aws-sdk/client-s3';
 import { ConfigService } from '@nestjs/config';
-import { Logger, Injectable, OnModuleInit } from '@nestjs/common';
 import { IStorageService } from '@/storage/interfaces/storage.interface';
+import { Logger, Injectable, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 
 @Injectable()
-export class S3Service implements IStorageService, OnModuleInit {
+export class S3Service implements IStorageService, OnModuleInit, OnModuleDestroy {
   private region: string;
   private s3Client: S3Client;
   private bucketName: string;
@@ -53,6 +53,10 @@ export class S3Service implements IStorageService, OnModuleInit {
     await this.initialize();
   }
 
+  onModuleDestroy() {
+    this.s3Client.destroy();
+  }
+
   async initialize(): Promise<void> {
     try {
       // Check if the bucket is accessible
@@ -84,11 +88,9 @@ export class S3Service implements IStorageService, OnModuleInit {
 
       await this.s3Client.send(command);
 
-      // Return encoded storage key for database storage
-      // The public URL will be constructed by UsersService.buildAvatarUrl() when needed
-      const encodedKey = encodeURI(key);
-
-      return encodedKey;
+      // Return raw storage key so delete(key) matches PutObjectCommand Key verbatim.
+      // Public URLs are URI-encoded when constructed in UsersService.buildAvatarUrl().
+      return key;
     } catch (error) {
       this.logger.error(
         `Failed to upload file to S3: ${error instanceof Error ? error.message : String(error)}`,

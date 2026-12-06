@@ -47,14 +47,14 @@ Content-Type: application/json
 
 ### Request Body Schema
 
-| Field           | Type   | Required                | Validation                                                        | Description                                                                                            |
-| --------------- | ------ | ----------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| currentPassword | string | Conditional (see notes) | -                                                                 | Mật khẩu hiện tại. **Bắt buộc** nếu user đã có password. **Không bắt buộc** cho user chưa có password. |
-| newPassword     | string | Yes                     | MinLength: 8, Must match regex: `^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)` | Mật khẩu mới. Phải có ít nhất 8 ký tự, bao gồm chữ hoa, chữ thường và số.                              |
+| Field           | Type   | Required                | Validation                                                                               | Description                                                                                            |
+| --------------- | ------ | ----------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| currentPassword | string | Conditional (see notes) | MaxLength: 72 (`@MaxLength(72)`)                                                         | Mật khẩu hiện tại. **Bắt buộc** nếu user đã có password. **Không bắt buộc** cho user chưa có password. |
+| newPassword     | string | Yes                     | MinLength: 8, MaxLength: 72 (`@MaxLength(72)`), Regex: `^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)` | Mật khẩu mới. Phải có 8-72 ký tự, bao gồm chữ hoa, chữ thường và số.                                   |
 
 ### Password Requirements
 
-- Tối thiểu 8 ký tự
+- Độ dài từ 8 đến 72 ký tự (`@MaxLength(72)` để khớp giới hạn đầu vào của bcrypt)
 - Ít nhất một chữ hoa (A-Z)
 - Ít nhất một chữ thường (a-z)
 - Ít nhất một chữ số (0-9)
@@ -74,9 +74,8 @@ Content-Type: application/json
    - Không cần `currentPassword`
    - Cho phép set password lần đầu
 5. **Hash new password**: Sử dụng `bcrypt.hash()` với 12 salt rounds
-6. **Update database**: Lưu hashed password vào `user.password`
-7. **Invalidate all sessions**: Xóa tất cả sessions của user để security
-8. **Return success**: User phải login lại với password mới
+6. **Atomic update & invalidate sessions (`$transaction`)**: Cập nhật `user.password` và xóa tất cả sessions của user trong cùng một Prisma `$transaction` để đảm bảo tính nguyên tử (atomic)
+7. **Return success**: User phải login lại với password mới
 
 ---
 
@@ -88,7 +87,7 @@ Content-Type: application/json
 {
   "success": true,
   "statusCode": 200,
-  "message": "Data retrieved successfully",
+  "message": "Resource updated successfully",
   "data": null,
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/users/password"
@@ -101,7 +100,7 @@ Hoặc khi user Google đặt mật khẩu lần đầu:
 {
   "success": true,
   "statusCode": 200,
-  "message": "Data retrieved successfully",
+  "message": "Resource updated successfully",
   "data": null,
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/users/password"
@@ -142,16 +141,16 @@ Trả về khi `currentPassword` không match với password đã lưu trong dat
 }
 ```
 
-**403 Forbidden - User không tồn tại hoặc bị vô hiệu hóa**
+**401 Unauthorized - User không tồn tại, bị vô hiệu hóa, hoặc session không hợp lệ**
 
-Trả về khi userId từ JWT token không tồn tại trong database (user bị xóa) hoặc account bị disable.
+Trả về từ `JwtStrategy` khi userId từ JWT token không tồn tại trong database (user bị xóa), account bị disable, hoặc session không hợp lệ / đã bị đăng xuất.
 
 ```json
 {
   "success": false,
-  "statusCode": 403,
+  "statusCode": 401,
   "message": "User does not exist",
-  "error": "Forbidden",
+  "error": "Unauthorized",
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/users/password"
 }
@@ -162,9 +161,22 @@ hoặc
 ```json
 {
   "success": false,
-  "statusCode": 403,
+  "statusCode": 401,
   "message": "Account has been disabled",
-  "error": "Forbidden",
+  "error": "Unauthorized",
+  "timestamp": "2025-11-12T10:00:00.000Z",
+  "path": "/users/password"
+}
+```
+
+hoặc
+
+```json
+{
+  "success": false,
+  "statusCode": 401,
+  "message": "Session is invalid or has been logged out",
+  "error": "Unauthorized",
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/users/password"
 }
@@ -244,7 +256,7 @@ curl -X PUT http://localhost:3000/users/password \
 {
   "success": true,
   "statusCode": 200,
-  "message": "Data retrieved successfully",
+  "message": "Resource updated successfully",
   "data": null,
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/users/password"
@@ -274,7 +286,7 @@ curl -X PUT http://localhost:3000/users/password \
 {
   "success": true,
   "statusCode": 200,
-  "message": "Data retrieved successfully",
+  "message": "Resource updated successfully",
   "data": null,
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/users/password"
@@ -324,13 +336,11 @@ curl -X PUT http://localhost:3000/users/password \
 
 4. **Yêu cầu Token**: Yêu cầu JWT access token hợp lệ, đảm bảo chỉ người dùng đã xác thực mới có thể đổi mật khẩu.
 
-5. **Session Invalidation**: Đặt lại mật khẩu, tất cả phiên đăng nhập trên mọi thiết bị sẽ bị xóa để bảo mật. Người dùng cần đăng nhập lại với mật khẩu mới.
+5. **Session Invalidation**: Sau khi thay đổi mật khẩu thành công, tất cả phiên đăng nhập trên mọi thiết bị sẽ bị xóa để bảo mật và buộc đăng nhập lại với mật khẩu mới.
 
-6. **Session invalidation**: Sau khi thay đổi mật khẩu thành công, tất cả session hiện tại bị xóa và user phải đăng nhập lại.
+6. **Người dùng Google OAuth**: Người dùng đăng nhập bằng Google mà chưa có mật khẩu có thể đặt mật khẩu mà không cần mật khẩu hiện tại, cho phép họ sử dụng đăng nhập email/password trong tương lai.
 
-7. **Người dùng Google OAuth**: Người dùng đăng nhập bằng Google mà chưa có mật khẩu có thể đặt mật khẩu mà không cần mật khẩu hiện tại, cho phép họ sử dụng đăng nhập email/password trong tương lai.
-
-8. **JWT Token Required**: Endpoint yêu cầu access token hợp lệ trong `Authorization` header để xác định user.
+7. **JWT Token Required**: Endpoint yêu cầu access token hợp lệ trong `Authorization` header để xác định user.
 
 ---
 
@@ -358,7 +368,7 @@ curl -X PUT http://localhost:3000/users/password \
 
 ### Error: Rate limit exceeded
 
-**Cause**: Quá 5 attempts trong 1 giờ
+**Cause**: Quá 10 attempts trong 1 giờ
 
 **Solution**:
 
@@ -389,12 +399,12 @@ curl -X PUT http://localhost:3000/users/password \
 
 ## Notes
 
-- **QUAN TRỌNG**: Sau khi đổi mật khẩu thành công, TẤT CẢ các phiên đăng nhập trên mọi thiết bị sẽ bị xóa để đảm bảo bảo mật (gọi `prisma.session.deleteMany({ where: { userId } })`).
+- **QUAN TRỌNG**: Việc cập nhật mật khẩu và xóa TẤT CẢ các phiên đăng nhập trên mọi thiết bị (`prisma.session.deleteMany({ where: { userId } })`) được thực hiện nguyên tử trong một Prisma `$transaction` để đảm bảo bảo mật.
 - **Session invalidation**: Các session hiện tại bị xóa để buộc đăng nhập lại.
 - Người dùng sẽ cần đăng nhập lại bằng mật khẩu mới trên tất cả thiết bị.
 - Hành vi này giống với endpoint `POST /verification/reset-password` để đảm bảo tính nhất quán về bảo mật.
-- Validation mật khẩu tuân theo các quy tắc giống như đăng ký (MinLength: 8, Regex: uppercase + lowercase + number).
+- Validation mật khẩu tuân theo các quy tắc mạnh như đặt lại mật khẩu (MinLength: 8, MaxLength: 72, Regex: uppercase + lowercase + number).
 - **Google OAuth Users**: Có thể set password lần đầu mà không cần current password. Sau đó có thể login bằng cả Google VÀ email/password.
 - **Dual Login Method**: Sau khi Google user set password, họ có 2 options: login bằng Google OAuth hoặc email/password.
-- Rate limit: 5 attempts per hour (3600000ms) để prevent brute force.
+- Rate limit: 10 attempts per hour (3600000ms) để prevent brute force.
 - Password được hash bằng bcrypt với 12 salt rounds trước khi lưu database.

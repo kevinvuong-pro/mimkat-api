@@ -2,13 +2,13 @@ import { Matches, IsString, MaxLength, IsOptional } from 'class-validator';
 
 export class CreatePermissionDto {
   @IsString()
-  @Matches(/^[a-z][a-z0-9_-]*$/)
   @MaxLength(50)
+  @Matches(/^[a-z][a-z0-9_-]*$/)
   resource!: string;
 
   @IsString()
-  @Matches(/^[a-z][a-z0-9_-]*$/)
   @MaxLength(50)
+  @Matches(/^[a-z][a-z0-9_-]*$/)
   action!: string;
 
   @IsString()

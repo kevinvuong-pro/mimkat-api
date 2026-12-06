@@ -13,6 +13,7 @@ import { createPaginatedData } from '@/common/utils';
 import { PrismaService } from '@/prisma/prisma.service';
 import { StorageService } from '@/storage/storage.service';
 import { UpdateProfileDto } from '@/users/dto/update-profile.dto';
+import { SessionEvents, SessionRevokedEvent } from '@/common/events/session-events';
 import { ImageProcessingService } from '@/image-processing/image-processing.service';
 
 @Injectable()
@@ -121,11 +122,17 @@ export class UsersService {
         throw new BadRequestException('Failed to upload avatar');
       });
 
-    // Update database with new avatar key
-    const updatedUser = await this.prisma.user.updateMany({
-      where: { id: userId, avatar: user.avatar },
-      data: { avatar: avatarKey },
-    });
+    // Update database with new avatar key (clean up uploaded object on DB error)
+    let updatedUser: { count: number };
+    try {
+      updatedUser = await this.prisma.user.updateMany({
+        where: { id: userId, avatar: user.avatar },
+        data: { avatar: avatarKey },
+      });
+    } catch (error) {
+      await this.storage.delete(avatarKey);
+      throw error;
+    }
 
     // Check for race condition: each upload has its own key, so a failed update
     // can safely remove only the file created by that request.
@@ -141,7 +148,10 @@ export class UsersService {
   }
 
   async updateProfile(userId: string, updateProfileDto: UpdateProfileDto) {
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, username: true },
+    });
 
     if (!user) throw new NotFoundException('User not found');
 
@@ -149,30 +159,41 @@ export class UsersService {
     if (updateProfileDto.username && updateProfileDto.username !== user.username) {
       const existingUser = await this.prisma.user.findUnique({
         where: { username: updateProfileDto.username },
+        select: { id: true },
       });
 
       if (existingUser) throw new ConflictException('Username is already taken');
     }
 
     // Update user profile
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: {
-        ...(updateProfileDto.username !== undefined && {
-          username: updateProfileDto.username,
-        }),
-        ...(updateProfileDto.fullName !== undefined && {
-          fullName: updateProfileDto.fullName,
-        }),
-        ...(updateProfileDto.phoneNumber !== undefined && {
-          phoneNumber: updateProfileDto.phoneNumber,
-        }),
-      },
-    });
+    try {
+      await this.prisma.user.update({
+        where: { id: userId },
+        data: {
+          ...(updateProfileDto.username !== undefined && {
+            username: updateProfileDto.username,
+          }),
+          ...(updateProfileDto.fullName !== undefined && {
+            fullName: updateProfileDto.fullName,
+          }),
+          ...(updateProfileDto.phoneNumber !== undefined && {
+            phoneNumber: updateProfileDto.phoneNumber,
+          }),
+        },
+      });
+    } catch (error) {
+      if ((error as { code?: string })?.code === 'P2002') {
+        throw new ConflictException('Username is already taken');
+      }
+      throw error;
+    }
   }
 
   async changePassword(userId: string, currentPassword: string | undefined, newPassword: string) {
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, password: true },
+    });
 
     if (!user) throw new NotFoundException('User not found');
 
@@ -193,14 +214,15 @@ export class UsersService {
     // Hash new password
     const hashedPassword = await bcrypt.hash(newPassword, 12);
 
-    // Update password
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: { password: hashedPassword },
-    });
-
-    // Invalidate all existing sessions for security
-    await this.prisma.session.deleteMany({ where: { userId } });
+    // Atomically update password and invalidate all existing sessions
+    await this.prisma.$transaction([
+      this.prisma.user.update({
+        where: { id: userId },
+        data: { password: hashedPassword },
+      }),
+      this.prisma.session.deleteMany({ where: { userId } }),
+    ]);
+    SessionEvents.emit(SessionRevokedEvent, { userId });
   }
 
   async getActiveSessions(
@@ -224,6 +246,19 @@ export class UsersService {
         where,
         take: limit,
         orderBy: { lastUsedAt: 'desc' },
+        select: {
+          id: true,
+          latitude: true,
+          location: true,
+          createdAt: true,
+          expiresAt: true,
+          longitude: true,
+          lastUsedAt: true,
+          ipAddress: true,
+          deviceName: true,
+          deviceType: true,
+          absoluteExpiresAt: true,
+        },
       }),
       this.prisma.session.count({ where }),
     ]);
@@ -246,6 +281,8 @@ export class UsersService {
     return createPaginatedData(sessionDtos, total, page, limit);
   }
 
+  private readonly geocodeCache = new Map<string, { value: string; expiresAt: number }>();
+
   async updateCurrentSessionLocation(
     userId: string,
     sessionId: string,
@@ -254,10 +291,17 @@ export class UsersService {
   ) {
     const session = await this.prisma.session.findFirst({
       where: { id: sessionId, userId },
-      select: { id: true },
+      select: { id: true, latitude: true, longitude: true, location: true },
     });
 
     if (!session) throw new NotFoundException('Session not found');
+
+    const isUnchanged =
+      session.latitude !== null &&
+      session.longitude !== null &&
+      Math.abs(session.latitude - latitude) < 0.001 &&
+      Math.abs(session.longitude - longitude) < 0.001;
+    if (isUnchanged && session.location) return;
 
     const location =
       (await this.reverseGeocode(latitude, longitude)) ?? `${latitude}, ${longitude}`;
@@ -273,14 +317,20 @@ export class UsersService {
   }
 
   private async reverseGeocode(latitude: number, longitude: number): Promise<string | null> {
+    const cacheKey = `${latitude.toFixed(3)},${longitude.toFixed(3)}`;
+    const cached = this.geocodeCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.value;
+    }
+
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 5_000);
     const params = new URLSearchParams({
+      zoom: '10',
       format: 'jsonv2',
+      addressdetails: '1',
       lat: String(latitude),
       lon: String(longitude),
-      zoom: '10',
-      addressdetails: '1',
     });
 
     try {
@@ -319,10 +369,22 @@ export class UsersService {
       const country = typeof address?.country === 'string' ? address.country : undefined;
       const location = [locality, country].filter(Boolean).join(', ');
 
-      if (location) return location;
-
       const displayName = 'display_name' in data ? data.display_name : undefined;
-      return typeof displayName === 'string' && displayName.length > 0 ? displayName : null;
+      const resolved =
+        location ||
+        (typeof displayName === 'string' && displayName.length > 0 ? displayName : null);
+
+      if (resolved) {
+        if (this.geocodeCache.size >= 500) {
+          const oldestKey = this.geocodeCache.keys().next().value;
+          if (oldestKey) this.geocodeCache.delete(oldestKey);
+        }
+        this.geocodeCache.set(cacheKey, {
+          value: resolved,
+          expiresAt: Date.now() + 24 * 60 * 60 * 1000,
+        });
+      }
+      return resolved;
     } catch (error) {
       this.logger.warn(
         `Unable to reverse-geocode session coordinates: ${
@@ -337,19 +399,20 @@ export class UsersService {
 
   async logoutAllDevices(userId: string) {
     await this.prisma.session.deleteMany({ where: { userId } });
+    SessionEvents.emit(SessionRevokedEvent, { userId });
   }
 
   async logoutDevice(userId: string, sessionId: string) {
-    const token = await this.prisma.session.findFirst({
+    const result = await this.prisma.session.deleteMany({
       where: {
         userId,
         id: sessionId,
       },
     });
 
-    if (!token) throw new BadRequestException('Session not found');
+    if (result.count === 0) throw new BadRequestException('Session not found');
 
-    await this.prisma.session.delete({ where: { id: sessionId } });
+    SessionEvents.emit(SessionRevokedEvent, { sessionIds: [sessionId] });
   }
 
   async getUserByIdOrUsername(identifier: string) {

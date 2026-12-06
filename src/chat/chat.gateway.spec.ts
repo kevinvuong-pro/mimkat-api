@@ -3,20 +3,31 @@ import { WsException } from '@nestjs/websockets';
 
 import { ChatGateway } from '@/chat/chat.gateway';
 import { ChatService } from '@/chat/chat.service';
+import { RbacService } from '@/rbac/rbac.service';
 import { PrismaService } from '@/prisma/prisma.service';
 
 describe('ChatGateway', () => {
   const chat = {
+    assertMember: jest.fn(),
+    sendMessage: jest.fn(),
     getDirectCallParticipants: jest.fn(),
   };
   const prisma = {};
   const jwt = {};
   const config = {};
+  const presence = { add: jest.fn(), remove: jest.fn(), isOnline: jest.fn() };
+  const rbacService = {
+    hasPermission: jest.fn(),
+    hasAnyPermission: jest.fn(),
+    filterUserIdsWithPermission: jest.fn(),
+  };
   const gateway = new ChatGateway(
     jwt as never,
     config as never,
     prisma as unknown as PrismaService,
     chat as unknown as ChatService,
+    presence as never,
+    rbacService as unknown as RbacService,
   );
   const emit = jest.fn();
   const except = jest.fn().mockReturnValue({ emit });
@@ -27,6 +38,11 @@ describe('ChatGateway', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    rbacService.hasPermission.mockResolvedValue(true);
+    rbacService.hasAnyPermission.mockResolvedValue(true);
+    rbacService.filterUserIdsWithPermission.mockImplementation((userIds: string[]) =>
+      Promise.resolve(userIds),
+    );
     socketServer.to.mockReturnValue(operator);
     operator.to.mockReturnValue(operator);
     except.mockReturnValue({ emit });
@@ -70,5 +86,55 @@ describe('ChatGateway', () => {
       }),
     ).rejects.toBeInstanceOf(WsException);
     expect(socketServer.to).not.toHaveBeenCalled();
+  });
+
+  it('rejects socket actions when the user lacks the required chat RBAC permission', async () => {
+    rbacService.hasPermission.mockResolvedValue(false);
+    const client = {
+      id: 'socket-a',
+      data: { userId: 'user-a' },
+      join: jest.fn(),
+    } as unknown as Socket;
+
+    await expect(
+      gateway.joinConversation(client, { conversationId: 'conv-1' }),
+    ).rejects.toBeInstanceOf(WsException);
+    await expect(
+      gateway.sendMessage(client, { conversationId: 'conv-1', content: 'hi' }),
+    ).rejects.toBeInstanceOf(WsException);
+    await expect(
+      gateway.relayCallSignal(client, {
+        conversationId: 'direct-thread',
+        kind: 'offer',
+        description: { type: 'offer', sdp: 'offer-sdp' },
+      }),
+    ).rejects.toBeInstanceOf(WsException);
+    expect(chat.assertMember).not.toHaveBeenCalled();
+    expect(chat.sendMessage).not.toHaveBeenCalled();
+    expect(chat.getDirectCallParticipants).not.toHaveBeenCalled();
+  });
+
+  it('only delivers message:new events to members with chat/read permission', async () => {
+    rbacService.filterUserIdsWithPermission.mockResolvedValue(['user-a']);
+    const roomOperator = { emit: jest.fn() };
+    socketServer.to.mockReturnValue(roomOperator);
+
+    await gateway.publishMessageNew({ conversationId: 'conv-1' }, [
+      { userId: 'user-a', unreadCount: 1 },
+      { userId: 'user-b', unreadCount: 1 },
+    ]);
+
+    expect(rbacService.filterUserIdsWithPermission).toHaveBeenCalledWith(
+      ['user-a', 'user-b'],
+      'chat',
+      'read',
+    );
+    expect(socketServer.to).toHaveBeenCalledTimes(1);
+    expect(socketServer.to).toHaveBeenCalledWith('user:user-a');
+    expect(roomOperator.emit).toHaveBeenCalledWith('message:new', {
+      conversationId: 'conv-1',
+      message: { conversationId: 'conv-1' },
+      unreadCount: 1,
+    });
   });
 });

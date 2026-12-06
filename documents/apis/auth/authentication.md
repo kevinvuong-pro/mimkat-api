@@ -14,7 +14,6 @@ API xác thực người dùng sử dụng Bearer tokens.
 
 - Bcrypt password hashing (12 rounds)
 - JWT tokens (HS256)
-- Token rotation on refresh
 - Session management với device tracking
 - Rate limiting
 - Token rotation khi refresh
@@ -27,7 +26,7 @@ API xác thực người dùng sử dụng Bearer tokens.
 
 ### 1. Register (Đăng ký)
 
-Tạo tài khoản người dùng mới với email và mật khẩu. Khi `REQUIRE_EMAIL_VERIFICATION=true` (mặc định), hệ thống gửi email xác thực và người dùng phải xác thực trước khi đăng nhập. Khi đặt biến này thành `false`, tài khoản được đánh dấu đã xác thực ngay và không gửi email xác thực.
+Tạo tài khoản người dùng mới với email và mật khẩu. Khi `REQUIRE_EMAIL_VERIFICATION_FEATURE=true` (mặc định), hệ thống gửi email xác thực và người dùng phải xác thực trước khi đăng nhập. Khi đặt biến này thành `false`, tài khoản được đánh dấu đã xác thực ngay và không gửi email xác thực.
 
 **Endpoint**: `POST /auth/register`
 
@@ -138,10 +137,10 @@ curl -X POST http://localhost:3000/auth/register \
 #### Notes
 
 - Mật khẩu được hash bằng bcrypt với salt rounds = 12
-- Khi `REQUIRE_EMAIL_VERIFICATION=true`, token xác thực email có hiệu lực 48 giờ
+- Khi `REQUIRE_EMAIL_VERIFICATION_FEATURE=true`, token xác thực email có hiệu lực 48 giờ
 - Khi yêu cầu xác thực được bật, email xác thực được gửi sau khi đăng ký (nếu enqueue thất bại, user vẫn được tạo)
-- Người dùng phải xác thực email trước khi đăng nhập nếu `REQUIRE_EMAIL_VERIFICATION=true`
-- Token xác thực cũng được hash bằng bcrypt (salt rounds = 10) trước khi lưu vào database
+- Người dùng phải xác thực email trước khi đăng nhập nếu `REQUIRE_EMAIL_VERIFICATION_FEATURE=true`
+- Token xác thực được lưu dưới dạng SHA-256 digest (`verificationTokenDigest`) trong database để tra cứu an toàn
 
 ---
 
@@ -177,7 +176,7 @@ curl -X POST http://localhost:3000/auth/register \
 {
   "success": true,
   "statusCode": 200,
-  "message": "Data retrieved successfully",
+  "message": "Resource created successfully",
   "data": {
     "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
     "refreshToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
@@ -222,7 +221,7 @@ curl -X POST http://localhost:3000/auth/register \
 }
 ```
 
-- **401 Unauthorized**: Sai email hoặc mật khẩu
+- **401 Unauthorized**: Sai email hoặc mật khẩu (bao gồm cả trường hợp user không tồn tại hoặc tài khoản chưa đặt mật khẩu — `login()` chạy `bcrypt.compare()` với dummy hash để tránh account enumeration)
 
 ```json
 {
@@ -242,19 +241,6 @@ curl -X POST http://localhost:3000/auth/register \
   "success": false,
   "statusCode": 401,
   "message": "Please verify your email address before logging in. Check your inbox for the verification link.",
-  "error": "Unauthorized",
-  "timestamp": "2025-11-12T10:00:00.000Z",
-  "path": "/auth/login"
-}
-```
-
-- **401 Unauthorized**: Tài khoản không hỗ trợ đăng nhập bằng password
-
-```json
-{
-  "success": false,
-  "statusCode": 401,
-  "message": "This account does not have a password set. Please use Google login or reset your password.",
   "error": "Unauthorized",
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/auth/login"
@@ -308,8 +294,8 @@ curl -X POST http://localhost:3000/auth/login \
 - Mỗi người dùng có giới hạn **12 phiên đăng nhập đồng thời** (MAX_CONCURRENT_SESSIONS)
 - Khi vượt quá giới hạn, phiên cũ nhất (theo lastUsedAt) sẽ tự động bị đăng xuất
 - AccessToken: 1 giờ, RefreshToken: 7 ngày (sliding window), Session tối đa: 30 ngày
-- Password được verify bằng bcrypt.compare()
-- Refresh token được hash với bcrypt (salt rounds = 10) trước khi lưu vào database
+- Password được verify bằng `bcrypt.compare()` (khi user không tồn tại hoặc chưa có password, hệ thống vẫn chạy `bcrypt.compare()` với dummy hash và trả về `401 Invalid email or password` để chống enumeration)
+- Refresh token được pre-hash bằng SHA-256 (64 ký tự hex, tránh giới hạn 72 bytes của bcrypt) rồi hash với bcrypt (salt rounds = 10) trước khi lưu vào database
 
 ---
 
@@ -321,7 +307,7 @@ curl -X POST http://localhost:3000/auth/login \
 
 **Authentication**: Required (Bearer Token)
 
-#### Headers (Option 1)
+#### Headers
 
 ```
 Authorization: Bearer {accessToken}
@@ -347,7 +333,7 @@ Authorization: Bearer {accessToken}
 {
   "success": true,
   "statusCode": 200,
-  "message": "Data retrieved successfully",
+  "message": "Resource created successfully",
   "data": null,
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/auth/logout"
@@ -411,7 +397,7 @@ curl -X POST http://localhost:3000/auth/logout \
 #### Notes
 
 - **Token Method**: Cần truyền refresh token trong body
-- **Token Verification**: Sử dụng bcrypt.compare() để so sánh refresh token với hash trong database
+- **Token Verification**: Pre-hash refresh token bằng SHA-256 (64 ký tự hex) rồi dùng `bcrypt.compare()` để so sánh với hash trong database
 - Chỉ xóa phiên đăng nhập của thiết bị hiện tại (dựa vào refresh token)
 - Các thiết bị khác vẫn giữ phiên đăng nhập
 - Frontend xóa token khỏi localStorage sau khi logout thành công
@@ -447,7 +433,7 @@ Sử dụng refresh token trong request body để lấy cặp access token và 
 {
   "success": true,
   "statusCode": 200,
-  "message": "Data retrieved successfully",
+  "message": "Resource created successfully",
   "data": {
     "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
     "refreshToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
@@ -486,6 +472,19 @@ Tokens mới được trả về trong response body; frontend phải ghi đè c
   "success": false,
   "statusCode": 401,
   "message": "Invalid refresh token",
+  "error": "Unauthorized",
+  "timestamp": "2025-11-12T10:00:00.000Z",
+  "path": "/auth/refresh"
+}
+```
+
+- **401 Unauthorized**: Phát hiện tái sử dụng refresh token (reuse detection)
+
+```json
+{
+  "success": false,
+  "statusCode": 401,
+  "message": "Refresh token reuse detected",
   "error": "Unauthorized",
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/auth/refresh"
@@ -533,13 +532,13 @@ curl -X POST http://localhost:3000/auth/refresh \
 #### Notes
 
 - **Token Input**: Lấy refresh token từ request body
-- **Token Rotation**: Mỗi lần refresh, token cũ sẽ được update với token mới (session giữ nguyên ID)
-- **Token Hashing**: Refresh token mới được hash bằng bcrypt (salt rounds = 10) trước khi lưu vào database
+- **Token Rotation (Atomic Compare-and-Swap)**: Mỗi lần refresh, token cũ được xoay vòng bằng `updateMany` khớp với `refreshTokenHash` trước đó (session giữ nguyên ID). Nếu `refreshTokenHash` không khớp (phát hiện tái sử dụng token hoặc race condition), session sẽ bị thu hồi (revoke) và trả về `401 Refresh token reuse detected`
+- **Token Hashing**: Refresh token mới được pre-hash bằng SHA-256 (64 ký tự hex, tránh giới hạn 72 bytes của bcrypt) rồi hash bằng bcrypt (salt rounds = 10) trước khi lưu vào database
 - **Session Preservation**: Session ID được giữ nguyên khi refresh, chỉ update `refreshTokenHash`, `lastUsedAt`, và `expiresAt` theo sliding 7 ngày
 - **Absolute Session Expiry**: Dù refresh liên tục, session vẫn bị chặn sau 30 ngày kể từ lúc tạo
 - **Response Tokens**: Trả về tokens mới trong response body để frontend cập nhật localStorage
 - **Device Info Update**: Thông tin thiết bị được cập nhật nếu có deviceInfo mới trong request
-- **Token Validation**: Verify JWT trước, sau đó dùng bcrypt.compare() để tìm session trong database
+- **Token Validation**: Verify JWT trước, sau đó pre-hash token bằng SHA-256 và dùng `bcrypt.compare()` để so khớp với `refreshTokenHash` của session trong database
 - **Error Handling**: Khi có lỗi (invalid/expired token), frontend xóa tokens local và yêu cầu đăng nhập lại
 - **Expired Session Cleanup**: Session hết hạn được tự động xóa khỏi database
 - **JWT First**: Verify JWT signature trước, sau đó mới compare hash trong database
@@ -561,6 +560,7 @@ curl -X POST http://localhost:3000/auth/refresh \
   {
     "sub": "userId",
     "sessionId": "clx1234567890abcdefghij",
+    "jti": "550e8400-e29b-41d4-a716-446655440000",
     "iat": 1699286400,
     "exp": 1699290000
   }
@@ -579,6 +579,7 @@ curl -X POST http://localhost:3000/auth/refresh \
   {
     "sub": "userId",
     "sessionId": "clx1234567890abcdefghij",
+    "jti": "660e8400-e29b-41d4-a716-446655440001",
     "iat": 1699286400,
     "exp": 1700150400
   }
@@ -596,11 +597,11 @@ curl -X POST http://localhost:3000/auth/refresh \
 1. **Input Source**: Lấy refresh token từ request body
 2. **JWT Verification**: Verify JWT signature với `JWT_REFRESH_SECRET` và lấy userId từ payload
 3. **Database Lookup**: Tìm session theo `sessionId` trong refresh token
-4. **Hash Comparison**: Dùng `bcrypt.compare()` để so sánh token với hash của session đó
+4. **Hash Comparison**: Pre-hash refresh token bằng SHA-256 (64 ký tự hex) rồi dùng `bcrypt.compare()` để so sánh với `refreshTokenHash` của session đó
 5. **Expiration Check**: Kiểm tra `expiresAt` và `absoluteExpiresAt` của session tìm được
-6. **Token Generation**: Tạo cặp access/refresh token mới với cùng `sessionId`
-7. **Hash New Token**: Hash refresh token mới bằng bcrypt (salt rounds = 10)
-8. **Session Update**: Cập nhật session với refresh token hash mới và thông tin device
+6. **Token Generation**: Tạo cặp access/refresh token mới với cùng `sessionId` (kèm `jti` UUID mới)
+7. **Hash New Token**: Pre-hash refresh token mới bằng SHA-256 (64 ký tự hex) rồi hash bằng bcrypt (salt rounds = 10)
+8. **Atomic Session Update (Compare-and-Swap)**: Cập nhật session bằng `updateMany` khớp với `refreshTokenHash` trước đó cùng thông tin device; nếu không có dòng nào được cập nhật (hash đã thay đổi), thu hồi (revoke) session và trả về `401 Refresh token reuse detected`
 9. **Response**: Trả về tokens mới trong response body
 10. **Client Update**: Frontend ghi đè tokens trong localStorage
 11. **Error Cleanup**: Frontend xóa tokens local và xóa session không hợp lệ nếu cần
@@ -617,11 +618,11 @@ curl -X POST http://localhost:3000/auth/refresh \
 
 ### Refresh Token Hashing
 
-- **Algorithm**: bcrypt
+- **Algorithm**: SHA-256 pre-hash (64 ký tự hex, tránh giới hạn 72 bytes của bcrypt) + bcrypt
 - **Salt Rounds**: 10 (balanced security cho refresh tokens)
 - **Storage**: Hash được lưu trong database thay vì plain text
-- **Verification**: Sử dụng bcrypt.compare() để so sánh token với hash
-- **Security Benefit**: Ngăn chặn token theft nếu database bị compromised
+- **Verification**: Pre-hash token bằng SHA-256 rồi dùng `bcrypt.compare()` để so sánh với hash
+- **Security Benefit**: Ngăn chặn token theft nếu database bị compromised và tránh cắt cụt JWT dài hơn 72 bytes
 
 ### Rate Limiting
 
@@ -645,7 +646,7 @@ curl -X POST http://localhost:3000/auth/refresh \
 - **Số phiên đăng nhập đồng thời tối đa**: 12 sessions (AUTH_CONSTANTS.MAX_CONCURRENT_SESSIONS)
 - **Khi vượt quá giới hạn**: Tự động đăng xuất phiên cũ nhất (dựa theo `lastUsedAt` field)
 - **Thông tin lưu trữ trong Session table**:
-  - `refreshTokenHash`: JWT refresh token được hash bằng bcrypt (salt rounds = 10) trước khi lưu vào database
+  - `refreshTokenHash`: JWT refresh token được pre-hash bằng SHA-256 (64 ký tự hex) rồi hash bằng bcrypt (salt rounds = 10) trước khi lưu vào database
   - `userId`: User ID (foreign key)
   - `expiresAt`: Thời gian hết hạn của session
   - `deviceName`: Tên thiết bị (extracted from User-Agent)
@@ -655,12 +656,13 @@ curl -X POST http://localhost:3000/auth/refresh \
   - `lastUsedAt`: Timestamp lần cuối sử dụng token
   - `createdAt`: Timestamp tạo session
 - **Session Cleanup**: Tự động xóa sessions hết hạn khi refresh token và bởi cleanup job định kỳ
-- **Refresh Token Security**: Refresh token được hash với bcrypt trước khi lưu vào database để tăng cường bảo mật. Khi verify, sử dụng bcrypt.compare() để so sánh token từ client với hash trong database
+- **Refresh Token Security**: Refresh token được pre-hash bằng SHA-256 (64 ký tự hex, tránh giới hạn 72 bytes của bcrypt) rồi hash với bcrypt (10 rounds) trước khi lưu vào database. Khi verify, token từ client được pre-hash bằng SHA-256 trước khi dùng `bcrypt.compare()` với hash trong database
 - **Absolute Expiry Field**: Session có thêm `absoluteExpiresAt` để giới hạn đăng nhập tối đa 30 ngày
 
 ### JWT Strategy
 
 - **Token Source**: Authorization header (`Bearer {token}`)
+- **Secret Requirement**: `JWT_SECRET` là bắt buộc khi khởi động ứng dụng (không có giá trị fallback mặc định)
 - **Validation Steps**:
   1. Extract token từ Authorization header
   2. Verify JWT signature với `JWT_SECRET`
@@ -672,11 +674,13 @@ curl -X POST http://localhost:3000/auth/refresh \
   8. Find session by `sessionId`, verify session thuộc user hiện tại
   9. Reject nếu `expiresAt` hoặc `absoluteExpiresAt` đã quá hạn
   10. Return user object with `sessionId` attached
+- **Error Status**: Tất cả lỗi xác thực trong `JwtStrategy` (user không tồn tại, tài khoản bị vô hiệu hóa, hoặc session không hợp lệ / đã hết hạn) đều trả về **`401 Unauthorized`** (không phải `403 Forbidden`)
 - **Payload Structure**:
   ```json
   {
     "sub": "user-id-uuid",
     "sessionId": "session-id-uuid",
+    "jti": "550e8400-e29b-41d4-a716-446655440000",
     "iat": 1699286400,
     "exp": 1699290000
   }

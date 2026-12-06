@@ -3,8 +3,12 @@ import { Logger, Injectable } from '@nestjs/common';
 import { Processor, WorkerHost, OnWorkerEvent } from '@nestjs/bullmq';
 
 import { MailService } from '@/mail/mail.service';
-import { SendVerificationEmailJobData } from './mail-queue.types';
-import { MAIL_QUEUE_NAME, SEND_VERIFICATION_EMAIL_JOB } from './mail-queue.constants';
+import { type MailJobData } from './mail-queue.types';
+import {
+  MAIL_QUEUE_NAME,
+  SEND_VERIFICATION_EMAIL_JOB,
+  SEND_PASSWORD_RESET_EMAIL_JOB,
+} from './mail-queue.constants';
 
 @Injectable()
 @Processor(MAIL_QUEUE_NAME)
@@ -15,12 +19,19 @@ export class MailProcessor extends WorkerHost {
     super();
   }
 
-  async process(job: Job<SendVerificationEmailJobData>) {
+  async process(job: Job<MailJobData>) {
     switch (job.name) {
       case SEND_VERIFICATION_EMAIL_JOB: {
         const { email, token, frontendUrl } = job.data;
 
         await this.mailService.sendVerificationEmail(email, token, frontendUrl);
+        return;
+      }
+
+      case SEND_PASSWORD_RESET_EMAIL_JOB: {
+        const { email, token, frontendUrl } = job.data;
+
+        await this.mailService.sendPasswordResetEmail(email, token, frontendUrl);
         return;
       }
 

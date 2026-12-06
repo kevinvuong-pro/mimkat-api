@@ -27,6 +27,7 @@ src/image-processing/
 ```typescript
 private readonly MAX_DIMENSION = 1024;      // Max width/height
 private readonly MAX_PIXELS = 4096 * 4096;  // Decode safety limit
+private readonly MAX_FRAMES = 120;          // Max animated frames
 private readonly QUALITY = 80;              // WebP quality (0-100)
 private readonly ALLOWED_MIMETYPES = [
   'image/gif',
@@ -86,12 +87,11 @@ Chỉ chấp nhận:
 
 **Error:** `BadRequestException` - "Invalid file type. Only JPG, PNG, WebP, and GIF are allowed."
 
-#### 2. Minimum Dimensions
+#### 2. Minimum Dimensions & Frame Limits
 
-Ảnh phải có kích thước tối thiểu: **50x50 pixels** và không vượt quá
-**4096x4096 pixels** tổng số pixel.
+Ảnh phải có kích thước từng frame tối thiểu **50x50 pixels**, số frame tối đa **120** (`MAX_FRAMES = 120`), và tổng số pixel toàn bộ frame không vượt quá **4096x4096 pixels** (`frameWidth * frameHeight * pages <= 4096 * 4096`).
 
-**Error:** `BadRequestException` - "Image dimensions are invalid or exceed the maximum pixel limit."
+**Error:** `BadRequestException` - "Image dimensions are invalid or exceed the maximum pixel limit." (hoặc vượt quá giới hạn số frame cho ảnh động)
 
 #### 3. Aspect Ratio Validation
 
@@ -117,17 +117,27 @@ Tỷ lệ khung hình (width/height) phải trong khoảng **1:5 đến 5:1**
 **Tất cả ảnh đều được convert sang WebP** để tối ưu dung lượng, bao gồm cả GIF animated:
 
 ```typescript
-// Get metadata from first frame only (without animated flag)
-const metadata = await sharp(file.buffer).metadata();
+// Read metadata with animated support and pixel limit
+const metadata = await sharp(file.buffer, {
+  animated: true,
+  limitInputPixels: this.MAX_PIXELS,
+}).metadata();
+
+const frameWidth = metadata.width;
+const frameHeight = metadata.pageHeight ?? metadata.height;
+const pages = metadata.pages ?? 1;
 
 // Create Sharp instance with animated support for processing
-const sharpInstance = sharp(file.buffer, { animated: true });
+const sharpInstance = sharp(file.buffer, {
+  animated: true,
+  limitInputPixels: this.MAX_PIXELS,
+});
 ```
 
-**Lý do tạo 2 instances:**
+**Lưu ý khi đọc metadata với `animated: true`:**
 
-1. **Instance không có `animated: true`**: Để lấy metadata chính xác (width/height của frame đầu tiên)
-2. **Instance với `animated: true`**: Để xử lý và preserve animation khi convert
+1. `metadata.pageHeight ?? metadata.height` trả về chiều cao của một frame đơn lẻ (khi bật `animated: true`, `metadata.height` là tổng chiều cao tất cả các frame ghép lại).
+2. `metadata.pages ?? 1` trả về số frame để kiểm tra giới hạn `MAX_FRAMES = 120` và tổng pixel `frameWidth * frameHeight * pages <= MAX_PIXELS`.
 
 **WebP với animation:**
 

@@ -1,12 +1,30 @@
 import { Test, TestingModule } from '@nestjs/testing';
 
+import { ChatGateway } from '@/chat/chat.gateway';
+import { RbacService } from '@/rbac/rbac.service';
 import { PrismaService } from '@/prisma/prisma.service';
+import { PresenceService } from '@/chat/presence.service';
 import { NotificationDeliveryStatus } from '@/generated/prisma/client';
 import { NotificationsService } from '@/notifications/notifications.service';
 import { FirebaseMessagingService } from '@/notifications/firebase-messaging.service';
 
 describe('NotificationsService', () => {
   let service: NotificationsService;
+  const chatGateway = {
+    publishNotification: jest.fn(),
+    publishMessageNew: jest.fn(),
+    publishConversationNew: jest.fn(),
+    notifyUser: jest.fn(),
+  };
+  const presence = {
+    add: jest.fn(),
+    remove: jest.fn(),
+    isOnline: jest.fn(() => false),
+  };
+  const rbacService = {
+    hasPermission: jest.fn(),
+    filterUserIdsWithPermission: jest.fn(),
+  };
   const prisma = {
     fcmToken: {
       findUnique: jest.fn(),
@@ -40,6 +58,10 @@ describe('NotificationsService', () => {
 
   beforeEach(async () => {
     jest.clearAllMocks();
+    rbacService.hasPermission.mockResolvedValue(true);
+    rbacService.filterUserIdsWithPermission.mockImplementation((userIds: string[]) =>
+      Promise.resolve(userIds),
+    );
     prisma.$transaction.mockImplementation((operation) =>
       Array.isArray(operation) ? Promise.all(operation) : operation(prisma),
     );
@@ -49,6 +71,9 @@ describe('NotificationsService', () => {
         NotificationsService,
         { provide: PrismaService, useValue: prisma },
         { provide: FirebaseMessagingService, useValue: firebaseMessaging },
+        { provide: ChatGateway, useValue: chatGateway },
+        { provide: PresenceService, useValue: presence },
+        { provide: RbacService, useValue: rbacService },
       ],
     }).compile();
 
@@ -108,6 +133,17 @@ describe('NotificationsService', () => {
     );
   });
 
+  it('returns the unread notification count wrapped in an object', async () => {
+    prisma.notification.count.mockResolvedValue(4);
+
+    await expect(service.getUnreadNotificationCount('user-a')).resolves.toEqual({
+      unreadCount: 4,
+    });
+    expect(prisma.notification.count).toHaveBeenCalledWith({
+      where: { userId: 'user-a', readAt: null },
+    });
+  });
+
   it('does not disclose or update a notification owned by another user', async () => {
     prisma.notification.updateMany.mockResolvedValue({ count: 0 });
     prisma.notification.findFirst.mockResolvedValue(null);
@@ -155,11 +191,12 @@ describe('NotificationsService', () => {
     expect(firebaseMessaging.send).not.toHaveBeenCalled();
   });
 
-  it('broadcasts to unique active users with a valid FCM session', async () => {
+  it('broadcasts to unique active users with a valid FCM session excluding the actor', async () => {
     prisma.fcmToken.findMany.mockResolvedValue([
       { id: 'token-a', userId: 'user-a' },
       { id: 'token-b', userId: 'user-a' },
       { id: 'token-c', userId: 'user-b' },
+      { id: 'token-admin', userId: 'admin-id' },
     ]);
     prisma.notification.createManyAndReturn.mockResolvedValue([
       { id: 'notification-a', userId: 'user-a' },
@@ -180,6 +217,7 @@ describe('NotificationsService', () => {
       expect.objectContaining({
         where: expect.objectContaining({
           revokedAt: null,
+          userId: { not: 'admin-id' },
           user: { isActive: true },
           session: expect.any(Object),
         }),
@@ -187,10 +225,10 @@ describe('NotificationsService', () => {
     );
     expect(prisma.notification.createManyAndReturn).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.arrayContaining([
+        data: [
           expect.objectContaining({ userId: 'user-a' }),
           expect.objectContaining({ userId: 'user-b' }),
-        ]),
+        ],
       }),
     );
     expect(prisma.notificationDelivery.createMany).toHaveBeenCalledWith({
@@ -239,6 +277,11 @@ describe('NotificationsService', () => {
         userId: 'user-id',
         token: 'registration-token',
         revokedAt: null,
+        user: { isActive: true },
+        session: {
+          expiresAt: new Date(Date.now() + 60_000),
+          absoluteExpiresAt: new Date(Date.now() + 60_000),
+        },
       },
     });
     firebaseMessaging.send.mockRejectedValue(
@@ -271,7 +314,17 @@ describe('NotificationsService', () => {
       fcmTokenId: 'token-id',
       attempts: 1,
       notification: { id: 'notification-id', userId: 'user-id', title: 'Update', type: 'notice' },
-      fcmToken: { id: 'token-id', userId: 'user-id', token: 'registration-token', revokedAt: null },
+      fcmToken: {
+        id: 'token-id',
+        userId: 'user-id',
+        token: 'registration-token',
+        revokedAt: null,
+        user: { isActive: true },
+        session: {
+          expiresAt: new Date(Date.now() + 60_000),
+          absoluteExpiresAt: new Date(Date.now() + 60_000),
+        },
+      },
     });
     firebaseMessaging.send.mockRejectedValue(
       Object.assign(new Error('Invalid registration token'), {

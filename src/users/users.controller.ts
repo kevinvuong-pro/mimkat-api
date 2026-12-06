@@ -6,7 +6,6 @@ import {
   Query,
   Delete,
   HttpCode,
-  UseGuards,
   Controller,
   HttpStatus,
   UploadedFile,
@@ -18,7 +17,6 @@ import { Throttle } from '@nestjs/throttler';
 import { FileInterceptor } from '@nestjs/platform-express';
 
 import { UsersService } from '@/users/users.service';
-import { JwtAuthGuard } from '@/auth/guards/jwt-auth.guard';
 import { FileSizeByTypeValidator } from '@/common/validators';
 import { UpdateProfileDto } from '@/users/dto/update-profile.dto';
 import { ChangePasswordDto } from '@/users/dto/change-password.dto';
@@ -27,7 +25,6 @@ import { getPaginationParams } from '@/common/utils/pagination.util';
 import { UpdateSessionLocationDto } from '@/users/dto/update-session-location.dto';
 
 @Controller('users')
-@UseGuards(JwtAuthGuard)
 export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
@@ -114,6 +111,7 @@ export class UsersController {
   }
 
   @Put('sessions/current/location')
+  @Throttle({ default: { limit: 2, ttl: 60000 } })
   @HttpCode(HttpStatus.OK)
   updateCurrentSessionLocation(
     @CurrentUser() user: UserPayload,

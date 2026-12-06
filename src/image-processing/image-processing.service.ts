@@ -10,6 +10,7 @@ export interface ProcessedImage {
 @Injectable()
 export class ImageProcessingService {
   private readonly QUALITY = 80;
+  private readonly MAX_FRAMES = 120;
   private readonly MAX_DIMENSION = 1024;
   private readonly MAX_PIXELS = 4096 * 4096;
   private readonly logger = new Logger(ImageProcessingService.name);
@@ -22,16 +23,24 @@ export class ImageProcessingService {
     }
 
     try {
-      // Get metadata from first frame only (without animated flag)
-      const metadata = await sharp(file.buffer).metadata();
+      // Read full metadata including frame count & total pixel budget for animated images
+      const metadata = await sharp(file.buffer, {
+        animated: true,
+        limitInputPixels: this.MAX_PIXELS,
+      }).metadata();
 
-      // Validate image dimensions
+      const pages = metadata.pages ?? 1;
+      const frameWidth = metadata.width;
+      const frameHeight = metadata.pageHeight ?? metadata.height;
+
+      // Validate image dimensions, frame count, and total pixel budget across all frames
       if (
-        !metadata.width ||
-        !metadata.height ||
-        metadata.width * metadata.height > this.MAX_PIXELS ||
-        metadata.width < 50 ||
-        metadata.height < 50
+        !frameWidth ||
+        !frameHeight ||
+        pages > this.MAX_FRAMES ||
+        frameWidth * frameHeight * pages > this.MAX_PIXELS ||
+        frameWidth < 50 ||
+        frameHeight < 50
       ) {
         throw new BadRequestException(
           'Image dimensions are invalid or exceed the maximum pixel limit.',
@@ -39,19 +48,21 @@ export class ImageProcessingService {
       }
 
       // Validate aspect ratio (prevent banner-like images)
-      const aspectRatio = metadata.width / metadata.height;
+      const aspectRatio = frameWidth / frameHeight;
       if (aspectRatio > 5 || aspectRatio < 0.2) {
         throw new BadRequestException(
           'Invalid aspect ratio. Image dimensions must be between 1:5 and 5:1.',
         );
       }
 
-      // Process all images to WebP (including animated GIFs)
-      // Create Sharp instance with animated support for processing
-      const sharpInstance = sharp(file.buffer, { animated: true });
+      // Process all images to WebP (including animated GIFs) with strict pixel limit
+      const sharpInstance = sharp(file.buffer, {
+        animated: true,
+        limitInputPixels: this.MAX_PIXELS,
+      });
       let processedBuffer: Buffer;
 
-      if (metadata.width > this.MAX_DIMENSION || metadata.height > this.MAX_DIMENSION) {
+      if (frameWidth > this.MAX_DIMENSION || frameHeight > this.MAX_DIMENSION) {
         processedBuffer = await sharpInstance
           .resize(this.MAX_DIMENSION, this.MAX_DIMENSION, {
             fit: 'inside', // Maintain aspect ratio

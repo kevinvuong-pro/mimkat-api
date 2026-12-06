@@ -11,15 +11,15 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
+import * as crypto from 'crypto';
 import type { Request, Response } from 'express';
 
 import { LoginDto } from '@/auth/dto/login.dto';
 import { AuthService } from '@/auth/auth.service';
 import { RegisterDto } from '@/auth/dto/register.dto';
-import { JwtAuthGuard } from '@/auth/guards/jwt-auth.guard';
 import { RefreshTokenDto } from '@/auth/dto/refresh-token.dto';
 import { DeviceUtil, extractFrontendUrl, isAllowedFrontendUrl } from '@/common/utils';
-import { GoogleAuthGuard } from '@/auth/guards/google-auth.guard';
+import { GoogleAuthGuard, OAUTH_STATE_COOKIE } from '@/auth/guards/google-auth.guard';
 import { Public, CurrentUser, type UserPayload } from '@/common/decorators';
 
 @Controller('auth')
@@ -48,7 +48,6 @@ export class AuthController {
 
   @Post('logout')
   @HttpCode(HttpStatus.OK)
-  @UseGuards(JwtAuthGuard)
   async logout(@CurrentUser() user: UserPayload, @Body() refreshTokenDto: RefreshTokenDto) {
     const refreshToken = refreshTokenDto.refreshToken;
 
@@ -77,16 +76,54 @@ export class AuthController {
   @Get('google/callback')
   @UseGuards(GoogleAuthGuard)
   async googleAuthCallback(@Req() req: Request, @Res() res: Response) {
+    const rawState = req.query.state;
+    const cookieHeader = req.headers.cookie || '';
+    const cookieMatch = cookieHeader
+      .split(';')
+      .map((part) => part.trim())
+      .find((part) => part.startsWith(`${OAUTH_STATE_COOKIE}=`));
+    const cookieNonce = cookieMatch ? decodeURIComponent(cookieMatch.split('=')[1] ?? '') : '';
+
+    res.clearCookie(OAUTH_STATE_COOKIE, {
+      httpOnly: true,
+      sameSite: 'lax',
+      path: '/auth/google/callback',
+      secure: process.env.NODE_ENV === 'production',
+    });
+
+    let stateNonce = '';
+    let redirectUrl = '';
+    if (typeof rawState === 'string' && rawState) {
+      try {
+        const parsed = JSON.parse(Buffer.from(rawState, 'base64url').toString('utf8')) as {
+          nonce?: unknown;
+          redirectUrl?: unknown;
+        };
+        if (typeof parsed.nonce === 'string') stateNonce = parsed.nonce;
+        if (typeof parsed.redirectUrl === 'string') redirectUrl = parsed.redirectUrl;
+      } catch {
+        throw new BadRequestException('Invalid OAuth state');
+      }
+    }
+
+    const nonceMatches =
+      Boolean(cookieNonce) &&
+      Boolean(stateNonce) &&
+      cookieNonce.length === stateNonce.length &&
+      crypto.timingSafeEqual(Buffer.from(cookieNonce), Buffer.from(stateNonce));
+
+    if (!nonceMatches) {
+      throw new BadRequestException('Invalid OAuth state');
+    }
+
+    if (!isAllowedFrontendUrl(redirectUrl)) {
+      throw new BadRequestException('Invalid OAuth redirect URL');
+    }
+
     // After Google authentication, this callback is triggered
     const deviceInfo = DeviceUtil.extractDeviceInfo(req);
 
     const result = await this.authService.googleLogin(req.user as any, deviceInfo);
-
-    // Return tokens in the URL fragment so the frontend can store them locally.
-    const redirectUrl = req.query.state;
-    if (typeof redirectUrl !== 'string' || !isAllowedFrontendUrl(redirectUrl)) {
-      throw new BadRequestException('Invalid OAuth redirect URL');
-    }
 
     const redirect = new URL(redirectUrl);
     redirect.hash = new URLSearchParams({

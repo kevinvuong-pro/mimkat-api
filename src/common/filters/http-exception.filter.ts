@@ -10,11 +10,9 @@ import { Request, Response } from 'express';
 
 import { ErrorResponse, ValidationError } from '@/common/interfaces';
 
+type HttpExceptionResponse = { error?: string; message?: string | ValidationError[] };
+
 const CDP_PROBE_PATHS = new Set(['/json', '/json/list', '/json/version', '/json/protocol']);
-type HttpExceptionResponse = {
-  message?: string | ValidationError[];
-  error?: string;
-};
 
 function isCdpProbePath(url: string): boolean {
   const path = url.split('?')[0];
@@ -26,6 +24,10 @@ export class HttpExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(HttpExceptionFilter.name);
 
   catch(exception: unknown, host: ArgumentsHost) {
+    if (host.getType() !== 'http') {
+      throw exception;
+    }
+
     const ctx = host.switchToHttp();
 
     const request = ctx.getRequest<Request>();

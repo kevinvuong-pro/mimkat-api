@@ -1,3 +1,4 @@
+import { isIP } from 'net';
 import { Request } from 'express';
 import { UAParser } from 'ua-parser-js';
 
@@ -17,11 +18,13 @@ interface DeviceRequestHeaders {
 export class DeviceUtil {
   static extractDeviceInfo(req: Request): DeviceInfo {
     const ipAddress = this.getIpAddress(req);
-    const userAgent = req.headers['user-agent'] || 'Unknown';
+    const rawUserAgent = req.headers['user-agent'] || 'Unknown';
+    const userAgent = rawUserAgent.slice(0, 512);
 
     const deviceType = this.getDeviceType(userAgent);
     const clientHints = req.headers as DeviceRequestHeaders;
-    const deviceName = clientHints['x-device-model']?.trim() || this.getDeviceName(userAgent);
+    const rawDeviceName = clientHints['x-device-model']?.trim() || this.getDeviceName(userAgent);
+    const deviceName = rawDeviceName.replace(/[\r\n\t]+/g, ' ').slice(0, 100);
     return {
       ipAddress,
       userAgent,
@@ -31,15 +34,11 @@ export class DeviceUtil {
   }
 
   private static getIpAddress(req: Request): string {
-    // Check for IP in various headers (for proxied requests)
-    const forwarded = req.headers['x-forwarded-for'];
-    if (forwarded) {
-      const ips = (forwarded as string).split(',');
-
-      return ips[0].trim();
-    }
-
-    return (req.headers['x-real-ip'] as string) || req.socket.remoteAddress || 'Unknown';
+    // Rely on Express's req.ip (respecting configured trust proxy) instead of
+    // blindly trusting client-spoofable X-Forwarded-For / X-Real-IP headers.
+    const candidate = (req.ip || req.socket?.remoteAddress || '').trim();
+    const normalized = candidate.startsWith('::ffff:') ? candidate.slice(7) : candidate;
+    return isIP(normalized) ? normalized : 'Unknown';
   }
 
   private static getDeviceType(userAgent: string): string {

@@ -47,7 +47,7 @@ Hiện tại sử dụng S3Service làm provider mặc định.
 
 Khởi tạo kết nối với storage provider.
 
-**Lưu ý:** Method này được gọi tự động khi service được inject vào các module khác.
+**Lưu ý:** `S3Service` triển khai `OnModuleInit` nên `initialize()` được NestJS tự động gọi khi module khởi tạo.
 
 #### `upload(file: Buffer, key: string, mimetype: string): Promise<string>`
 
@@ -59,7 +59,7 @@ Upload file lên storage.
 - `key: string` - Storage key (path) của file (ví dụ: `general/avatars/user-id.webp`)
 - `mimetype: string` - MIME type của file (ví dụ: `image/webp`, `image/jpeg`)
 
-**Returns:** `Promise<string>` - Storage key (URI-encoded)
+**Returns:** `Promise<string>` - Raw storage key nguyên bản (giữ nguyên key đã truyền vào `PutObjectCommand` để `delete(key)` khớp chính xác)
 
 **Throws:**
 
@@ -143,10 +143,7 @@ Kiểm tra bucket có tồn tại và accessible không.
 
 **Throws:**
 
-- `Error` với message cụ thể nếu:
-  - Bucket không tồn tại (`NoSuchBucket`)
-  - Không có quyền truy cập (`Forbidden`)
-  - Lỗi kết nối khác
+- Re-throw lỗi từ AWS SDK (`NoSuchBucket`, `Forbidden`, lỗi kết nối...) sau khi log `Failed to access S3 bucket "<bucketName>"`.
 
 **Logging:**
 
@@ -167,7 +164,7 @@ Upload file lên S3 bucket.
 
 **Returns:**
 
-- URI-encoded storage key (không phải full URL)
+- Raw storage key nguyên bản (không phải full URL và không URI-encode, để `delete(key)` khớp nguyên bản với `PutObjectCommand` Key)
 
 **Example:**
 

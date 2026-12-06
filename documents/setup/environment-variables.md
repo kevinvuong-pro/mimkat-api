@@ -126,6 +126,7 @@ JWT_SECRET="aB3$xY9#mK8@pL2&nQ7*rT5%vW1!zD4^"
 
 **Lưu ý:**
 
+- **Bắt buộc khi khởi động** (không có giá trị mặc định dự phòng; ứng dụng sẽ từ chối khởi động nếu thiếu `JWT_SECRET`)
 - Phải là chuỗi ngẫu nhiên, dài ít nhất 32 ký tự
 - Không chia sẻ secret này với bất kỳ ai
 - Sử dụng secret khác nhau cho mỗi môi trường (dev, staging, production)
@@ -192,15 +193,30 @@ MAIL_PORT=587
 **Lưu ý:**
 
 - Port 587 là lựa chọn tốt nhất cho hầu hết các trường hợp
-- Code hiện tại dùng `secure: false` nên phù hợp với port 587
-- Nếu muốn dùng port 465, cần thay đổi `secure: true` trong `mail.service.ts`
+- Nếu không cấu hình `MAIL_SECURE`, hệ thống tự động chọn `secure: true` khi `MAIL_PORT=465` và `secure: false` cho các port khác (như `587`)
 
-### REQUIRE_EMAIL_VERIFICATION
+### MAIL_SECURE
+
+Tùy chọn bật/tắt kết nối TLS trực tiếp (SMTPS) cho Nodemailer.
+
+**Các giá trị:**
+
+- `true`: Luôn dùng TLS trực tiếp (thường dùng với port `465`)
+- `false`: Dùng STARTTLS hoặc kết nối thường (thường dùng với port `587`)
+- Để trống / không khai báo: Tự động phát hiện (`true` khi `MAIL_PORT=465`, `false` cho các port khác)
+
+**Ví dụ:**
+
+```
+MAIL_SECURE=
+```
+
+### REQUIRE_EMAIL_VERIFICATION_FEATURE
 
 Điều khiển việc tài khoản đăng ký bằng email và mật khẩu có cần xác thực email trước khi đăng nhập hay không.
 
 ```
-REQUIRE_EMAIL_VERIFICATION=true
+REQUIRE_EMAIL_VERIFICATION_FEATURE=true
 ```
 
 - `true` (mặc định): gửi email xác thực; người dùng phải xác thực trước khi đăng nhập.
@@ -312,23 +328,6 @@ Thiết lập ba biến như sau:
 
 Hai ứng dụng Next.js còn cần cấu hình Firebase Web App và VAPID key công khai trong `.env.example` tương ứng. Các giá trị frontend không thay thế service account và không được chứa private key.
 
-## 7. WebRTC TURN
-
-Chat video dùng STUN mặc định. Để kết nối ổn định qua NAT/firewall, cấu hình
-TURN server tùy chọn trên API:
-
-```env
-TURN_SERVER_URLS="turn:turn.example.com:3478,turns:turn.example.com:5349"
-TURN_USERNAME="short-lived-turn-username"
-TURN_CREDENTIAL="short-lived-turn-credential"
-```
-
-`TURN_SERVER_URLS` nhận một hoặc nhiều URL, phân tách bằng dấu phẩy. Chỉ gửi
-credentials khi cả username và credential đều được cấu hình. Hãy dùng
-credentials có thời hạn ngắn và không đặt thông tin TURN trong biến
-`NEXT_PUBLIC_*`. Trình duyệt cần HTTPS (ngoại trừ localhost) để truy cập
-camera/micro.
-
 ### Cách lấy credentials
 
 1. Mở [Firebase Console](https://console.firebase.google.com/) → chọn project
@@ -353,6 +352,23 @@ File JSON có dạng:
   "universe_domain": "googleapis.com"
 }
 ```
+
+## 7. WebRTC TURN
+
+Chat video dùng STUN mặc định. Để kết nối ổn định qua NAT/firewall, cấu hình
+TURN server tùy chọn trên API:
+
+```env
+TURN_SERVER_URLS="turn:turn.example.com:3478,turns:turn.example.com:5349"
+TURN_USERNAME="short-lived-turn-username"
+TURN_CREDENTIAL="short-lived-turn-credential"
+```
+
+`TURN_SERVER_URLS` nhận một hoặc nhiều URL, phân tách bằng dấu phẩy. Chỉ gửi
+credentials khi cả username và credential đều được cấu hình. Hãy dùng
+credentials có thời hạn ngắn và không đặt thông tin TURN trong biến
+`NEXT_PUBLIC_*`. Trình duyệt cần HTTPS (ngoại trừ localhost) để truy cập
+camera/micro.
 
 ## 8. CORS (Cross-Origin Resource Sharing)
 
@@ -429,6 +445,22 @@ NODE_ENV="development"
 
 - Trong môi trường development, logging chi tiết hơn và có hot-reload
 - Trong production, ứng dụng được tối ưu hóa về hiệu suất
+
+### TRUST_PROXY
+
+Cấu hình `trust proxy` của Express để nhận diện đúng IP thực của client phía sau reverse proxy (dùng cho rate limiting và ghi nhận IP phiên đăng nhập).
+
+**Các giá trị:**
+
+- Để trống / không khai báo: Mặc định là `1` khi `NODE_ENV=production` và `false` ở các môi trường khác
+- Số nguyên (ví dụ `1`, `2`): Số lớp reverse proxy đứng trước API (đặt `1` khi chạy sau Traefik, đặt `2` khi chạy sau Cloudflare + Traefik)
+- `true` / `false`: Bật hoặc tắt tin cậy proxy
+
+**Ví dụ:**
+
+```
+TRUST_PROXY=1
+```
 
 ---
 
@@ -629,11 +661,12 @@ GOOGLE_CALLBACK_URL="http://localhost:3000/auth/google/callback"
 
 # Email
 MAIL_PORT=587
+MAIL_SECURE=
 MAIL_HOST="smtp.gmail.com"
 MAIL_FROM="noreply@mimkat.com"
 MAIL_USER="your-email@gmail.com"
 MAIL_PASSWORD="your-app-password"
-REQUIRE_EMAIL_VERIFICATION=true
+REQUIRE_EMAIL_VERIFICATION_FEATURE=true
 
 # Redis
 REDIS_URL="redis://localhost:6379"
@@ -646,9 +679,15 @@ FIREBASE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY----
 # CORS
 CORS_ORIGIN="http://localhost:3001, http://localhost:3002"
 
+# WebRTC TURN (optional)
+TURN_SERVER_URLS="turn:turn.example.com:3478,turns:turn.example.com:5349"
+TURN_USERNAME="short-lived-turn-username"
+TURN_CREDENTIAL="short-lived-turn-credential"
+
 # Server
 PORT=3000
 NODE_ENV="development"
+TRUST_PROXY=1
 
 # AWS S3 Configuration
 AWS_REGION="ap-southeast-1"
@@ -728,7 +767,7 @@ curl smtp://smtp.gmail.com:587 --user "your-email@gmail.com:app-password" -v
 # Kiểm tra:
 # 1. Đã bật 2FA chưa?
 # 2. App Password có đúng không? (16 ký tự, không spaces)
-# 3. MAIL_PORT=587 và secure: false
+# 3. Kiểm tra MAIL_PORT và MAIL_SECURE (để trống MAIL_SECURE để tự động dùng true cho port 465 và false cho port 587)
 ```
 
 ### 4. CORS Error trong browser
@@ -749,7 +788,7 @@ CORS_ORIGIN="http://localhost:3001, http://localhost:3002"
 # Không được:
 # - Thiếu protocol: "localhost:3001"
 # - Có slash cuối: "http://localhost:3001/"
-# - Sai separator: "http://localhost:3001,http://localhost:3002" (thiếu space)
+# - Đặt "*" nếu cần Google OAuth redirect allowlist
 ```
 
 ### 5. JWT Token không work
@@ -899,7 +938,6 @@ aws s3 ls s3://your-bucket-name --profile your-profile
 - [ ] Google OAuth callback URL có production URL
 - [ ] Database accessible từ production server
 - [ ] AWS S3 credentials và bucket configured
-- [ ] Cookies `secure: true` requires HTTPS
 - [ ] Frontend gửi đúng Origin/Referer headers trong requests
 
 ---

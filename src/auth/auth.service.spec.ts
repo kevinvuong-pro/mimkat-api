@@ -7,7 +7,7 @@ import { MailQueueService } from '@/mail/queue/mail-queue.service';
 
 describe('AuthService registration email verification', () => {
   let authService: AuthService;
-  const originalRequireEmailVerification = process.env.REQUIRE_EMAIL_VERIFICATION;
+  const originalRequireEmailVerification = process.env.REQUIRE_EMAIL_VERIFICATION_FEATURE;
   const prisma = {
     user: {
       findUnique: jest.fn(),
@@ -37,14 +37,14 @@ describe('AuthService registration email verification', () => {
 
   afterEach(() => {
     if (originalRequireEmailVerification === undefined) {
-      delete process.env.REQUIRE_EMAIL_VERIFICATION;
+      delete process.env.REQUIRE_EMAIL_VERIFICATION_FEATURE;
     } else {
-      process.env.REQUIRE_EMAIL_VERIFICATION = originalRequireEmailVerification;
+      process.env.REQUIRE_EMAIL_VERIFICATION_FEATURE = originalRequireEmailVerification;
     }
   });
 
   it('requires email verification by default', async () => {
-    delete process.env.REQUIRE_EMAIL_VERIFICATION;
+    delete process.env.REQUIRE_EMAIL_VERIFICATION_FEATURE;
 
     await authService.register(
       { email: 'user@example.com', password: 'password123' },
@@ -70,7 +70,7 @@ describe('AuthService registration email verification', () => {
   });
 
   it('skips email verification when disabled', async () => {
-    process.env.REQUIRE_EMAIL_VERIFICATION = 'false';
+    process.env.REQUIRE_EMAIL_VERIFICATION_FEATURE = 'false';
 
     await authService.register(
       { email: 'user@example.com', password: 'password123' },

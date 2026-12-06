@@ -1,7 +1,8 @@
-import { ForbiddenException, BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { ForbiddenException, BadRequestException } from '@nestjs/common';
 
 import { ChatService } from '@/chat/chat.service';
+import { RbacService } from '@/rbac/rbac.service';
 import { PrismaService } from '@/prisma/prisma.service';
 
 describe('ChatService', () => {
@@ -25,28 +26,31 @@ describe('ChatService', () => {
     },
   };
   const config = { get: jest.fn() };
+  const rbacService = { hasPermission: jest.fn() };
   let service: ChatService;
 
   beforeEach(() => {
     jest.clearAllMocks();
     service = new ChatService(
-      prisma as unknown as PrismaService,
       config as unknown as ConfigService,
+      prisma as unknown as PrismaService,
+      rbacService as unknown as RbacService,
     );
   });
 
-  it('rejects group creation for non-admin users', async () => {
-    prisma.userRole.findFirst.mockResolvedValue(null);
+  it('rejects group creation for users without chat/manage_groups permission', async () => {
+    rbacService.hasPermission.mockResolvedValue(false);
 
     await expect(
       service.createGroupConversation('member-id', { title: 'Team', memberIds: [] }),
     ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(rbacService.hasPermission).toHaveBeenCalledWith('member-id', 'chat', 'manage_groups');
     expect(prisma.user.findMany).not.toHaveBeenCalled();
     expect(prisma.conversation.create).not.toHaveBeenCalled();
   });
 
   it('creates a group with the manager included as a member', async () => {
-    prisma.userRole.findFirst.mockResolvedValue({ userId: 'admin-id' });
+    rbacService.hasPermission.mockResolvedValue(true);
     prisma.user.findMany.mockResolvedValue([{ id: 'admin-id' }, { id: 'member-id' }]);
     prisma.conversation.create.mockResolvedValue({ id: 'group-id' });
 

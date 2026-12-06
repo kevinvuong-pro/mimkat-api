@@ -2,8 +2,9 @@ import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 import { Logger, Injectable, BadRequestException } from '@nestjs/common';
 
-import { MailService } from '@/mail/mail.service';
 import { PrismaService } from '@/prisma/prisma.service';
+import { MailQueueService } from '@/mail/queue/mail-queue.service';
+import { SessionEvents, SessionRevokedEvent } from '@/common/events/session-events';
 
 @Injectable()
 export class VerificationService {
@@ -11,43 +12,42 @@ export class VerificationService {
 
   constructor(
     private prisma: PrismaService,
-    private mailService: MailService,
+    private mailQueueService: MailQueueService,
   ) {}
 
   async verifyEmail(token: string) {
-    const tokenDigest = crypto.createHash('sha256').update(token).digest('hex');
-    const user = await this.prisma.user.findUnique({
-      where: {
-        verificationTokenDigest: tokenDigest,
-      },
-    });
-
-    if (
-      !user ||
-      user.isEmailVerified ||
-      !user.verificationTokenExpiry ||
-      user.verificationTokenExpiry < new Date()
-    ) {
+    if (typeof token !== 'string' || !token.trim()) {
       throw new BadRequestException('Invalid or expired verification token');
     }
-
-    // Update user as verified
-    await this.prisma.user.update({
-      where: { id: user.id },
+    const tokenDigest = crypto.createHash('sha256').update(token.trim()).digest('hex');
+    const now = new Date();
+    const updated = await this.prisma.user.updateMany({
+      where: {
+        isEmailVerified: false,
+        verificationTokenDigest: tokenDigest,
+        verificationTokenExpiry: { gte: now },
+      },
       data: {
         isEmailVerified: true,
         verificationTokenExpiry: null,
         verificationTokenDigest: null,
       },
     });
+
+    if (updated.count === 0) {
+      throw new BadRequestException('Invalid or expired verification token');
+    }
   }
 
   async resendVerificationEmail(email: string, frontendUrl: string) {
-    const user = await this.prisma.user.findUnique({ where: { email } });
+    const normalizedEmail = email.trim().toLowerCase();
+    const user = await this.prisma.user.findUnique({
+      where: { email: normalizedEmail },
+      select: { id: true, isEmailVerified: true, isActive: true },
+    });
 
-    if (!user) throw new BadRequestException('User not found');
-
-    if (user.isEmailVerified) throw new BadRequestException('Email is already verified');
+    // Return silently to prevent account / verification status enumeration
+    if (!user || user.isEmailVerified || !user.isActive) return;
 
     // Generate new verification token
     const verificationToken = crypto.randomBytes(32).toString('hex');
@@ -68,25 +68,31 @@ export class VerificationService {
       },
     });
 
-    // Send verification email
-    await this.mailService.sendVerificationEmail(email, verificationToken, frontendUrl);
+    // Enqueue verification email (do not expose SMTP/queue errors to prevent account enumeration)
+    try {
+      await this.mailQueueService.enqueueVerificationEmail({
+        email: normalizedEmail,
+        token: verificationToken,
+        frontendUrl,
+      });
+    } catch (error) {
+      this.logger.error(
+        'Failed to enqueue verification email job',
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
   }
 
   async forgotPassword(email: string, frontendUrl: string) {
-    const user = await this.prisma.user.findUnique({ where: { email } });
+    const normalizedEmail = email.trim().toLowerCase();
+    const user = await this.prisma.user.findUnique({
+      where: { email: normalizedEmail },
+      select: { id: true, password: true, isActive: true },
+    });
 
-    // Don't reveal if user exists or not (security best practice)
-    // Only allow password reset for accounts that have password capability
-    if (!user) {
-      throw new BadRequestException(
-        'If an account with that email exists, we sent a password reset link.',
-      );
-    }
-
-    if (!user.password) {
-      throw new BadRequestException(
-        'If an account with that email exists, we sent a password reset link.',
-      );
+    // Don't reveal if user exists or not (security best practice): return HTTP 200 silently
+    if (!user || !user.password || !user.isActive) {
+      return;
     }
 
     // Generate password reset token
@@ -105,44 +111,76 @@ export class VerificationService {
       },
     });
 
-    // Send password reset email
+    // Enqueue password reset email
     try {
-      await this.mailService.sendPasswordResetEmail(email, resetToken, frontendUrl);
+      await this.mailQueueService.enqueuePasswordResetEmail({
+        email: normalizedEmail,
+        token: resetToken,
+        frontendUrl,
+      });
     } catch (error) {
-      // Log email sending errors without failing the password reset flow
+      // Log email enqueue errors without failing the password reset flow
       this.logger.error(
-        'Failed to send password reset email',
+        'Failed to enqueue password reset email job',
         error instanceof Error ? error.stack : String(error),
       );
     }
   }
 
   async resetPassword(token: string, newPassword: string) {
-    const tokenDigest = crypto.createHash('sha256').update(token).digest('hex');
+    if (typeof token !== 'string' || !token.trim()) {
+      throw new BadRequestException('Invalid or expired reset token');
+    }
+    const tokenDigest = crypto.createHash('sha256').update(token.trim()).digest('hex');
+    const now = new Date();
     const user = await this.prisma.user.findUnique({
       where: {
         passwordResetTokenDigest: tokenDigest,
       },
+      select: {
+        id: true,
+        isActive: true,
+        passwordResetTokenExpiry: true,
+      },
     });
 
-    if (!user || !user.passwordResetTokenExpiry || user.passwordResetTokenExpiry < new Date()) {
+    if (
+      !user ||
+      !user.isActive ||
+      !user.passwordResetTokenExpiry ||
+      user.passwordResetTokenExpiry < now
+    ) {
       throw new BadRequestException('Invalid or expired reset token');
     }
 
     // Hash new password
     const hashedPassword = await bcrypt.hash(newPassword, 12);
 
-    // Update user password and clear reset token
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: {
-        password: hashedPassword,
-        passwordResetTokenExpiry: null,
-        passwordResetTokenDigest: null,
-      },
+    // Atomically consume reset token and invalidate all existing sessions
+    const updatedCount = await this.prisma.$transaction(async (transaction) => {
+      const updated = await transaction.user.updateMany({
+        where: {
+          id: user.id,
+          isActive: true,
+          passwordResetTokenDigest: tokenDigest,
+          passwordResetTokenExpiry: { gte: now },
+        },
+        data: {
+          password: hashedPassword,
+          passwordResetTokenExpiry: null,
+          passwordResetTokenDigest: null,
+        },
+      });
+      if (updated.count === 0) return 0;
+
+      await transaction.session.deleteMany({ where: { userId: user.id } });
+      return updated.count;
     });
 
-    // Invalidate all existing sessions for security
-    await this.prisma.session.deleteMany({ where: { userId: user.id } });
+    if (updatedCount === 0) {
+      throw new BadRequestException('Invalid or expired reset token');
+    }
+
+    SessionEvents.emit(SessionRevokedEvent, { userId: user.id });
   }
 }

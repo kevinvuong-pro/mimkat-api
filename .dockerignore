@@ -4,8 +4,11 @@ dist
 test
 *.log
 .env.*
+**/.env
 coverage
+**/.env.*
 documents
 .gitignore
 node_modules
 !.env.example
+!**/.env.example

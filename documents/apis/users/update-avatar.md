@@ -40,12 +40,6 @@ Content-Type: multipart/form-data
 
 - **All supported image types:** Maximum 5 MB
 
-Lý do giới hạn GIF nhỏ hơn:
-
-- GIF thường là animated images, có thể có dung lượng rất lớn
-- Để tối ưu hiệu năng và trải nghiệm người dùng
-- Giảm chi phí storage và bandwidth
-
 Larger files sẽ bị reject với error 400 và message cụ thể về giới hạn của từng loại file.
 
 #### Allowed File Types
@@ -391,7 +385,7 @@ model User {
 ### Storage Security
 
 - **Path traversal protection:** Key cannot contain `..`
-- **Key sanitization:** Auto URI-encode keys
+- **Key consistency:** `S3Service.upload()` returns the raw storage key verbatim so `delete(key)` matches the `PutObjectCommand` `Key` verbatim
 - **Private storage:** Files accessible via authenticated URL only (optional)
 
 ### Rate Limiting
@@ -446,7 +440,7 @@ function validateImage(file) {
 #### 2. Show upload progress
 
 ```javascript
-const response = await axios.post(url, formData, {
+const response = await axios.put(url, formData, {
   onUploadProgress: (progressEvent) => {
     const percentCompleted = Math.round((progressEvent.loaded * 100) / progressEvent.total);
     setProgress(percentCompleted);
@@ -482,8 +476,9 @@ const previewUrl = URL.createObjectURL(file);
 setAvatarUrl(previewUrl);
 
 try {
-  const result = await uploadAvatar(file);
-  setAvatarUrl(result.data.avatar); // Use server URL
+  await uploadAvatar(file);
+  const profile = await fetchCurrentUser(); // Refetch GET /users/me để lấy avatar URL mới
+  setAvatarUrl(profile.data.avatar);
 } catch (error) {
   setAvatarUrl(oldAvatarUrl); // Revert on error
   showError(error.message);
@@ -496,7 +491,7 @@ try {
 
 ```typescript
 // In controller
-@Put('avatar')
+@Put('me/avatar')
 @UseInterceptors(FileInterceptor('file', {
   limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
 }))

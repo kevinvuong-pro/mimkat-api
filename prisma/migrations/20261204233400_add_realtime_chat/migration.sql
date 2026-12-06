@@ -48,3 +48,29 @@ ALTER TABLE "chat_messages" ADD CONSTRAINT "chat_messages_conversationId_fkey"
     FOREIGN KEY ("conversationId") REFERENCES "conversations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "chat_messages" ADD CONSTRAINT "chat_messages_senderId_fkey"
     FOREIGN KEY ("senderId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+INSERT INTO "permissions" ("id", "action", "resource", "description", "updatedAt")
+VALUES
+    ('00000000-0000-4000-8000-000000000301', 'read', 'chat', 'View chat conversations and messages', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000302', 'send', 'chat', 'Send chat messages and start direct chats', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000303', 'call', 'chat', 'Make and receive direct video calls', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000304', 'manage_groups', 'chat', 'Create and manage group conversations', CURRENT_TIMESTAMP)
+ON CONFLICT ("resource", "action") DO NOTHING;
+
+INSERT INTO "role_permissions" ("roleId", "permissionId")
+SELECT r."id", p."id"
+FROM "roles" AS r
+CROSS JOIN "permissions" AS p
+WHERE r."name" IN ('admin', 'user')
+  AND p."resource" = 'chat'
+  AND p."action" IN ('read', 'send', 'call')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO "role_permissions" ("roleId", "permissionId")
+SELECT r."id", p."id"
+FROM "roles" AS r
+CROSS JOIN "permissions" AS p
+WHERE r."name" = 'admin'
+  AND p."resource" = 'chat'
+  AND p."action" = 'manage_groups'
+ON CONFLICT DO NOTHING;

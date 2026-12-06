@@ -39,44 +39,51 @@ Authorization: Bearer {accessToken}
 
 ```json
 {
-  "items": [
-    {
-      "id": "clx1234567890abcdefghij",
-      "deviceName": "Chrome on macOS",
-      "deviceType": "Desktop",
-      "ipAddress": "192.168.1.100",
-      "location": "Da Nang, Vietnam",
-      "latitude": 16.0544,
-      "longitude": 108.2022,
-      "createdAt": "2025-11-07T08:00:00.000Z",
-      "lastUsedAt": "2025-11-07T10:30:00.000Z",
-      "expiresAt": "2025-11-14T08:00:00.000Z",
-      "absoluteExpiresAt": "2025-12-07T08:00:00.000Z",
-      "isCurrent": true
-    },
-    {
-      "id": "clx0987654321zyxwvutsrq",
-      "deviceName": "Safari on iPhone",
-      "deviceType": "Mobile",
-      "ipAddress": "192.168.1.101",
-      "location": null,
-      "latitude": null,
-      "longitude": null,
-      "createdAt": "2025-11-06T15:20:00.000Z",
-      "lastUsedAt": "2025-11-06T18:45:00.000Z",
-      "expiresAt": "2025-11-13T15:20:00.000Z",
-      "absoluteExpiresAt": "2025-12-06T15:20:00.000Z",
-      "isCurrent": false
+  "success": true,
+  "statusCode": 200,
+  "message": "Data retrieved successfully",
+  "data": {
+    "items": [
+      {
+        "id": "clx1234567890abcdefghij",
+        "deviceName": "Chrome on macOS",
+        "deviceType": "Desktop",
+        "ipAddress": "192.168.1.100",
+        "location": "Da Nang, Vietnam",
+        "latitude": 16.0544,
+        "longitude": 108.2022,
+        "createdAt": "2025-11-07T08:00:00.000Z",
+        "lastUsedAt": "2025-11-07T10:30:00.000Z",
+        "expiresAt": "2025-11-14T08:00:00.000Z",
+        "absoluteExpiresAt": "2025-12-07T08:00:00.000Z",
+        "isCurrent": true
+      },
+      {
+        "id": "clx0987654321zyxwvutsrq",
+        "deviceName": "Safari on iPhone",
+        "deviceType": "Mobile",
+        "ipAddress": "192.168.1.101",
+        "location": null,
+        "latitude": null,
+        "longitude": null,
+        "createdAt": "2025-11-06T15:20:00.000Z",
+        "lastUsedAt": "2025-11-06T18:45:00.000Z",
+        "expiresAt": "2025-11-13T15:20:00.000Z",
+        "absoluteExpiresAt": "2025-12-06T15:20:00.000Z",
+        "isCurrent": false
+      }
+    ],
+    "meta": {
+      "total": 2,
+      "page": 1,
+      "perPage": 10,
+      "totalPages": 1,
+      "hasNextPage": false,
+      "hasPreviousPage": false
     }
-  ],
-  "meta": {
-    "total": 2,
-    "page": 1,
-    "perPage": 10,
-    "totalPages": 1,
-    "hasNextPage": false,
-    "hasPreviousPage": false
-  }
+  },
+  "timestamp": "2025-11-12T10:00:00.000Z",
+  "path": "/users/sessions"
 }
 ```
 
@@ -118,14 +125,14 @@ Authorization: Bearer {accessToken}
 }
 ```
 
-- **403 Forbidden**: User không tồn tại hoặc bị vô hiệu hóa
+- **401 Unauthorized**: User không tồn tại, bị vô hiệu hóa, hoặc session không hợp lệ (từ `JwtStrategy`)
 
 ```json
 {
   "success": false,
-  "statusCode": 403,
+  "statusCode": 401,
   "message": "User does not exist",
-  "error": "Forbidden",
+  "error": "Unauthorized",
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/users/sessions"
 }
@@ -136,9 +143,22 @@ hoặc
 ```json
 {
   "success": false,
-  "statusCode": 403,
+  "statusCode": 401,
   "message": "Account has been disabled",
-  "error": "Forbidden",
+  "error": "Unauthorized",
+  "timestamp": "2025-11-12T10:00:00.000Z",
+  "path": "/users/sessions"
+}
+```
+
+hoặc
+
+```json
+{
+  "success": false,
+  "statusCode": 401,
+  "message": "Session is invalid or has been logged out",
+  "error": "Unauthorized",
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/users/sessions"
 }
@@ -209,7 +229,7 @@ Authorization: Bearer {accessToken}
 {
   "success": true,
   "statusCode": 200,
-  "message": "Data retrieved successfully",
+  "message": "Resource deleted successfully",
   "data": null,
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/users/sessions"
@@ -271,7 +291,7 @@ Authorization: Bearer {accessToken}
 {
   "success": true,
   "statusCode": 200,
-  "message": "Data retrieved successfully",
+  "message": "Resource deleted successfully",
   "data": null,
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/users/sessions/:sessionId"
@@ -293,14 +313,14 @@ Authorization: Bearer {accessToken}
 }
 ```
 
-- **403 Forbidden**: User không tồn tại hoặc bị vô hiệu hóa
+- **401 Unauthorized**: User không tồn tại, bị vô hiệu hóa, hoặc session không hợp lệ (từ `JwtStrategy`)
 
 ```json
 {
   "success": false,
-  "statusCode": 403,
+  "statusCode": 401,
   "message": "User does not exist",
-  "error": "Forbidden",
+  "error": "Unauthorized",
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/users/sessions/:sessionId"
 }
@@ -311,9 +331,22 @@ hoặc
 ```json
 {
   "success": false,
-  "statusCode": 403,
+  "statusCode": 401,
   "message": "Account has been disabled",
-  "error": "Forbidden",
+  "error": "Unauthorized",
+  "timestamp": "2025-11-12T10:00:00.000Z",
+  "path": "/users/sessions/:sessionId"
+}
+```
+
+hoặc
+
+```json
+{
+  "success": false,
+  "statusCode": 401,
+  "message": "Session is invalid or has been logged out",
+  "error": "Unauthorized",
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/users/sessions/:sessionId"
 }
@@ -327,19 +360,6 @@ hoặc
   "statusCode": 400,
   "message": "Session not found",
   "error": "Bad Request",
-  "timestamp": "2025-11-12T10:00:00.000Z",
-  "path": "/users/sessions/:sessionId"
-}
-```
-
-- **401 Unauthorized**: Access token không hợp lệ
-
-```json
-{
-  "success": false,
-  "statusCode": 401,
-  "message": "Unauthorized",
-  "error": "Unauthorized",
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/users/sessions/:sessionId"
 }
@@ -377,6 +397,8 @@ Client gọi endpoint này sau khi trình duyệt lấy được vị trí. Nế
 
 **Authentication**: Required (`Authorization: Bearer <accessToken>`)
 
+**Rate Limit**: 2 requests / 1 phút (`@Throttle({ default: { limit: 2, ttl: 60000 } })`)
+
 #### Request Body
 
 ```json
@@ -392,6 +414,8 @@ Client gọi endpoint này sau khi trình duyệt lấy được vị trí. Nế
 
 - Tọa độ chỉ được lưu cho session hiện tại từ access token; client không thể chỉ định session khác.
 - Request bị từ chối với `400 Bad Request` nếu latitude/longitude không phải số hữu hạn hoặc nằm ngoài phạm vi hợp lệ; trả `404 Not Found` nếu session hiện tại không tồn tại hoặc không thuộc user.
+- **Skip reverse-geocoding khi tọa độ ít thay đổi**: Nếu session hiện tại đã có `location` và cả `latitude` lẫn `longitude` thay đổi nhỏ hơn `0.001` độ so với tọa độ đã lưu, API sẽ bỏ qua việc gọi OpenStreetMap Nominatim và giữ nguyên `location` hiện có.
+- **In-memory cache**: Kết quả reverse-geocoding từ Nominatim được cache trong bộ nhớ theo tọa độ làm tròn 3 chữ số thập phân (`toFixed(3)`) trong **24 giờ** (tối đa **500 entries**).
 - API gửi tọa độ đến OpenStreetMap Nominatim để reverse-geocode và lưu khu vực/quốc gia dạng text cùng tọa độ. Nếu dịch vụ không khả dụng hoặc không tìm được địa điểm, API vẫn lưu tọa độ và đặt `location` thành chuỗi `latitude, longitude`.
 - Migration xóa `location` dạng text cũ (vị trí ước lượng theo IP), sau đó thêm lại trường này với ý nghĩa địa điểm reverse-geocoded; dữ liệu cũ không được chuyển đổi.
 - Danh sách sessions trả `location` nullable. Client hiển thị "Unknown" nếu thiếu latitude hoặc longitude; nếu có đủ tọa độ nhưng thiếu địa điểm, client hiển thị chuỗi `latitude, longitude`. Có tọa độ thì vẫn cho phép mở OpenStreetMap.
@@ -418,7 +442,6 @@ Sessions được tạo tự động khi:
 
 ### Session Expiry
 
-- **Refresh Token TTL**: 7 ngày (cấu hình trong `AUTH_CONSTANTS.REFRESH_TOKEN_EXPIRATION`)
 - **Refresh Token TTL**: 7 ngày (sliding window, cấu hình trong `AUTH_CONSTANTS.REFRESH_TOKEN_EXPIRATION`)
 - **Session Absolute TTL**: 30 ngày (cấu hình trong `AUTH_CONSTANTS.SESSION_ABSOLUTE_EXPIRATION`)
 - **Auto cleanup**: Expired sessions được tự động xóa bởi cleanup service
@@ -428,7 +451,7 @@ Sessions được tạo tự động khi:
 
 - **Max concurrent sessions**: 12 (cấu hình trong `AUTH_CONSTANTS.MAX_CONCURRENT_SESSIONS`)
 - **Enforcement**: Khi đạt limit, session cũ nhất (oldest `lastUsedAt`) bị xóa tự động
-- **Example**: Nếu limit = 10, login lần thứ 11 sẽ xóa session cũ nhất
+- **Example**: Với limit = 12, lần login thứ 13 sẽ xóa session cũ nhất
 - **Automatic cleanup**: Xảy ra trong `auth.service.ts` method `enforceSessionLimit()`
 
 ---
@@ -588,6 +611,7 @@ Access Token và Refresh Token đều chứa:
 {
   "sub": "userId", // User ID
   "sessionId": "sessionId", // Session ID
+  "jti": "550e8400-e29b-41d4-a716-446655440000", // JWT ID (UUID)
   "iat": 1699430400, // Issued at
   "exp": 1699434000 // Expiration
 }
