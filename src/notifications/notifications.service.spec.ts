@@ -276,6 +276,11 @@ describe('NotificationsService', () => {
         userId: 'user-id',
         token: 'registration-token',
         revokedAt: null,
+        user: { isActive: true },
+        session: {
+          expiresAt: new Date(Date.now() + 60_000),
+          absoluteExpiresAt: new Date(Date.now() + 60_000),
+        },
       },
     });
     firebaseMessaging.send.mockRejectedValue(
@@ -308,7 +313,17 @@ describe('NotificationsService', () => {
       fcmTokenId: 'token-id',
       attempts: 1,
       notification: { id: 'notification-id', userId: 'user-id', title: 'Update', type: 'notice' },
-      fcmToken: { id: 'token-id', userId: 'user-id', token: 'registration-token', revokedAt: null },
+      fcmToken: {
+        id: 'token-id',
+        userId: 'user-id',
+        token: 'registration-token',
+        revokedAt: null,
+        user: { isActive: true },
+        session: {
+          expiresAt: new Date(Date.now() + 60_000),
+          absoluteExpiresAt: new Date(Date.now() + 60_000),
+        },
+      },
     });
     firebaseMessaging.send.mockRejectedValue(
       Object.assign(new Error('Invalid registration token'), {

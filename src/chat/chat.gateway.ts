@@ -6,7 +6,7 @@ import {
   SubscribeMessage,
   WebSocketGateway,
 } from '@nestjs/websockets';
-import { Logger } from '@nestjs/common';
+import { Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import type { Socket, Server, Namespace } from 'socket.io';
@@ -16,6 +16,11 @@ import { RbacService } from '@/rbac/rbac.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { PresenceService } from '@/chat/presence.service';
 import { ChatEvents, ChatMessageSentEvent } from '@/chat/chat-events';
+import {
+  SessionEvents,
+  SessionRevokedEvent,
+  type SessionRevokedPayload,
+} from '@/common/events/session-events';
 
 interface SocketIdentity {
   exp: number;
@@ -40,7 +45,15 @@ interface CallSignal {
 }
 
 const userRoom = (userId: string) => `user:${userId}`;
+const sessionRoom = (sessionId: string) => `session:${sessionId}`;
 const conversationRoom = (conversationId: string) => `conversation:${conversationId}`;
+
+const SOCKET_REQUIRED_PERMISSIONS = [
+  { resource: 'chat', action: 'read' },
+  { resource: 'chat', action: 'send' },
+  { resource: 'chat', action: 'call' },
+  { resource: 'notifications', action: 'read' },
+];
 
 @WebSocketGateway({
   namespace: '/chat',
@@ -54,9 +67,21 @@ const conversationRoom = (conversationId: string) => `conversation:${conversatio
     credentials: false,
   },
 })
-export class ChatGateway {
+export class ChatGateway implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(ChatGateway.name);
   private readonly socketTimers = new WeakMap<Socket, SocketTimers>();
+  private readonly handleSessionRevoked = ({ userId, sessionIds }: SessionRevokedPayload) => {
+    if (!this.server) return;
+    if (sessionIds?.length) {
+      for (const sessionId of sessionIds) {
+        this.server.in(sessionRoom(sessionId)).disconnectSockets(true);
+      }
+      return;
+    }
+    if (userId) {
+      this.server.in(userRoom(userId)).disconnectSockets(true);
+    }
+  };
 
   @WebSocketServer()
   server: Server;
@@ -69,6 +94,14 @@ export class ChatGateway {
     private readonly presence: PresenceService,
     private readonly rbacService: RbacService,
   ) {}
+
+  onModuleInit() {
+    SessionEvents.on(SessionRevokedEvent, this.handleSessionRevoked);
+  }
+
+  onModuleDestroy() {
+    SessionEvents.off(SessionRevokedEvent, this.handleSessionRevoked);
+  }
 
   afterInit(server: Server | Namespace) {
     const namespace = 'of' in server ? server.of('/chat') : server;
@@ -98,7 +131,9 @@ export class ChatGateway {
   }
 
   handleConnection(client: ChatSocket) {
-    void Promise.resolve(client.join(userRoom(client.data.userId))).catch((error: unknown) => {
+    void Promise.resolve(
+      client.join([userRoom(client.data.userId), sessionRoom(client.data.sessionId)]),
+    ).catch((error: unknown) => {
       this.logger.error('Failed to join authenticated chat room', error);
       client.disconnect(true);
     });
@@ -311,12 +346,10 @@ export class ChatGateway {
     ) {
       throw new WsException('Invalid session');
     }
-    const canConnect = await this.rbacService.hasAnyPermission(identity.sub, [
-      { resource: 'chat', action: 'read' },
-      { resource: 'chat', action: 'send' },
-      { resource: 'chat', action: 'call' },
-      { resource: 'notifications', action: 'read' },
-    ]);
+    const canConnect = await this.rbacService.hasAnyPermission(
+      identity.sub,
+      SOCKET_REQUIRED_PERMISSIONS,
+    );
     if (!canConnect) throw new WsException('Insufficient permissions');
     return identity;
   }
@@ -346,6 +379,7 @@ export class ChatGateway {
       },
       select: { id: true },
     });
-    return Boolean(session);
+    if (!session) return false;
+    return this.rbacService.hasAnyPermission(userId, SOCKET_REQUIRED_PERMISSIONS);
   }
 }

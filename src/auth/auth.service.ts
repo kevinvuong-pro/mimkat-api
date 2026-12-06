@@ -16,6 +16,7 @@ import { PrismaService } from '@/prisma/prisma.service';
 import { GoogleAuthDto } from '@/auth/dto/google-auth.dto';
 import { AUTH_CONSTANTS } from '@/auth/constants/auth.constants';
 import { MailQueueService } from '@/mail/queue/mail-queue.service';
+import { SessionEvents, SessionRevokedEvent } from '@/common/events/session-events';
 
 @Injectable()
 export class AuthService {
@@ -70,6 +71,12 @@ export class AuthService {
     });
   }
 
+  private hashRefreshTokenInput(refreshToken: string): string {
+    // Pre-hash JWT with SHA-256 (64 hex chars < bcrypt's 72-byte truncation limit)
+    // so refresh token rotation compares the full token rather than only the JWT header/sub prefix.
+    return crypto.createHash('sha256').update(refreshToken).digest('hex');
+  }
+
   private async findSessionByRefreshToken(refreshToken: string) {
     let payload: { sub: string; sessionId: string };
 
@@ -97,7 +104,10 @@ export class AuthService {
 
     if (!user?.isActive) return null;
 
-    const isMatch = await bcrypt.compare(refreshToken, session.refreshTokenHash);
+    const isMatch = await bcrypt.compare(
+      this.hashRefreshTokenInput(refreshToken),
+      session.refreshTokenHash,
+    );
 
     return isMatch ? session : null;
   }
@@ -121,9 +131,11 @@ export class AuthService {
         activeTokens.length - AUTH_CONSTANTS.MAX_CONCURRENT_SESSIONS + 1,
       );
 
+      const deletedIds = tokensToDelete.map((t) => t.id);
       await this.prisma.session.deleteMany({
-        where: { id: { in: tokensToDelete.map((t) => t.id) } },
+        where: { id: { in: deletedIds } },
       });
+      SessionEvents.emit(SessionRevokedEvent, { sessionIds: deletedIds });
     }
   }
 
@@ -247,7 +259,10 @@ export class AuthService {
     const tokens = await this.generateTokens(user.id, session.id);
 
     // Hash refresh token before storing
-    const hashedRefreshToken = await bcrypt.hash(tokens.refreshToken, 10);
+    const hashedRefreshToken = await bcrypt.hash(
+      this.hashRefreshTokenInput(tokens.refreshToken),
+      10,
+    );
 
     // Update session with hashed refresh token
     await this.prisma.session.update({
@@ -273,6 +288,7 @@ export class AuthService {
 
     // Delete refresh token from database
     await this.prisma.session.delete({ where: { id: matchingSession.id } });
+    SessionEvents.emit(SessionRevokedEvent, { sessionIds: [matchingSession.id] });
   }
 
   async refreshTokens(refreshToken?: string, deviceInfo?: DeviceInfo) {
@@ -287,12 +303,14 @@ export class AuthService {
     // Check if token has expired
     if (tokenRecord.expiresAt < now) {
       await this.prisma.session.delete({ where: { id: tokenRecord.id } });
+      SessionEvents.emit(SessionRevokedEvent, { sessionIds: [tokenRecord.id] });
 
       throw new UnauthorizedException('Refresh token has expired');
     }
 
     if (tokenRecord.absoluteExpiresAt < now) {
       await this.prisma.session.delete({ where: { id: tokenRecord.id } });
+      SessionEvents.emit(SessionRevokedEvent, { sessionIds: [tokenRecord.id] });
 
       throw new UnauthorizedException('Session has expired');
     }
@@ -301,7 +319,10 @@ export class AuthService {
     const tokens = await this.generateTokens(tokenRecord.userId, tokenRecord.id);
 
     // Hash new refresh token before storing
-    const hashedRefreshToken = await bcrypt.hash(tokens.refreshToken, 10);
+    const hashedRefreshToken = await bcrypt.hash(
+      this.hashRefreshTokenInput(tokens.refreshToken),
+      10,
+    );
 
     // Update session with new hashed refresh token
     await this.prisma.session.update({
@@ -379,7 +400,10 @@ export class AuthService {
     const tokens = await this.generateTokens(user.id, session.id);
 
     // Hash refresh token before storing
-    const hashedRefreshToken = await bcrypt.hash(tokens.refreshToken, 10);
+    const hashedRefreshToken = await bcrypt.hash(
+      this.hashRefreshTokenInput(tokens.refreshToken),
+      10,
+    );
 
     // Update session with hashed refresh token
     await this.prisma.session.update({

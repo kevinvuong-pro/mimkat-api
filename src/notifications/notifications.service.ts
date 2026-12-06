@@ -34,6 +34,8 @@ export class NotificationsService implements OnModuleInit {
   }
 
   private async handleChatMessageSent(payload: ChatMessageSentPayload) {
+    if (!this.firebaseMessaging.isConfigured()) return;
+
     const { conversationId, senderId, memberIds, messageId } = payload;
     const message = await this.prisma.chatMessage.findUnique({
       where: { id: messageId },
@@ -50,23 +52,34 @@ export class NotificationsService implements OnModuleInit {
       'chat',
       'read',
     );
+    const now = new Date();
 
     for (const userId of recipientIds) {
       // Neu nguoi nhan dang online thi socket se day realtime, khong can push.
       if (this.presence.isOnline(userId)) continue;
 
       const tokens = await this.prisma.fcmToken.findMany({
-        where: { userId, revokedAt: null },
-        select: { token: true },
+        where: {
+          userId,
+          revokedAt: null,
+          user: { isActive: true },
+          session: {
+            is: {
+              expiresAt: { gt: now },
+              absoluteExpiresAt: { gt: now },
+            },
+          },
+        },
+        select: { id: true, token: true },
       });
-      for (const { token } of tokens) {
+      for (const { id: tokenId, token } of tokens) {
         try {
           await this.firebaseMessaging.send({
             token,
             data: {
               type: 'chat',
               conversationId,
-              url: '/messages',
+              url: `/messages?conversation=${conversationId}`,
             },
             notification: {
               body: preview,
@@ -74,6 +87,15 @@ export class NotificationsService implements OnModuleInit {
             },
           });
         } catch (error) {
+          const errorCode = this.getErrorCode(error);
+          if (
+            errorCode === 'messaging/registration-token-not-registered' ||
+            errorCode === 'messaging/invalid-registration-token'
+          ) {
+            await this.prisma.fcmToken
+              .update({ where: { id: tokenId }, data: { revokedAt: new Date() } })
+              .catch(() => undefined);
+          }
           this.logger.warn('Failed to send chat push notification to user ' + userId, error);
         }
       }
@@ -219,6 +241,17 @@ export class NotificationsService implements OnModuleInit {
 
     if (!recipients.length) return { created: 0 };
 
+    const allowedRecipientIds = new Set(
+      await this.rbacService.filterUserIdsWithPermission(
+        recipients.map(({ id }) => id),
+        'notifications',
+        'read',
+      ),
+    );
+    recipients = recipients.filter(({ id }) => allowedRecipientIds.has(id));
+
+    if (!recipients.length) return { created: 0 };
+
     const tokensByUser = new Map<string, { id: string }[]>();
     for (const token of tokens) {
       const userTokens = tokensByUser.get(token.userId) ?? [];
@@ -352,7 +385,15 @@ export class NotificationsService implements OnModuleInit {
 
     const delivery = await this.prisma.notificationDelivery.findUnique({
       where: { id: deliveryId },
-      include: { notification: true, fcmToken: true },
+      include: {
+        notification: true,
+        fcmToken: {
+          include: {
+            user: { select: { isActive: true } },
+            session: { select: { expiresAt: true, absoluteExpiresAt: true } },
+          },
+        },
+      },
     });
     if (!delivery) return;
     if (delivery.fcmToken.revokedAt) {
@@ -369,6 +410,45 @@ export class NotificationsService implements OnModuleInit {
           failedAt: new Date(),
           status: NotificationDeliveryStatus.FAILED,
           lastError: 'Delivery cancelled because the browser token changed account',
+        },
+      });
+      return;
+    }
+
+    const now = new Date();
+    const session = delivery.fcmToken.session;
+    if (
+      !delivery.fcmToken.user?.isActive ||
+      !session ||
+      session.expiresAt <= now ||
+      session.absoluteExpiresAt <= now
+    ) {
+      await this.prisma.notificationDelivery.update({
+        where: { id: deliveryId },
+        data: {
+          failedAt: now,
+          nextAttemptAt: null,
+          status: NotificationDeliveryStatus.FAILED,
+          lastError:
+            'Delivery cancelled because the recipient session expired or account is inactive',
+        },
+      });
+      return;
+    }
+
+    const canReadNotifications = await this.rbacService.hasPermission(
+      delivery.notification.userId,
+      'notifications',
+      'read',
+    );
+    if (!canReadNotifications) {
+      await this.prisma.notificationDelivery.update({
+        where: { id: deliveryId },
+        data: {
+          failedAt: now,
+          nextAttemptAt: null,
+          status: NotificationDeliveryStatus.FAILED,
+          lastError: 'Delivery cancelled because the recipient lacks notifications/read permission',
         },
       });
       return;

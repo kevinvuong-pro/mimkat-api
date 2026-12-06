@@ -11,6 +11,7 @@ import { ConfigService } from '@nestjs/config';
 
 import { createPaginatedData } from '@/common/utils';
 import { PrismaService } from '@/prisma/prisma.service';
+import { SessionEvents, SessionRevokedEvent } from '@/common/events/session-events';
 import { StorageService } from '@/storage/storage.service';
 import { UpdateProfileDto } from '@/users/dto/update-profile.dto';
 import { ImageProcessingService } from '@/image-processing/image-processing.service';
@@ -201,6 +202,7 @@ export class UsersService {
 
     // Invalidate all existing sessions for security
     await this.prisma.session.deleteMany({ where: { userId } });
+    SessionEvents.emit(SessionRevokedEvent, { userId });
   }
 
   async getActiveSessions(
@@ -337,6 +339,7 @@ export class UsersService {
 
   async logoutAllDevices(userId: string) {
     await this.prisma.session.deleteMany({ where: { userId } });
+    SessionEvents.emit(SessionRevokedEvent, { userId });
   }
 
   async logoutDevice(userId: string, sessionId: string) {
@@ -350,6 +353,7 @@ export class UsersService {
     if (!token) throw new BadRequestException('Session not found');
 
     await this.prisma.session.delete({ where: { id: sessionId } });
+    SessionEvents.emit(SessionRevokedEvent, { sessionIds: [sessionId] });
   }
 
   async getUserByIdOrUsername(identifier: string) {

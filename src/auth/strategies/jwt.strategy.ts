@@ -1,6 +1,6 @@
 import { PassportStrategy } from '@nestjs/passport';
 import { Strategy, ExtractJwt } from 'passport-jwt';
-import { Injectable, ForbiddenException } from '@nestjs/common';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
 
 import { PrismaService } from '@/prisma/prisma.service';
 
@@ -29,11 +29,11 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     });
 
     if (!user) {
-      throw new ForbiddenException('User does not exist');
+      throw new UnauthorizedException('User does not exist');
     }
 
     if (!user.isActive) {
-      throw new ForbiddenException('Account has been disabled');
+      throw new UnauthorizedException('Account has been disabled');
     }
 
     const session = await this.prisma.session.findUnique({
@@ -47,7 +47,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       session.userId !== user.id ||
       session.absoluteExpiresAt < now
     ) {
-      throw new ForbiddenException('Session is invalid or has been logged out');
+      throw new UnauthorizedException('Session is invalid or has been logged out');
     }
 
     return {

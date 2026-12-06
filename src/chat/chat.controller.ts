@@ -21,6 +21,7 @@ import {
 import { ChatGateway } from '@/chat/chat.gateway';
 import { ChatService } from '@/chat/chat.service';
 import { RbacGuard } from '@/common/guards/rbac.guard';
+import { ChatEvents, ChatMessageSentEvent } from '@/chat/chat-events';
 import { getPaginationParams } from '@/common/utils/pagination.util';
 import { CurrentUser, type UserPayload, RequirePermission } from '@/common/decorators';
 
@@ -179,6 +180,13 @@ export class ChatController {
       dto.content,
     );
     await this.chatGateway.publishMessageNew(message, memberUnreadCounts);
+    ChatEvents.emit(ChatMessageSentEvent, {
+      conversationId,
+      senderId: user.id,
+      messageId: message.id,
+      createdAt: message.createdAt,
+      memberIds: memberUnreadCounts.map(({ userId }) => userId),
+    });
     return message;
   }
 

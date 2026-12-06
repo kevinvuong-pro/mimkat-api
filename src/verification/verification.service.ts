@@ -4,6 +4,7 @@ import { Logger, Injectable, BadRequestException } from '@nestjs/common';
 
 import { MailService } from '@/mail/mail.service';
 import { PrismaService } from '@/prisma/prisma.service';
+import { SessionEvents, SessionRevokedEvent } from '@/common/events/session-events';
 
 @Injectable()
 export class VerificationService {
@@ -144,5 +145,6 @@ export class VerificationService {
 
     // Invalidate all existing sessions for security
     await this.prisma.session.deleteMany({ where: { userId: user.id } });
+    SessionEvents.emit(SessionRevokedEvent, { userId: user.id });
   }
 }

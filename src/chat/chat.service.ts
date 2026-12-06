@@ -208,6 +208,7 @@ export class ChatService {
   async updateGroupConversation(userId: string, conversationId: string, title: string) {
     await this.assertGroupManager(userId);
     await this.getGroup(conversationId);
+    await this.assertMember(userId, conversationId);
     return this.prisma.conversation.update({
       data: { title: title.trim() },
       where: { id: conversationId },
@@ -218,6 +219,7 @@ export class ChatService {
   async addMembers(userId: string, conversationId: string, memberIds: string[]) {
     await this.assertGroupManager(userId);
     await this.getGroup(conversationId);
+    await this.assertMember(userId, conversationId);
     const uniqueIds = [...new Set(memberIds)];
     const users = await this.prisma.user.findMany({
       select: { id: true },
@@ -238,6 +240,7 @@ export class ChatService {
   async removeMember(userId: string, conversationId: string, memberId: string) {
     await this.assertGroupManager(userId);
     await this.getGroup(conversationId);
+    await this.assertMember(userId, conversationId);
     await this.prisma.conversationMember.deleteMany({
       where: { conversationId, userId: memberId },
     });
@@ -247,6 +250,7 @@ export class ChatService {
   async deleteGroupConversation(userId: string, conversationId: string) {
     await this.assertGroupManager(userId);
     const conversation = await this.getGroup(conversationId);
+    await this.assertMember(userId, conversationId);
     await this.prisma.conversation.delete({ where: { id: conversationId } });
     return {
       deleted: true,
