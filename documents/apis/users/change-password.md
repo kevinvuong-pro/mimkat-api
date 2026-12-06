@@ -47,9 +47,9 @@ Content-Type: application/json
 
 ### Request Body Schema
 
-| Field           | Type   | Required                | Validation                                                                        | Description                                                                                            |
-| --------------- | ------ | ----------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| currentPassword | string | Conditional (see notes) | MaxLength: 72 (`@MaxLength(72)`)                                                  | Mật khẩu hiện tại. **Bắt buộc** nếu user đã có password. **Không bắt buộc** cho user chưa có password. |
+| Field           | Type   | Required                | Validation                                                                               | Description                                                                                            |
+| --------------- | ------ | ----------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| currentPassword | string | Conditional (see notes) | MaxLength: 72 (`@MaxLength(72)`)                                                         | Mật khẩu hiện tại. **Bắt buộc** nếu user đã có password. **Không bắt buộc** cho user chưa có password. |
 | newPassword     | string | Yes                     | MinLength: 8, MaxLength: 72 (`@MaxLength(72)`), Regex: `^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)` | Mật khẩu mới. Phải có 8-72 ký tự, bao gồm chữ hoa, chữ thường và số.                                   |
 
 ### Password Requirements

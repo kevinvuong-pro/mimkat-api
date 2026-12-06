@@ -28,11 +28,11 @@ Yêu cầu JWT token trong:
 
 Tất cả các trường đều là **optional** (có thể gửi một hoặc nhiều trường):
 
-| Field         | Type   | Required | Validation                                                                                                                                                                                 | Description               |
-| ------------- | ------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- |
+| Field         | Type   | Required | Validation                                                                                                                                                                                                                                                  | Description               |
+| ------------- | ------ | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
 | `username`    | string | No       | - Min: 3 characters<br>- Max: 20 characters<br>- Pattern: chỉ chữ cái, số, dấu chấm (.), gạch dưới (\_)<br>- Bắt đầu và kết thúc bằng chữ hoặc số<br>- Không có hai dấu đặc biệt liên tiếp<br>- Không thuộc danh sách reserved usernames (case-insensitive) | Username duy nhất         |
-| `fullName`    | string | No       | - Max: 100 characters                                                                                                                                                                      | Tên đầy đủ của người dùng |
-| `phoneNumber` | string | No       | - Min: 10 characters<br>- Max: 20 characters<br>- Pattern: số, +, -, khoảng trắng, ngoặc đơn                                                                                               | Số điện thoại             |
+| `fullName`    | string | No       | - Max: 100 characters                                                                                                                                                                                                                                       | Tên đầy đủ của người dùng |
+| `phoneNumber` | string | No       | - Min: 10 characters<br>- Max: 20 characters<br>- Pattern: số, +, -, khoảng trắng, ngoặc đơn                                                                                                                                                                | Số điện thoại             |
 
 ## Response
 

@@ -1,4 +1,3 @@
-import { Cron, CronExpression } from '@nestjs/schedule';
 import {
   Logger,
   Injectable,
@@ -6,6 +5,7 @@ import {
   OnModuleDestroy,
   NotFoundException,
 } from '@nestjs/common';
+import { Cron, CronExpression } from '@nestjs/schedule';
 
 import { ChatGateway } from '@/chat/chat.gateway';
 import { RbacService } from '@/rbac/rbac.service';
@@ -18,10 +18,10 @@ import { FirebaseMessagingService } from '@/notifications/firebase-messaging.ser
 import { createPaginatedData, type PaginationParams } from '@/common/utils/pagination.util';
 import { ChatEvents, ChatMessageSentEvent, type ChatMessageSentPayload } from '@/chat/chat-events';
 
+const MAX_BATCHES_PER_RUN = 20;
 const MAX_DELIVERY_ATTEMPTS = 5;
 const DELIVERY_BATCH_SIZE = 100;
 const DELIVERY_CONCURRENCY = 10;
-const MAX_BATCHES_PER_RUN = 20;
 
 @Injectable()
 export class NotificationsService implements OnModuleInit, OnModuleDestroy {

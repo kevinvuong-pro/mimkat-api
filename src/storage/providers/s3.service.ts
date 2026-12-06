@@ -5,8 +5,8 @@ import {
   DeleteObjectCommand,
 } from '@aws-sdk/client-s3';
 import { ConfigService } from '@nestjs/config';
-import { Logger, Injectable, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { IStorageService } from '@/storage/interfaces/storage.interface';
+import { Logger, Injectable, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 
 @Injectable()
 export class S3Service implements IStorageService, OnModuleInit, OnModuleDestroy {

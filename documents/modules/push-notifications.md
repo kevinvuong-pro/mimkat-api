@@ -34,13 +34,13 @@ See each repository's `.env.example` for the expected variable names. Push is di
 
 All endpoints require an authenticated session and use the standard success response envelope.
 
-| Method   | Path                                  | Permission                     | Purpose                                                                                                       |
-| -------- | ------------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| `POST`   | `/notifications/devices`              | `notifications/manage_devices` | Upsert the caller's FCM token                                                                                 |
-| `DELETE` | `/notifications/devices`              | `notifications/manage_devices` | Revoke the caller's token                                                                                     |
-| `GET`    | `/notifications?page=1&limit=10`      | `notifications/read`           | Return the caller's paginated inbox                                                                           |
-| `GET`    | `/notifications/unread-count`         | `notifications/read`           | Return `{ unreadCount }` for the caller's unread inbox notifications                                          |
-| `PATCH`  | `/notifications/:notificationId/read` | `notifications/read`           | Mark an owned notification as read                                                                            |
+| Method   | Path                                  | Permission                     | Purpose                                                                                                                                                          |
+| -------- | ------------------------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST`   | `/notifications/devices`              | `notifications/manage_devices` | Upsert the caller's FCM token                                                                                                                                    |
+| `DELETE` | `/notifications/devices`              | `notifications/manage_devices` | Revoke the caller's token                                                                                                                                        |
+| `GET`    | `/notifications?page=1&limit=10`      | `notifications/read`           | Return the caller's paginated inbox                                                                                                                              |
+| `GET`    | `/notifications/unread-count`         | `notifications/read`           | Return `{ unreadCount }` for the caller's unread inbox notifications                                                                                             |
+| `PATCH`  | `/notifications/:notificationId/read` | `notifications/read`           | Mark an owned notification as read                                                                                                                               |
 | `POST`   | `/admin/notifications`                | `notifications/create`         | Send to up to 500 selected active users with `notifications/read`, or all active users with `notifications/read` and a valid FCM session when `userIds` is empty |
 
 Example request to register a browser:

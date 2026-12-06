@@ -52,21 +52,21 @@ npx prisma generate
 All responses use the standard API envelope. Collection endpoints use
 `page`/`limit` and return `{ items, meta }`; `limit` is capped at 100.
 
-| Method | Path                                               | Permission           | Purpose                                                 |
-| ------ | -------------------------------------------------- | -------------------- | ------------------------------------------------------- |
+| Method | Path                                                                | Permission           | Purpose                                                                                    |
+| ------ | ------------------------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------ |
 | GET    | `/chat/conversations?page=1&limit=20&search=...&type=DIRECT\|GROUP` | `chat/read`          | List the caller's conversations (optional `search` and `type` filters, with `unreadCount`) |
-| GET    | `/chat/users?search=...&page=1&limit=20`           | `chat/read`          | Search active users for direct/group chats              |
-| GET    | `/chat/conversations/:id/messages?page=1&limit=20` | `chat/read`          | List newest messages first                              |
-| POST   | `/chat/conversations/:id/read`                     | `chat/read`          | Mark conversation as read (reset `unreadCount` to `0`)  |
-| GET    | `/chat/unread-summary`                             | `chat/read`          | Return unread conversation count and per-thread counts  |
-| POST   | `/chat/conversations/direct`                       | `chat/send`          | Create or return a direct conversation (`targetUserId`) |
-| POST   | `/chat/conversations/groups`                       | `chat/manage_groups` | Create a group (`title`, optional `memberIds`)          |
-| PATCH  | `/chat/conversations/:id`                          | `chat/manage_groups` | Change a group's `title`                                |
-| POST   | `/chat/conversations/:id/members`                  | `chat/manage_groups` | Add `memberIds` to a group                              |
-| DELETE | `/chat/conversations/:id/members/:userId`          | `chat/manage_groups` | Remove a member from a group (blocks self-removal and removing the last member) |
-| DELETE | `/chat/conversations/:id`                          | `chat/manage_groups` | Delete a group and its messages                         |
-| POST   | `/chat/conversations/:id/messages`                 | `chat/send`          | Persist, broadcast, and emit `ChatMessageSentEvent` (`content`) |
-| GET    | `/chat/ice-servers`                                | `chat/call`          | Return WebRTC ICE configuration                         |
+| GET    | `/chat/users?search=...&page=1&limit=20`                            | `chat/read`          | Search active users for direct/group chats                                                 |
+| GET    | `/chat/conversations/:id/messages?page=1&limit=20`                  | `chat/read`          | List newest messages first                                                                 |
+| POST   | `/chat/conversations/:id/read`                                      | `chat/read`          | Mark conversation as read (reset `unreadCount` to `0`)                                     |
+| GET    | `/chat/unread-summary`                                              | `chat/read`          | Return unread conversation count and per-thread counts                                     |
+| POST   | `/chat/conversations/direct`                                        | `chat/send`          | Create or return a direct conversation (`targetUserId`)                                    |
+| POST   | `/chat/conversations/groups`                                        | `chat/manage_groups` | Create a group (`title`, optional `memberIds`)                                             |
+| PATCH  | `/chat/conversations/:id`                                           | `chat/manage_groups` | Change a group's `title`                                                                   |
+| POST   | `/chat/conversations/:id/members`                                   | `chat/manage_groups` | Add `memberIds` to a group                                                                 |
+| DELETE | `/chat/conversations/:id/members/:userId`                           | `chat/manage_groups` | Remove a member from a group (blocks self-removal and removing the last member)            |
+| DELETE | `/chat/conversations/:id`                                           | `chat/manage_groups` | Delete a group and its messages                                                            |
+| POST   | `/chat/conversations/:id/messages`                                  | `chat/send`          | Persist, broadcast, and emit `ChatMessageSentEvent` (`content`)                            |
+| GET    | `/chat/ice-servers`                                                 | `chat/call`          | Return WebRTC ICE configuration                                                            |
 
 Messages are returned newest-first by the API. Clients fetch subsequent pages
 when the message viewport is scrolled to its top and reverse the pages for
@@ -120,7 +120,7 @@ the direct conversation open.
 
 Both `mimkat-client` and `mimkat-admin` use `NEXT_PUBLIC_API_URL` for HTTP and
 Socket.IO. The apps reconnect automatically and fall back to polling, and their
-*Find conversations* dialog searches both people and group chats. Their service
+_Find conversations_ dialog searches both people and group chats. Their service
 workers are unchanged: chat events use a dedicated Socket.IO namespace and do
 not alter FCM push subscriptions or notification handling.
 

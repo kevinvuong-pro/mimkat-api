@@ -1,12 +1,12 @@
 .env
-**/.env
 .git
 dist
 test
 *.log
 .env.*
-**/.env.*
+**/.env
 coverage
+**/.env.*
 documents
 .gitignore
 node_modules

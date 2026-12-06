@@ -231,17 +231,17 @@ công khai thao tác khởi tạo này qua API.
 
 Tất cả endpoint bên dưới đều yêu cầu phiên đăng nhập hợp lệ và quyền tương ứng:
 
-| Phương thức   | Đường dẫn                                      | Quyền                |
-| ------------- | ---------------------------------------------- | -------------------- |
-| GET           | `/admin/rbac/roles`                            | `roles/read`         |
-| POST          | `/admin/rbac/roles`                            | `roles/create`       |
-| PATCH         | `/admin/rbac/roles/:roleId`                    | `roles/update`       |
-| DELETE        | `/admin/rbac/roles/:roleId`                    | `roles/delete`       |
-| GET           | `/admin/rbac/permissions`                      | `permissions/read`   |
-| POST          | `/admin/rbac/permissions`                      | `permissions/manage` |
-| PATCH, DELETE | `/admin/rbac/permissions/:permissionId`        | `permissions/manage` |
+| Phương thức   | Đường dẫn                                                           | Quyền                |
+| ------------- | ------------------------------------------------------------------- | -------------------- |
+| GET           | `/admin/rbac/roles`                                                 | `roles/read`         |
+| POST          | `/admin/rbac/roles`                                                 | `roles/create`       |
+| PATCH         | `/admin/rbac/roles/:roleId`                                         | `roles/update`       |
+| DELETE        | `/admin/rbac/roles/:roleId`                                         | `roles/delete`       |
+| GET           | `/admin/rbac/permissions`                                           | `permissions/read`   |
+| POST          | `/admin/rbac/permissions`                                           | `permissions/manage` |
+| PATCH, DELETE | `/admin/rbac/permissions/:permissionId`                             | `permissions/manage` |
 | GET           | `/admin/rbac/users?search=...&isActive=true\|false&page=1&limit=10` | `users/read`         |
-| PUT           | `/admin/rbac/users/:userId/roles`              | `users/assign_roles` |
+| PUT           | `/admin/rbac/users/:userId/roles`                                   | `users/assign_roles` |
 
 Ba endpoint GET danh sách roles, permissions và users đều hỗ trợ `page` và
 `limit`. `page` mặc định là `1`, `limit` mặc định là `10` và được giới hạn tối

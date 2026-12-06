@@ -6,21 +6,21 @@ import {
   SubscribeMessage,
   WebSocketGateway,
 } from '@nestjs/websockets';
-import { Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import type { Socket, Server, Namespace } from 'socket.io';
+import { Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 
-import { ChatService } from '@/chat/chat.service';
-import { RbacService } from '@/rbac/rbac.service';
-import { PrismaService } from '@/prisma/prisma.service';
-import { PresenceService } from '@/chat/presence.service';
-import { ChatEvents, ChatMessageSentEvent } from '@/chat/chat-events';
 import {
   SessionEvents,
   SessionRevokedEvent,
   type SessionRevokedPayload,
 } from '@/common/events/session-events';
+import { ChatService } from '@/chat/chat.service';
+import { RbacService } from '@/rbac/rbac.service';
+import { PrismaService } from '@/prisma/prisma.service';
+import { PresenceService } from '@/chat/presence.service';
+import { ChatEvents, ChatMessageSentEvent } from '@/chat/chat-events';
 
 interface SocketIdentity {
   exp: number;

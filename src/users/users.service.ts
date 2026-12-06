@@ -11,9 +11,9 @@ import { ConfigService } from '@nestjs/config';
 
 import { createPaginatedData } from '@/common/utils';
 import { PrismaService } from '@/prisma/prisma.service';
-import { SessionEvents, SessionRevokedEvent } from '@/common/events/session-events';
 import { StorageService } from '@/storage/storage.service';
 import { UpdateProfileDto } from '@/users/dto/update-profile.dto';
+import { SessionEvents, SessionRevokedEvent } from '@/common/events/session-events';
 import { ImageProcessingService } from '@/image-processing/image-processing.service';
 
 @Injectable()

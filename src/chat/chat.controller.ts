@@ -10,7 +10,6 @@ import {
   Controller,
 } from '@nestjs/common';
 
-import { ConversationType } from '@/generated/prisma/client';
 import {
   SendChatMessageDto,
   AddConversationMembersDto,
@@ -21,6 +20,7 @@ import {
 import { ChatGateway } from '@/chat/chat.gateway';
 import { ChatService } from '@/chat/chat.service';
 import { RbacGuard } from '@/common/guards/rbac.guard';
+import { ConversationType } from '@/generated/prisma/client';
 import { ChatEvents, ChatMessageSentEvent } from '@/chat/chat-events';
 import { getPaginationParams } from '@/common/utils/pagination.util';
 import { CurrentUser, type UserPayload, RequirePermission } from '@/common/decorators';
