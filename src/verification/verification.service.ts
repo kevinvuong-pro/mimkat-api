@@ -16,7 +16,10 @@ export class VerificationService {
   ) {}
 
   async verifyEmail(token: string) {
-    const tokenDigest = crypto.createHash('sha256').update(token).digest('hex');
+    if (typeof token !== 'string' || !token.trim()) {
+      throw new BadRequestException('Invalid or expired verification token');
+    }
+    const tokenDigest = crypto.createHash('sha256').update(token.trim()).digest('hex');
     const user = await this.prisma.user.findUnique({
       where: {
         verificationTokenDigest: tokenDigest,
@@ -44,11 +47,11 @@ export class VerificationService {
   }
 
   async resendVerificationEmail(email: string, frontendUrl: string) {
-    const user = await this.prisma.user.findUnique({ where: { email } });
+    const normalizedEmail = email.trim().toLowerCase();
+    const user = await this.prisma.user.findUnique({ where: { email: normalizedEmail } });
 
-    if (!user) throw new BadRequestException('User not found');
-
-    if (user.isEmailVerified) throw new BadRequestException('Email is already verified');
+    // Return silently to prevent account / verification status enumeration
+    if (!user || user.isEmailVerified || !user.isActive) return;
 
     // Generate new verification token
     const verificationToken = crypto.randomBytes(32).toString('hex');
@@ -70,24 +73,16 @@ export class VerificationService {
     });
 
     // Send verification email
-    await this.mailService.sendVerificationEmail(email, verificationToken, frontendUrl);
+    await this.mailService.sendVerificationEmail(normalizedEmail, verificationToken, frontendUrl);
   }
 
   async forgotPassword(email: string, frontendUrl: string) {
-    const user = await this.prisma.user.findUnique({ where: { email } });
+    const normalizedEmail = email.trim().toLowerCase();
+    const user = await this.prisma.user.findUnique({ where: { email: normalizedEmail } });
 
-    // Don't reveal if user exists or not (security best practice)
-    // Only allow password reset for accounts that have password capability
-    if (!user) {
-      throw new BadRequestException(
-        'If an account with that email exists, we sent a password reset link.',
-      );
-    }
-
-    if (!user.password) {
-      throw new BadRequestException(
-        'If an account with that email exists, we sent a password reset link.',
-      );
+    // Don't reveal if user exists or not (security best practice): return HTTP 200 silently
+    if (!user || !user.password || !user.isActive) {
+      return;
     }
 
     // Generate password reset token

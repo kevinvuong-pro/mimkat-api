@@ -248,6 +248,8 @@ export class UsersService {
     return createPaginatedData(sessionDtos, total, page, limit);
   }
 
+  private readonly geocodeCache = new Map<string, { value: string; expiresAt: number }>();
+
   async updateCurrentSessionLocation(
     userId: string,
     sessionId: string,
@@ -256,10 +258,17 @@ export class UsersService {
   ) {
     const session = await this.prisma.session.findFirst({
       where: { id: sessionId, userId },
-      select: { id: true },
+      select: { id: true, latitude: true, longitude: true, location: true },
     });
 
     if (!session) throw new NotFoundException('Session not found');
+
+    const isUnchanged =
+      session.latitude !== null &&
+      session.longitude !== null &&
+      Math.abs(session.latitude - latitude) < 0.001 &&
+      Math.abs(session.longitude - longitude) < 0.001;
+    if (isUnchanged && session.location) return;
 
     const location =
       (await this.reverseGeocode(latitude, longitude)) ?? `${latitude}, ${longitude}`;
@@ -275,6 +284,12 @@ export class UsersService {
   }
 
   private async reverseGeocode(latitude: number, longitude: number): Promise<string | null> {
+    const cacheKey = `${latitude.toFixed(3)},${longitude.toFixed(3)}`;
+    const cached = this.geocodeCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.value;
+    }
+
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 5_000);
     const params = new URLSearchParams({
@@ -321,10 +336,22 @@ export class UsersService {
       const country = typeof address?.country === 'string' ? address.country : undefined;
       const location = [locality, country].filter(Boolean).join(', ');
 
-      if (location) return location;
-
       const displayName = 'display_name' in data ? data.display_name : undefined;
-      return typeof displayName === 'string' && displayName.length > 0 ? displayName : null;
+      const resolved =
+        location ||
+        (typeof displayName === 'string' && displayName.length > 0 ? displayName : null);
+
+      if (resolved) {
+        if (this.geocodeCache.size >= 500) {
+          const oldestKey = this.geocodeCache.keys().next().value;
+          if (oldestKey) this.geocodeCache.delete(oldestKey);
+        }
+        this.geocodeCache.set(cacheKey, {
+          value: resolved,
+          expiresAt: Date.now() + 24 * 60 * 60 * 1000,
+        });
+      }
+      return resolved;
     } catch (error) {
       this.logger.warn(
         `Unable to reverse-geocode session coordinates: ${

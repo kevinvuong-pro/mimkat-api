@@ -114,6 +114,7 @@ export class UsersController {
   }
 
   @Put('sessions/current/location')
+  @Throttle({ default: { limit: 2, ttl: 60000 } })
   @HttpCode(HttpStatus.OK)
   updateCurrentSessionLocation(
     @CurrentUser() user: UserPayload,

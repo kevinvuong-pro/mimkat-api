@@ -1,5 +1,8 @@
 import { Matches, IsString, MaxLength, MinLength, IsOptional } from 'class-validator';
 
+const RESERVED_USERNAMES_REGEX =
+  /^(?!(?:me|api|auth|home|null|admin|login|avatar|health|sessions|password|messages|register|undefined|notifications|access-control|verify-email|reset-password|forgot-password)$)[a-zA-Z0-9]([._](?![._])|[a-zA-Z0-9]){1,18}[a-zA-Z0-9]$/i;
+
 export class UpdateProfileDto {
   @IsString()
   @IsOptional()
@@ -21,9 +24,9 @@ export class UpdateProfileDto {
   @IsOptional()
   @MaxLength(20, { message: 'Username must not exceed 20 characters' })
   @MinLength(3, { message: 'Username must be at least 3 characters long' })
-  @Matches(/^[a-zA-Z0-9]([._](?![._])|[a-zA-Z0-9]){1,18}[a-zA-Z0-9]$/, {
+  @Matches(RESERVED_USERNAMES_REGEX, {
     message:
-      'Username must start and end with a letter or number, contain only letters, numbers, dots, and underscores, and cannot have consecutive special characters',
+      'Username is reserved or invalid. Must start and end with a letter or number, contain only letters, numbers, dots, and underscores, and cannot have consecutive special characters',
   })
   username?: string;
 }

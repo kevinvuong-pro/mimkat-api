@@ -28,22 +28,33 @@ export class AuthService {
     private mailQueueService: MailQueueService,
   ) {}
 
+  private static readonly DUMMY_PASSWORD_HASH =
+    '$2b$12$C6UzMDM.H6dfI/f/IKxGhu6yN3Y3H/2xN5M9s3vH8K2xP1Q2R3S4T';
+
+  private normalizeEmail(email: string): string {
+    return email.trim().toLowerCase();
+  }
+
   private async generateTokens(userId: string, sessionId: string) {
-    const payload = { sub: userId, sessionId };
+    const accessToken = await this.jwtService.signAsync(
+      { sub: userId, sessionId, jti: crypto.randomUUID() },
+      {
+        secret: process.env.JWT_SECRET,
+        expiresIn: this.msToJwtExpirationString(
+          AUTH_CONSTANTS.ACCESS_TOKEN_EXPIRATION,
+        ) as `${number}${'d' | 'h' | 'm' | 's'}`,
+      },
+    );
 
-    const accessToken = await this.jwtService.signAsync(payload, {
-      secret: process.env.JWT_SECRET,
-      expiresIn: this.msToJwtExpirationString(
-        AUTH_CONSTANTS.ACCESS_TOKEN_EXPIRATION,
-      ) as `${number}${'d' | 'h' | 'm' | 's'}`,
-    });
-
-    const refreshToken = await this.jwtService.signAsync(payload, {
-      secret: process.env.JWT_REFRESH_SECRET,
-      expiresIn: this.msToJwtExpirationString(
-        AUTH_CONSTANTS.REFRESH_TOKEN_EXPIRATION,
-      ) as `${number}${'d' | 'h' | 'm' | 's'}`,
-    });
+    const refreshToken = await this.jwtService.signAsync(
+      { sub: userId, sessionId, jti: crypto.randomUUID() },
+      {
+        secret: process.env.JWT_REFRESH_SECRET,
+        expiresIn: this.msToJwtExpirationString(
+          AUTH_CONSTANTS.REFRESH_TOKEN_EXPIRATION,
+        ) as `${number}${'d' | 'h' | 'm' | 's'}`,
+      },
+    );
 
     return {
       accessToken,
@@ -158,7 +169,8 @@ export class AuthService {
   }
 
   async register(registerDto: RegisterDto, frontendUrl: string) {
-    const { email, password } = registerDto;
+    const email = this.normalizeEmail(registerDto.email);
+    const { password } = registerDto;
     const requiresEmailVerification =
       process.env.REQUIRE_EMAIL_VERIFICATION_FEATURE?.toLowerCase() !== 'false';
 
@@ -220,18 +232,20 @@ export class AuthService {
   }
 
   async login(loginDto: LoginDto, deviceInfo?: DeviceInfo) {
-    const { email, password } = loginDto;
+    const email = this.normalizeEmail(loginDto.email);
+    const { password } = loginDto;
 
     // Find user by email
     const user = await this.prisma.user.findUnique({ where: { email } });
 
-    if (!user) throw new UnauthorizedException('Invalid email or password');
+    // Always run bcrypt.compare to prevent timing/account enumeration before status checks
+    const isPasswordValid = await bcrypt.compare(
+      password,
+      user?.password ?? AuthService.DUMMY_PASSWORD_HASH,
+    );
 
-    // Check if user has a password
-    if (!user.password) {
-      throw new UnauthorizedException(
-        'This account does not have a password set. Please use Google login or reset your password.',
-      );
+    if (!user || !user.password || !isPasswordValid) {
+      throw new UnauthorizedException('Invalid email or password');
     }
 
     // Check if email is verified
@@ -243,11 +257,6 @@ export class AuthService {
 
     // Check if user is active
     if (!user.isActive) throw new UnauthorizedException('Account has been disabled');
-
-    // Compare password
-    const isPasswordValid = await bcrypt.compare(password, user.password);
-
-    if (!isPasswordValid) throw new UnauthorizedException('Invalid email or password');
 
     // Check session limit
     await this.enforceSessionLimit(user.id);
@@ -324,9 +333,9 @@ export class AuthService {
       10,
     );
 
-    // Update session with new hashed refresh token
-    await this.prisma.session.update({
-      where: { id: tokenRecord.id },
+    // Atomically rotate refresh token (CAS on previous hash to prevent concurrent replay)
+    const rotated = await this.prisma.session.updateMany({
+      where: { id: tokenRecord.id, refreshTokenHash: tokenRecord.refreshTokenHash },
       data: {
         lastUsedAt: new Date(),
         refreshTokenHash: hashedRefreshToken,
@@ -340,6 +349,11 @@ export class AuthService {
         }),
       },
     });
+    if (rotated.count !== 1) {
+      await this.prisma.session.deleteMany({ where: { id: tokenRecord.id } });
+      SessionEvents.emit(SessionRevokedEvent, { sessionIds: [tokenRecord.id] });
+      throw new UnauthorizedException('Refresh token reuse detected');
+    }
 
     // Return tokens in response body for localStorage storage
     return {
@@ -351,9 +365,11 @@ export class AuthService {
   async googleLogin(googleUser: GoogleAuthDto, deviceInfo?: DeviceInfo) {
     if (!googleUser) throw new BadRequestException('No user from Google');
 
+    const normalizedEmail = this.normalizeEmail(googleUser.email);
+
     // Check if user exists with Google ID or email
     let user = await this.prisma.user.findFirst({
-      where: { OR: [{ googleId: googleUser.googleId }, { email: googleUser.email }] },
+      where: { OR: [{ googleId: googleUser.googleId }, { email: normalizedEmail }] },
     });
 
     const googleFullName = `${googleUser.firstName || ''} ${googleUser.lastName || ''}`.trim();
@@ -394,7 +410,7 @@ export class AuthService {
         data: {
           password: null,
           isEmailVerified: true, // Google accounts are pre-verified
-          email: googleUser.email,
+          email: normalizedEmail,
           fullName: googleFullName,
           avatar: googleUser.avatar,
           googleId: googleUser.googleId,
