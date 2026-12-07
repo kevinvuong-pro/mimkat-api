@@ -1,14 +1,21 @@
+import { validate } from 'class-validator';
 import { ConfigService } from '@nestjs/config';
+import { plainToInstance } from 'class-transformer';
 import { Test, TestingModule } from '@nestjs/testing';
 
 import { UsersService } from '@/users/users.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { StorageService } from '@/storage/storage.service';
+import { UpdateProfileDto } from '@/users/dto/update-profile.dto';
 import { ImageProcessingService } from '@/image-processing/image-processing.service';
 
 describe('UsersService session location', () => {
   let usersService: UsersService;
   const prisma = {
+    user: {
+      findUnique: jest.fn(),
+      update: jest.fn(),
+    },
     session: {
       findFirst: jest.fn(),
       findMany: jest.fn(),
@@ -114,6 +121,55 @@ describe('UsersService session location', () => {
         },
       ],
       meta: { total: 1 },
+    });
+  });
+
+  describe('updateProfile', () => {
+    it('allows clearing fullName, username, and phoneNumber via empty strings in DTO', async () => {
+      const dto = plainToInstance(UpdateProfileDto, {
+        fullName: '',
+        username: '',
+        phoneNumber: '',
+      });
+
+      const errors = await validate(dto);
+      expect(errors).toHaveLength(0);
+      expect(dto).toEqual({
+        fullName: null,
+        username: null,
+        phoneNumber: null,
+      });
+    });
+
+    it('still rejects invalid non-empty username and phoneNumber in DTO', async () => {
+      const dto = plainToInstance(UpdateProfileDto, {
+        username: 'ab',
+        phoneNumber: '123',
+      });
+
+      const errors = await validate(dto);
+      expect(errors.map((e) => e.property).sort()).toEqual(['phoneNumber', 'username']);
+    });
+
+    it('normalizes empty profile fields to null when updating user', async () => {
+      prisma.user.findUnique.mockResolvedValue({ id: 'user-id', username: 'old_name' });
+      prisma.user.update.mockResolvedValue({});
+
+      await usersService.updateProfile('user-id', {
+        fullName: '',
+        username: '',
+        phoneNumber: '',
+      });
+
+      expect(prisma.user.findUnique).toHaveBeenCalledTimes(1);
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: 'user-id' },
+        data: {
+          fullName: null,
+          username: null,
+          phoneNumber: null,
+        },
+      });
     });
   });
 });

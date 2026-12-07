@@ -155,11 +155,16 @@ export class UsersService {
 
     if (!user) throw new NotFoundException('User not found');
 
+    const normalizedPhoneNumber =
+      updateProfileDto.phoneNumber === '' ? null : updateProfileDto.phoneNumber;
+    const normalizedUsername = updateProfileDto.username === '' ? null : updateProfileDto.username;
+    const normalizedFullName = updateProfileDto.fullName === '' ? null : updateProfileDto.fullName;
+
     // Check if username is being updated and if it's already taken
-    if (updateProfileDto.username && updateProfileDto.username !== user.username) {
+    if (normalizedUsername && normalizedUsername !== user.username) {
       const existingUser = await this.prisma.user.findUnique({
-        where: { username: updateProfileDto.username },
         select: { id: true },
+        where: { username: normalizedUsername },
       });
 
       if (existingUser) throw new ConflictException('Username is already taken');
@@ -170,14 +175,14 @@ export class UsersService {
       await this.prisma.user.update({
         where: { id: userId },
         data: {
-          ...(updateProfileDto.username !== undefined && {
-            username: updateProfileDto.username,
+          ...(normalizedUsername !== undefined && {
+            username: normalizedUsername,
           }),
-          ...(updateProfileDto.fullName !== undefined && {
-            fullName: updateProfileDto.fullName,
+          ...(normalizedFullName !== undefined && {
+            fullName: normalizedFullName,
           }),
-          ...(updateProfileDto.phoneNumber !== undefined && {
-            phoneNumber: updateProfileDto.phoneNumber,
+          ...(normalizedPhoneNumber !== undefined && {
+            phoneNumber: normalizedPhoneNumber,
           }),
         },
       });
