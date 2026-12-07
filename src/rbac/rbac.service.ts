@@ -18,9 +18,17 @@ type PermissionCode = `${string}/${string}`;
 type RbacDatabase = Prisma.TransactionClient | PrismaService;
 
 const SYSTEM_ADMIN_ROLE_NAME = 'system-admin';
+const ROLE_PERMISSIONS_INCLUDE = {
+  permissions: { include: { permission: { select: { resource: true, action: true } } } },
+} as const;
 
 const permissionCode = (resource: string, action: string): PermissionCode =>
   `${resource}/${action}`;
+
+const extractRolePermissionCodes = (role: {
+  permissions: { permission: { resource: string; action: string } }[];
+}): PermissionCode[] =>
+  role.permissions.map(({ permission }) => permissionCode(permission.resource, permission.action));
 
 const matchesPermission = (grants: Set<string>, resource: string, action: string) =>
   grants.has('*/*') ||
@@ -181,114 +189,106 @@ export class RbacService {
   }
 
   async createRole(actorId: string, dto: CreateRoleDto) {
-    return this.withSerializableTransaction(async (transaction) => {
-      const actorGrants = await this.getActorGrants(actorId, transaction);
-      this.assertGrantsHavePermission(actorGrants, 'roles', 'create');
-      if (await transaction.role.findUnique({ where: { name: dto.name }, select: { id: true } })) {
-        throw new ConflictException('Role name already exists');
-      }
+    return this.withAuthorizedTransaction(
+      actorId,
+      'roles',
+      'create',
+      async (transaction, actorGrants) => {
+        if (
+          await transaction.role.findUnique({ where: { name: dto.name }, select: { id: true } })
+        ) {
+          throw new ConflictException('Role name already exists');
+        }
 
-      await this.assertPermissionIdsCanBeGranted(actorGrants, dto.permissionIds, transaction);
+        await this.assertPermissionIdsCanBeGranted(actorGrants, dto.permissionIds, transaction);
 
-      return transaction.role.create({
-        data: {
-          name: dto.name,
-          description: dto.description,
-          permissions: {
-            create: dto.permissionIds.map((permissionId) => ({
-              permission: { connect: { id: permissionId } },
-            })),
+        return transaction.role.create({
+          data: {
+            name: dto.name,
+            description: dto.description,
+            permissions: {
+              create: dto.permissionIds.map((permissionId) => ({
+                permission: { connect: { id: permissionId } },
+              })),
+            },
           },
-        },
-        include: { permissions: { include: { permission: true } } },
-      });
-    });
+          include: { permissions: { include: { permission: true } } },
+        });
+      },
+    );
   }
 
   async updateRole(actorId: string, roleId: string, dto: UpdateRoleDto) {
-    return this.withSerializableTransaction(async (transaction) => {
-      const actorGrants = await this.getActorGrants(actorId, transaction);
-      this.assertGrantsHavePermission(actorGrants, 'roles', 'update');
-      const role = await transaction.role.findUnique({
-        where: { id: roleId },
-        include: {
-          permissions: { include: { permission: { select: { resource: true, action: true } } } },
-        },
-      });
-      if (!role) throw new NotFoundException('Role not found');
-      if (role.name === SYSTEM_ADMIN_ROLE_NAME) {
-        throw new ConflictException('The system-admin role cannot be changed');
-      }
-      this.assertGrantsCanGrantCodes(
-        actorGrants,
-        role.permissions.map(({ permission }) =>
-          permissionCode(permission.resource, permission.action),
-        ),
-      );
-      if (role.isSystem && !matchesPermission(actorGrants, '*', '*')) {
-        throw new ForbiddenException('System roles can only be changed by a system admin');
-      }
-      if (role.isSystem && dto.name && dto.name !== role.name) {
-        throw new ConflictException('System role names cannot be changed');
-      }
-      if (dto.name && dto.name !== role.name) {
-        const existing = await transaction.role.findUnique({
-          where: { name: dto.name },
-          select: { id: true },
+    return this.withAuthorizedTransaction(
+      actorId,
+      'roles',
+      'update',
+      async (transaction, actorGrants) => {
+        const role = await transaction.role.findUnique({
+          where: { id: roleId },
+          include: ROLE_PERMISSIONS_INCLUDE,
         });
-        if (existing) throw new ConflictException('Role name already exists');
-      }
-      if (dto.permissionIds) {
-        await this.assertPermissionIdsCanBeGranted(actorGrants, dto.permissionIds, transaction);
-      }
-
-      if (dto.permissionIds) {
-        await transaction.rolePermission.deleteMany({ where: { roleId } });
-        if (dto.permissionIds.length) {
-          await transaction.rolePermission.createMany({
-            data: dto.permissionIds.map((permissionId) => ({ roleId, permissionId })),
-          });
+        if (!role) throw new NotFoundException('Role not found');
+        if (role.name === SYSTEM_ADMIN_ROLE_NAME) {
+          throw new ConflictException('The system-admin role cannot be changed');
         }
-      }
+        this.assertGrantsCanGrantCodes(actorGrants, extractRolePermissionCodes(role));
+        if (role.isSystem && !matchesPermission(actorGrants, '*', '*')) {
+          throw new ForbiddenException('System roles can only be changed by a system admin');
+        }
+        if (role.isSystem && dto.name && dto.name !== role.name) {
+          throw new ConflictException('System role names cannot be changed');
+        }
+        if (dto.name && dto.name !== role.name) {
+          const existing = await transaction.role.findUnique({
+            where: { name: dto.name },
+            select: { id: true },
+          });
+          if (existing) throw new ConflictException('Role name already exists');
+        }
+        if (dto.permissionIds) {
+          await this.assertPermissionIdsCanBeGranted(actorGrants, dto.permissionIds, transaction);
+          await transaction.rolePermission.deleteMany({ where: { roleId } });
+          if (dto.permissionIds.length) {
+            await transaction.rolePermission.createMany({
+              data: dto.permissionIds.map((permissionId) => ({ roleId, permissionId })),
+            });
+          }
+        }
 
-      return transaction.role.update({
-        where: { id: roleId },
-        data: {
-          ...(dto.name !== undefined && { name: dto.name }),
-          ...(dto.description !== undefined && { description: dto.description }),
-        },
-        include: { permissions: { include: { permission: true } } },
-      });
-    });
+        return transaction.role.update({
+          where: { id: roleId },
+          data: {
+            ...(dto.name !== undefined && { name: dto.name }),
+            ...(dto.description !== undefined && { description: dto.description }),
+          },
+          include: { permissions: { include: { permission: true } } },
+        });
+      },
+    );
   }
 
   async deleteRole(actorId: string, roleId: string) {
-    await this.withSerializableTransaction(async (transaction) => {
-      const actorGrants = await this.getActorGrants(actorId, transaction);
-      this.assertGrantsHavePermission(actorGrants, 'roles', 'delete');
-      const role = await transaction.role.findUnique({
-        where: { id: roleId },
-        include: {
-          permissions: { include: { permission: { select: { resource: true, action: true } } } },
-        },
-      });
-      if (!role) throw new NotFoundException('Role not found');
-      this.assertGrantsCanGrantCodes(
-        actorGrants,
-        role.permissions.map(({ permission }) =>
-          permissionCode(permission.resource, permission.action),
-        ),
-      );
-      if (role.isSystem) throw new ConflictException('System roles cannot be deleted');
+    await this.withAuthorizedTransaction(
+      actorId,
+      'roles',
+      'delete',
+      async (transaction, actorGrants) => {
+        const role = await transaction.role.findUnique({
+          where: { id: roleId },
+          include: ROLE_PERMISSIONS_INCLUDE,
+        });
+        if (!role) throw new NotFoundException('Role not found');
+        this.assertGrantsCanGrantCodes(actorGrants, extractRolePermissionCodes(role));
+        if (role.isSystem) throw new ConflictException('System roles cannot be deleted');
 
-      await transaction.role.delete({ where: { id: roleId } });
-    });
+        await transaction.role.delete({ where: { id: roleId } });
+      },
+    );
   }
 
   async createPermission(actorId: string, dto: CreatePermissionDto) {
-    return this.withSerializableTransaction(async (transaction) => {
-      const actorGrants = await this.getActorGrants(actorId, transaction);
-      this.assertGrantsHavePermission(actorGrants, 'permissions', 'manage');
+    return this.withAuthorizedTransaction(actorId, 'permissions', 'manage', async (transaction) => {
       const existing = await transaction.permission.findUnique({
         where: { resource_action: { resource: dto.resource, action: dto.action } },
         select: { id: true },
@@ -300,155 +300,144 @@ export class RbacService {
   }
 
   async updatePermission(actorId: string, permissionId: string, dto: UpdatePermissionDto) {
-    return this.withSerializableTransaction(async (transaction) => {
-      const actorGrants = await this.getActorGrants(actorId, transaction);
-      this.assertGrantsHavePermission(actorGrants, 'permissions', 'manage');
-      const permission = await transaction.permission.findUnique({ where: { id: permissionId } });
-      if (!permission) throw new NotFoundException('Permission not found');
+    return this.withAuthorizedTransaction(
+      actorId,
+      'permissions',
+      'manage',
+      async (transaction, actorGrants) => {
+        const permission = await transaction.permission.findUnique({ where: { id: permissionId } });
+        if (!permission) throw new NotFoundException('Permission not found');
 
-      const usedBySystemRole = await transaction.rolePermission.findFirst({
-        where: { permissionId, role: { isSystem: true } },
-        select: { permissionId: true },
-      });
-      if (usedBySystemRole) {
-        throw new ConflictException('Permissions assigned to system roles cannot be changed');
-      }
+        await this.assertPermissionNotUsedBySystemRole(
+          permissionId,
+          'Permissions assigned to system roles cannot be changed',
+          transaction,
+        );
 
-      await this.assertPermissionUsageCanBeManaged(actorGrants, permissionId, transaction);
-      const resource = dto.resource ?? permission.resource;
-      const action = dto.action ?? permission.action;
-      if (resource !== permission.resource || action !== permission.action) {
-        this.assertGrantsCanGrantCodes(actorGrants, [permissionCode(resource, action)]);
-      }
-      const duplicate = await transaction.permission.findUnique({
-        where: { resource_action: { resource, action } },
-        select: { id: true },
-      });
-      if (duplicate && duplicate.id !== permissionId) {
-        throw new ConflictException('Permission already exists');
-      }
+        await this.assertPermissionUsageCanBeManaged(actorGrants, permissionId, transaction);
+        const resource = dto.resource ?? permission.resource;
+        const action = dto.action ?? permission.action;
+        if (resource !== permission.resource || action !== permission.action) {
+          this.assertGrantsCanGrantCodes(actorGrants, [permissionCode(resource, action)]);
+        }
+        const duplicate = await transaction.permission.findUnique({
+          where: { resource_action: { resource, action } },
+          select: { id: true },
+        });
+        if (duplicate && duplicate.id !== permissionId) {
+          throw new ConflictException('Permission already exists');
+        }
 
-      return transaction.permission.update({
-        where: { id: permissionId },
-        data: {
-          ...(dto.resource !== undefined && { resource: dto.resource }),
-          ...(dto.action !== undefined && { action: dto.action }),
-          ...(dto.description !== undefined && { description: dto.description }),
-        },
-      });
-    });
+        return transaction.permission.update({
+          where: { id: permissionId },
+          data: {
+            ...(dto.resource !== undefined && { resource: dto.resource }),
+            ...(dto.action !== undefined && { action: dto.action }),
+            ...(dto.description !== undefined && { description: dto.description }),
+          },
+        });
+      },
+    );
   }
 
   async deletePermission(actorId: string, permissionId: string) {
-    await this.withSerializableTransaction(async (transaction) => {
-      const actorGrants = await this.getActorGrants(actorId, transaction);
-      this.assertGrantsHavePermission(actorGrants, 'permissions', 'manage');
-      const permission = await transaction.permission.findUnique({
-        where: { id: permissionId },
-        select: { id: true },
-      });
-      if (!permission) throw new NotFoundException('Permission not found');
+    await this.withAuthorizedTransaction(
+      actorId,
+      'permissions',
+      'manage',
+      async (transaction, actorGrants) => {
+        const permission = await transaction.permission.findUnique({
+          where: { id: permissionId },
+          select: { id: true },
+        });
+        if (!permission) throw new NotFoundException('Permission not found');
 
-      const usedBySystemRole = await transaction.rolePermission.findFirst({
-        where: { permissionId, role: { isSystem: true } },
-        select: { permissionId: true },
-      });
-      if (usedBySystemRole) {
-        throw new ConflictException('Permissions assigned to system roles cannot be deleted');
-      }
+        await this.assertPermissionNotUsedBySystemRole(
+          permissionId,
+          'Permissions assigned to system roles cannot be deleted',
+          transaction,
+        );
 
-      await this.assertPermissionUsageCanBeManaged(actorGrants, permissionId, transaction);
-      await transaction.permission.delete({ where: { id: permissionId } });
-    });
+        await this.assertPermissionUsageCanBeManaged(actorGrants, permissionId, transaction);
+        await transaction.permission.delete({ where: { id: permissionId } });
+      },
+    );
   }
 
   async assignUserRoles(actorId: string, userId: string, dto: AssignUserRolesDto) {
-    return this.withSerializableTransaction(async (transaction) => {
-      const actorGrants = await this.getActorGrants(actorId, transaction);
-      this.assertGrantsHavePermission(actorGrants, 'users', 'assign_roles');
-      const userExists = await transaction.user.findUnique({
-        where: { id: userId },
-        select: { id: true },
-      });
-      if (!userExists) throw new NotFoundException('User not found');
-
-      const roles = await transaction.role.findMany({
-        where: { id: { in: dto.roleIds } },
-        include: {
-          permissions: { include: { permission: { select: { resource: true, action: true } } } },
-        },
-      });
-      if (roles.length !== dto.roleIds.length) {
-        throw new NotFoundException('One or more roles not found');
-      }
-      if (
-        roles.some(
-          (role) =>
-            role.permissions.some(
-              ({ permission }) => permission.resource === '*' && permission.action === '*',
-            ) &&
-            (!role.isSystem || role.name !== SYSTEM_ADMIN_ROLE_NAME),
-        )
-      ) {
-        throw new ConflictException('Full system access is reserved for the system-admin role');
-      }
-
-      const currentRoles = await transaction.userRole.findMany({
-        where: { userId },
-        include: {
-          role: {
-            include: {
-              permissions: {
-                include: { permission: { select: { resource: true, action: true } } },
-              },
-            },
-          },
-        },
-      });
-      const currentPermissionCodes = currentRoles.flatMap(({ role }) =>
-        role.permissions.map(({ permission }) =>
-          permissionCode(permission.resource, permission.action),
-        ),
-      );
-      this.assertGrantsCanGrantCodes(actorGrants, currentPermissionCodes);
-
-      const assignedPermissions = roles.flatMap((role) =>
-        role.permissions.map(({ permission }) =>
-          permissionCode(permission.resource, permission.action),
-        ),
-      );
-      this.assertGrantsCanGrantCodes(actorGrants, assignedPermissions);
-
-      const systemAdminRole = await transaction.role.findUnique({
-        select: { id: true },
-        where: { name: SYSTEM_ADMIN_ROLE_NAME },
-      });
-      if (systemAdminRole && !dto.roleIds.includes(systemAdminRole.id)) {
-        const currentlySystemAdmin = await transaction.userRole.findUnique({
-          select: { userId: true },
-          where: { userId_roleId: { userId, roleId: systemAdminRole.id } },
+    return this.withAuthorizedTransaction(
+      actorId,
+      'users',
+      'assign_roles',
+      async (transaction, actorGrants) => {
+        const userExists = await transaction.user.findUnique({
+          where: { id: userId },
+          select: { id: true },
         });
-        if (currentlySystemAdmin) {
-          const remainingAdmins = await transaction.userRole.count({
-            where: { roleId: systemAdminRole.id, user: { isActive: true } },
+        if (!userExists) throw new NotFoundException('User not found');
+
+        const roles = await transaction.role.findMany({
+          where: { id: { in: dto.roleIds } },
+          include: ROLE_PERMISSIONS_INCLUDE,
+        });
+        if (roles.length !== dto.roleIds.length) {
+          throw new NotFoundException('One or more roles not found');
+        }
+        if (
+          roles.some(
+            (role) =>
+              role.permissions.some(
+                ({ permission }) => permission.resource === '*' && permission.action === '*',
+              ) &&
+              (!role.isSystem || role.name !== SYSTEM_ADMIN_ROLE_NAME),
+          )
+        ) {
+          throw new ConflictException('Full system access is reserved for the system-admin role');
+        }
+
+        const currentRoles = await transaction.userRole.findMany({
+          where: { userId },
+          include: { role: { include: ROLE_PERMISSIONS_INCLUDE } },
+        });
+        const currentPermissionCodes = currentRoles.flatMap(({ role }) =>
+          extractRolePermissionCodes(role),
+        );
+        this.assertGrantsCanGrantCodes(actorGrants, currentPermissionCodes);
+
+        const assignedPermissions = roles.flatMap((role) => extractRolePermissionCodes(role));
+        this.assertGrantsCanGrantCodes(actorGrants, assignedPermissions);
+
+        const systemAdminRole = await transaction.role.findUnique({
+          select: { id: true },
+          where: { name: SYSTEM_ADMIN_ROLE_NAME },
+        });
+        if (systemAdminRole && !dto.roleIds.includes(systemAdminRole.id)) {
+          const currentlySystemAdmin = await transaction.userRole.findUnique({
+            select: { userId: true },
+            where: { userId_roleId: { userId, roleId: systemAdminRole.id } },
           });
-          if (remainingAdmins <= 1) {
-            throw new ConflictException('At least one system admin must remain assigned');
+          if (currentlySystemAdmin) {
+            const remainingAdmins = await transaction.userRole.count({
+              where: { roleId: systemAdminRole.id, user: { isActive: true } },
+            });
+            if (remainingAdmins <= 1) {
+              throw new ConflictException('At least one system admin must remain assigned');
+            }
           }
         }
-      }
 
-      await transaction.userRole.deleteMany({ where: { userId } });
-      if (dto.roleIds.length) {
-        await transaction.userRole.createMany({
-          data: dto.roleIds.map((roleId) => ({ userId, roleId, assignedBy: actorId })),
+        await transaction.userRole.deleteMany({ where: { userId } });
+        if (dto.roleIds.length) {
+          await transaction.userRole.createMany({
+            data: dto.roleIds.map((roleId) => ({ userId, roleId, assignedBy: actorId })),
+          });
+        }
+        return transaction.userRole.findMany({
+          where: { userId },
+          include: { role: { select: { id: true, name: true, isSystem: true } } },
         });
-      }
-      return transaction.userRole.findMany({
-        where: { userId },
-        include: { role: { select: { id: true, name: true, isSystem: true } } },
-      });
-    });
+      },
+    );
   }
 
   private async getActorGrants(
@@ -479,6 +468,20 @@ export class RbacService {
     );
   }
 
+  private async assertPermissionNotUsedBySystemRole(
+    permissionId: string,
+    message: string,
+    database: RbacDatabase = this.prisma,
+  ) {
+    const usedBySystemRole = await database.rolePermission.findFirst({
+      where: { permissionId, role: { isSystem: true } },
+      select: { permissionId: true },
+    });
+    if (usedBySystemRole) {
+      throw new ConflictException(message);
+    }
+  }
+
   private async assertPermissionUsageCanBeManaged(
     actorGrants: Set<string>,
     permissionId: string,
@@ -486,21 +489,9 @@ export class RbacService {
   ) {
     const assignments = await database.rolePermission.findMany({
       where: { permissionId },
-      include: {
-        role: {
-          include: {
-            permissions: {
-              include: { permission: { select: { resource: true, action: true } } },
-            },
-          },
-        },
-      },
+      include: { role: { include: ROLE_PERMISSIONS_INCLUDE } },
     });
-    const assignedCodes = assignments.flatMap(({ role }) =>
-      role.permissions.map(({ permission }) =>
-        permissionCode(permission.resource, permission.action),
-      ),
-    );
+    const assignedCodes = assignments.flatMap(({ role }) => extractRolePermissionCodes(role));
     this.assertGrantsCanGrantCodes(actorGrants, assignedCodes);
   }
 
@@ -518,6 +509,19 @@ export class RbacService {
     if (!matchesPermission(grants, resource, action)) {
       throw new ForbiddenException('Insufficient permissions');
     }
+  }
+
+  private withAuthorizedTransaction<T>(
+    actorId: string,
+    resource: string,
+    action: string,
+    operation: (transaction: Prisma.TransactionClient, actorGrants: Set<string>) => Promise<T>,
+  ): Promise<T> {
+    return this.withSerializableTransaction(async (transaction) => {
+      const actorGrants = await this.getActorGrants(actorId, transaction);
+      this.assertGrantsHavePermission(actorGrants, resource, action);
+      return operation(transaction, actorGrants);
+    });
   }
 
   private async withSerializableTransaction<T>(

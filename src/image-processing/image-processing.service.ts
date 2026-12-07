@@ -56,24 +56,19 @@ export class ImageProcessingService {
       }
 
       // Process all images to WebP (including animated GIFs) with strict pixel limit
-      const sharpInstance = sharp(file.buffer, {
+      let sharpInstance = sharp(file.buffer, {
         animated: true,
         limitInputPixels: this.MAX_PIXELS,
       });
-      let processedBuffer: Buffer;
 
       if (frameWidth > this.MAX_DIMENSION || frameHeight > this.MAX_DIMENSION) {
-        processedBuffer = await sharpInstance
-          .resize(this.MAX_DIMENSION, this.MAX_DIMENSION, {
-            fit: 'inside', // Maintain aspect ratio
-            withoutEnlargement: true,
-          })
-          .webp({ quality: this.QUALITY })
-          .toBuffer();
-      } else {
-        // Just convert to WebP and optimize
-        processedBuffer = await sharpInstance.webp({ quality: this.QUALITY }).toBuffer();
+        sharpInstance = sharpInstance.resize(this.MAX_DIMENSION, this.MAX_DIMENSION, {
+          fit: 'inside', // Maintain aspect ratio
+          withoutEnlargement: true,
+        });
       }
+
+      const processedBuffer = await sharpInstance.webp({ quality: this.QUALITY }).toBuffer();
 
       return {
         mimetype: 'image/webp',

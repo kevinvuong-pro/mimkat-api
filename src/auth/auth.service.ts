@@ -9,7 +9,6 @@ import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 import { JwtService } from '@nestjs/jwt';
 
-import { DeviceInfo } from '@/common/utils';
 import { LoginDto } from '@/auth/dto/login.dto';
 import { RegisterDto } from '@/auth/dto/register.dto';
 import { PrismaService } from '@/prisma/prisma.service';
@@ -17,6 +16,7 @@ import { GoogleAuthDto } from '@/auth/dto/google-auth.dto';
 import { AUTH_CONSTANTS } from '@/auth/constants/auth.constants';
 import { MailQueueService } from '@/mail/queue/mail-queue.service';
 import { SessionEvents, SessionRevokedEvent } from '@/common/events/session-events';
+import { DeviceInfo, sha256Hex, normalizeEmail, createExpiringToken } from '@/common/utils';
 
 @Injectable()
 export class AuthService {
@@ -31,8 +31,35 @@ export class AuthService {
   private static readonly DUMMY_PASSWORD_HASH =
     '$2b$12$C6UzMDM.H6dfI/f/IKxGhu6yN3Y3H/2xN5M9s3vH8K2xP1Q2R3S4T';
 
-  private normalizeEmail(email: string): string {
-    return email.trim().toLowerCase();
+  private pickDeviceFields(deviceInfo?: DeviceInfo) {
+    if (!deviceInfo) return {};
+    return {
+      ipAddress: deviceInfo.ipAddress,
+      userAgent: deviceInfo.userAgent,
+      deviceName: deviceInfo.deviceName,
+      deviceType: deviceInfo.deviceType,
+    };
+  }
+
+  private hashRefreshToken(refreshToken: string): Promise<string> {
+    // Pre-hash JWT with SHA-256 (64 hex chars < bcrypt's 72-byte truncation limit)
+    // so refresh token rotation compares the full token rather than only the JWT header/sub prefix.
+    return bcrypt.hash(sha256Hex(refreshToken), 10);
+  }
+
+  private async revokeSession(sessionId: string): Promise<void> {
+    await this.prisma.session.delete({ where: { id: sessionId } });
+    SessionEvents.emit(SessionRevokedEvent, { sessionIds: [sessionId] });
+  }
+
+  private async revokeSessions(sessionIds: string[]): Promise<void> {
+    await this.prisma.session.deleteMany({ where: { id: { in: sessionIds } } });
+    SessionEvents.emit(SessionRevokedEvent, { sessionIds });
+  }
+
+  private async revokeUserSessions(userId: string): Promise<void> {
+    await this.prisma.session.deleteMany({ where: { userId } });
+    SessionEvents.emit(SessionRevokedEvent, { userId });
   }
 
   private async generateTokens(userId: string, sessionId: string) {
@@ -66,10 +93,7 @@ export class AuthService {
   private async createSessionWithTokens(userId: string, deviceInfo?: DeviceInfo) {
     const sessionId = crypto.randomUUID();
     const tokens = await this.generateTokens(userId, sessionId);
-    const hashedRefreshToken = await bcrypt.hash(
-      this.hashRefreshTokenInput(tokens.refreshToken),
-      10,
-    );
+    const hashedRefreshToken = await this.hashRefreshToken(tokens.refreshToken);
 
     const now = new Date();
     const expiresAt = new Date(now.getTime() + AUTH_CONSTANTS.REFRESH_TOKEN_EXPIRATION);
@@ -83,20 +107,11 @@ export class AuthService {
         absoluteExpiresAt,
         refreshTokenHash: hashedRefreshToken,
         lastUsedAt: now,
-        ipAddress: deviceInfo?.ipAddress,
-        userAgent: deviceInfo?.userAgent,
-        deviceName: deviceInfo?.deviceName,
-        deviceType: deviceInfo?.deviceType,
+        ...this.pickDeviceFields(deviceInfo),
       },
     });
 
     return tokens;
-  }
-
-  private hashRefreshTokenInput(refreshToken: string): string {
-    // Pre-hash JWT with SHA-256 (64 hex chars < bcrypt's 72-byte truncation limit)
-    // so refresh token rotation compares the full token rather than only the JWT header/sub prefix.
-    return crypto.createHash('sha256').update(refreshToken).digest('hex');
   }
 
   private async findSessionByRefreshToken(refreshToken: string) {
@@ -127,10 +142,7 @@ export class AuthService {
       return null;
     }
 
-    const isMatch = await bcrypt.compare(
-      this.hashRefreshTokenInput(refreshToken),
-      session.refreshTokenHash,
-    );
+    const isMatch = await bcrypt.compare(sha256Hex(refreshToken), session.refreshTokenHash);
 
     return isMatch ? session : null;
   }
@@ -156,10 +168,7 @@ export class AuthService {
       );
 
       const deletedIds = tokensToDelete.map((t) => t.id);
-      await this.prisma.session.deleteMany({
-        where: { id: { in: deletedIds } },
-      });
-      SessionEvents.emit(SessionRevokedEvent, { sessionIds: deletedIds });
+      await this.revokeSessions(deletedIds);
     }
   }
 
@@ -182,7 +191,7 @@ export class AuthService {
   }
 
   async register(registerDto: RegisterDto, frontendUrl: string) {
-    const email = this.normalizeEmail(registerDto.email);
+    const email = normalizeEmail(registerDto.email);
     const { password } = registerDto;
     const requiresEmailVerification =
       process.env.REQUIRE_EMAIL_VERIFICATION_FEATURE?.toLowerCase() !== 'false';
@@ -198,22 +207,7 @@ export class AuthService {
     // Hash password with bcrypt (salt rounds = 12 provides strong security without significant performance impact)
     const hashedPassword = await bcrypt.hash(password, 12);
 
-    const verification = requiresEmailVerification
-      ? (() => {
-          const expiry = new Date();
-          expiry.setHours(expiry.getHours() + 48);
-
-          const token = crypto.randomBytes(32).toString('hex');
-
-          return {
-            token,
-            fields: {
-              verificationTokenExpiry: expiry,
-              verificationTokenDigest: crypto.createHash('sha256').update(token).digest('hex'),
-            },
-          };
-        })()
-      : undefined;
+    const verification = requiresEmailVerification ? createExpiringToken(48) : undefined;
 
     try {
       await this.prisma.user.create({
@@ -225,7 +219,10 @@ export class AuthService {
         data: {
           roles: { create: { role: { connect: { name: 'user' } } } },
           isEmailVerified: !requiresEmailVerification,
-          ...(verification?.fields ?? {}),
+          ...(verification && {
+            verificationTokenExpiry: verification.expiresAt,
+            verificationTokenDigest: verification.digest,
+          }),
           password: hashedPassword,
           email,
         },
@@ -255,7 +252,7 @@ export class AuthService {
   }
 
   async login(loginDto: LoginDto, deviceInfo?: DeviceInfo) {
-    const email = this.normalizeEmail(loginDto.email);
+    const email = normalizeEmail(loginDto.email);
     const { password } = loginDto;
 
     // Find user by email
@@ -293,13 +290,7 @@ export class AuthService {
     await this.enforceSessionLimit(user.id);
 
     // Generate tokens and create session atomically in a single DB write
-    const tokens = await this.createSessionWithTokens(user.id, deviceInfo);
-
-    // Return tokens in response body for localStorage storage
-    return {
-      accessToken: tokens.accessToken,
-      refreshToken: tokens.refreshToken,
-    };
+    return this.createSessionWithTokens(user.id, deviceInfo);
   }
 
   async logout(userId: string, refreshToken?: string) {
@@ -311,9 +302,7 @@ export class AuthService {
       throw new BadRequestException('Invalid refresh token');
     }
 
-    // Delete refresh token from database
-    await this.prisma.session.delete({ where: { id: matchingSession.id } });
-    SessionEvents.emit(SessionRevokedEvent, { sessionIds: [matchingSession.id] });
+    await this.revokeSession(matchingSession.id);
   }
 
   async refreshTokens(refreshToken?: string, deviceInfo?: DeviceInfo) {
@@ -327,27 +316,18 @@ export class AuthService {
 
     // Check if token has expired
     if (tokenRecord.expiresAt < now) {
-      await this.prisma.session.delete({ where: { id: tokenRecord.id } });
-      SessionEvents.emit(SessionRevokedEvent, { sessionIds: [tokenRecord.id] });
-
+      await this.revokeSession(tokenRecord.id);
       throw new UnauthorizedException('Refresh token has expired');
     }
 
     if (tokenRecord.absoluteExpiresAt < now) {
-      await this.prisma.session.delete({ where: { id: tokenRecord.id } });
-      SessionEvents.emit(SessionRevokedEvent, { sessionIds: [tokenRecord.id] });
-
+      await this.revokeSession(tokenRecord.id);
       throw new UnauthorizedException('Session has expired');
     }
 
-    // Generate new tokens
+    // Generate new tokens and hash refresh token before storing
     const tokens = await this.generateTokens(tokenRecord.userId, tokenRecord.id);
-
-    // Hash new refresh token before storing
-    const hashedRefreshToken = await bcrypt.hash(
-      this.hashRefreshTokenInput(tokens.refreshToken),
-      10,
-    );
+    const hashedRefreshToken = await this.hashRefreshToken(tokens.refreshToken);
 
     // Atomically rotate refresh token (CAS on previous hash to prevent concurrent replay)
     const rotated = await this.prisma.session.updateMany({
@@ -356,13 +336,7 @@ export class AuthService {
         lastUsedAt: new Date(),
         refreshTokenHash: hashedRefreshToken,
         expiresAt: new Date(now.getTime() + AUTH_CONSTANTS.REFRESH_TOKEN_EXPIRATION),
-        // Update device info if provided
-        ...(deviceInfo && {
-          ipAddress: deviceInfo.ipAddress,
-          userAgent: deviceInfo.userAgent,
-          deviceName: deviceInfo.deviceName,
-          deviceType: deviceInfo.deviceType,
-        }),
+        ...this.pickDeviceFields(deviceInfo),
       },
     });
     if (rotated.count !== 1) {
@@ -371,17 +345,13 @@ export class AuthService {
       throw new UnauthorizedException('Refresh token reuse detected');
     }
 
-    // Return tokens in response body for localStorage storage
-    return {
-      accessToken: tokens.accessToken,
-      refreshToken: tokens.refreshToken,
-    };
+    return tokens;
   }
 
   async googleLogin(googleUser: GoogleAuthDto, deviceInfo?: DeviceInfo) {
     if (!googleUser) throw new BadRequestException('No user from Google');
 
-    const normalizedEmail = this.normalizeEmail(googleUser.email);
+    const normalizedEmail = normalizeEmail(googleUser.email);
 
     // Check if user exists with Google ID or email
     let user = await this.prisma.user.findFirst({
@@ -415,8 +385,7 @@ export class AuthService {
         },
       });
       if (wasUnverified) {
-        await this.prisma.session.deleteMany({ where: { userId: user.id } });
-        SessionEvents.emit(SessionRevokedEvent, { userId: user.id });
+        await this.revokeUserSessions(user.id);
       }
     }
 

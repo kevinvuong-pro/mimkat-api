@@ -41,28 +41,28 @@ export class CleanupService {
     this.logger.log('Starting cleanup of expired tokens...');
 
     try {
-      // Clear expired verification tokens
-      const verificationResult = await this.prisma.user.updateMany({
-        data: {
-          verificationTokenExpiry: null,
-          verificationTokenDigest: null,
-        },
-        where: {
-          isEmailVerified: false,
-          verificationTokenExpiry: { lt: new Date() },
-        },
-      });
-
-      // Clear expired password reset tokens
-      const passwordResetResult = await this.prisma.user.updateMany({
-        data: {
-          passwordResetTokenExpiry: null,
-          passwordResetTokenDigest: null,
-        },
-        where: {
-          passwordResetTokenExpiry: { lt: new Date() },
-        },
-      });
+      const now = new Date();
+      const [verificationResult, passwordResetResult] = await Promise.all([
+        this.prisma.user.updateMany({
+          data: {
+            verificationTokenExpiry: null,
+            verificationTokenDigest: null,
+          },
+          where: {
+            isEmailVerified: false,
+            verificationTokenExpiry: { lt: now },
+          },
+        }),
+        this.prisma.user.updateMany({
+          data: {
+            passwordResetTokenExpiry: null,
+            passwordResetTokenDigest: null,
+          },
+          where: {
+            passwordResetTokenExpiry: { lt: now },
+          },
+        }),
+      ]);
 
       this.logger.log(
         `Cleanup completed. Cleared ${verificationResult.count} expired verification tokens and ${passwordResetResult.count} expired password reset tokens.`,

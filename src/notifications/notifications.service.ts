@@ -29,6 +29,10 @@ const MAX_BATCHES_PER_RUN = 20;
 const MAX_DELIVERY_ATTEMPTS = 5;
 const DELIVERY_BATCH_SIZE = 100;
 const DELIVERY_CONCURRENCY = 10;
+const INVALID_FCM_TOKEN_ERROR_CODES = new Set([
+  'messaging/registration-token-not-registered',
+  'messaging/invalid-registration-token',
+]);
 
 @Injectable()
 export class NotificationsService implements OnModuleInit, OnModuleDestroy {
@@ -87,60 +91,28 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     const preview =
       message.content.length > 200 ? message.content.slice(0, 200) + '...' : message.content;
 
-    const now = new Date();
     const tokens = await this.prisma.fcmToken.findMany({
-      where: {
-        userId: { in: recipientIds },
-        revokedAt: null,
-        user: { isActive: true },
-        session: {
-          is: {
-            expiresAt: { gt: now },
-            absoluteExpiresAt: { gt: now },
-          },
-        },
-      },
+      where: this.buildActiveFcmTokenWhere({ in: recipientIds }),
       select: { id: true, token: true, userId: true },
     });
     if (!tokens.length) return;
 
-    const invalidTokenIds: string[] = [];
-    await Promise.allSettled(
-      tokens.map(async ({ id: tokenId, token, userId }) => {
-        try {
-          await this.firebaseMessaging.send({
-            token,
-            data: {
-              type: 'chat',
-              conversationId,
-              url: `/messages?conversation=${conversationId}`,
-            },
-            notification: {
-              body: preview,
-              title: senderName,
-            },
-          });
-        } catch (error) {
-          const errorCode = this.getErrorCode(error);
-          if (
-            errorCode === 'messaging/registration-token-not-registered' ||
-            errorCode === 'messaging/invalid-registration-token'
-          ) {
-            invalidTokenIds.push(tokenId);
-          }
-          this.logger.warn('Failed to send chat push notification to user ' + userId, error);
-        }
+    await this.sendPushToTokens(
+      tokens,
+      (token) => ({
+        token,
+        data: {
+          type: 'chat',
+          conversationId,
+          url: `/messages?conversation=${conversationId}`,
+        },
+        notification: {
+          body: preview,
+          title: senderName,
+        },
       }),
+      'Failed to send chat push notification to user ',
     );
-
-    if (invalidTokenIds.length) {
-      await this.prisma.fcmToken
-        .updateMany({
-          where: { id: { in: invalidTokenIds } },
-          data: { revokedAt: new Date() },
-        })
-        .catch(() => undefined);
-    }
   }
 
   private async handleChatCallOffer(payload: ChatCallOfferPayload) {
@@ -149,70 +121,86 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     const { conversationId, callerName, peerId } = payload;
     if (!(await this.rbacService.hasPermission(peerId, 'chat', 'call'))) return;
 
-    const now = new Date();
     const tokens = await this.prisma.fcmToken.findMany({
-      where: {
-        userId: peerId,
-        revokedAt: null,
-        user: { isActive: true },
-        session: {
-          is: {
-            expiresAt: { gt: now },
-            absoluteExpiresAt: { gt: now },
-          },
-        },
-      },
+      where: this.buildActiveFcmTokenWhere(peerId),
       select: { id: true, token: true, userId: true },
     });
     if (!tokens.length) return;
 
-    const invalidTokenIds: string[] = [];
     const apnsExpiration = String(Math.floor(Date.now() / 1000) + 60);
+
+    await this.sendPushToTokens(
+      tokens,
+      (token) => ({
+        token,
+        data: {
+          type: 'chat_call',
+          conversationId,
+          callerName,
+          url: `/messages?conversation=${conversationId}&incomingCall=1`,
+        },
+        notification: {
+          title: callerName,
+          body: 'Incoming video call',
+        },
+        android: {
+          priority: 'high',
+          ttl: 60_000,
+        },
+        apns: {
+          headers: {
+            'apns-priority': '10',
+            'apns-expiration': apnsExpiration,
+          },
+        },
+        webpush: {
+          headers: {
+            TTL: '60',
+            Urgency: 'high',
+          },
+        },
+      }),
+      'Failed to send incoming call push notification to user ',
+    );
+  }
+
+  private buildActiveFcmTokenWhere(
+    userId: Prisma.FcmTokenWhereInput['userId'],
+    now = new Date(),
+  ): Prisma.FcmTokenWhereInput {
+    return {
+      userId,
+      revokedAt: null,
+      user: { isActive: true },
+      session: {
+        is: {
+          expiresAt: { gt: now },
+          absoluteExpiresAt: { gt: now },
+        },
+      },
+    };
+  }
+
+  private isInvalidFcmTokenError(errorCode?: string | null): boolean {
+    return Boolean(errorCode && INVALID_FCM_TOKEN_ERROR_CODES.has(errorCode));
+  }
+
+  private async sendPushToTokens(
+    tokens: { id: string; token: string; userId: string }[],
+    buildMessage: (token: string) => Parameters<FirebaseMessagingService['send']>[0],
+    logPrefix: string,
+  ) {
+    const invalidTokenIds: string[] = [];
 
     await Promise.allSettled(
       tokens.map(async ({ id: tokenId, token, userId }) => {
         try {
-          await this.firebaseMessaging.send({
-            token,
-            data: {
-              type: 'chat_call',
-              conversationId,
-              callerName,
-              url: `/messages?conversation=${conversationId}&incomingCall=1`,
-            },
-            notification: {
-              title: callerName,
-              body: 'Incoming video call',
-            },
-            android: {
-              priority: 'high',
-              ttl: 60_000,
-            },
-            apns: {
-              headers: {
-                'apns-priority': '10',
-                'apns-expiration': apnsExpiration,
-              },
-            },
-            webpush: {
-              headers: {
-                TTL: '60',
-                Urgency: 'high',
-              },
-            },
-          });
+          await this.firebaseMessaging.send(buildMessage(token));
         } catch (error) {
-          const errorCode = this.getErrorCode(error);
-          if (
-            errorCode === 'messaging/registration-token-not-registered' ||
-            errorCode === 'messaging/invalid-registration-token'
-          ) {
+          if (this.isInvalidFcmTokenError(this.getErrorCode(error))) {
             invalidTokenIds.push(tokenId);
           }
-          this.logger.warn(
-            'Failed to send incoming call push notification to user ' + userId,
-            error,
-          );
+          this.logger.warn(logPrefix + userId, error);
         }
       }),
     );
@@ -339,21 +327,9 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException('At least one recipient is required');
     }
 
-    const now = new Date();
-    const tokenFilter: Prisma.FcmTokenWhereInput = {
-      revokedAt: null,
-      user: { isActive: true },
-      session: {
-        is: {
-          expiresAt: { gt: now },
-          absoluteExpiresAt: { gt: now },
-        },
-      },
-      userId: sendToAll ? { not: actorId } : { in: userIds },
-    };
     const tokens = await this.prisma.fcmToken.findMany({
       select: { id: true, userId: true },
-      where: tokenFilter,
+      where: this.buildActiveFcmTokenWhere(sendToAll ? { not: actorId } : { in: userIds }),
     });
 
     let recipients: { id: string }[];
@@ -559,14 +535,10 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       return;
     }
     if (delivery.fcmToken.userId !== delivery.notification.userId) {
-      await this.prisma.notificationDelivery.update({
-        where: { id: deliveryId },
-        data: {
-          failedAt: new Date(),
-          status: NotificationDeliveryStatus.FAILED,
-          lastError: 'Delivery cancelled because the browser token changed account',
-        },
-      });
+      await this.markDeliveryFailed(
+        deliveryId,
+        'Delivery cancelled because the browser token changed account',
+      );
       return;
     }
 
@@ -578,16 +550,11 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       session.expiresAt <= now ||
       session.absoluteExpiresAt <= now
     ) {
-      await this.prisma.notificationDelivery.update({
-        where: { id: deliveryId },
-        data: {
-          failedAt: now,
-          nextAttemptAt: null,
-          status: NotificationDeliveryStatus.FAILED,
-          lastError:
-            'Delivery cancelled because the recipient session expired or account is inactive',
-        },
-      });
+      await this.markDeliveryFailed(
+        deliveryId,
+        'Delivery cancelled because the recipient session expired or account is inactive',
+        { failedAt: now, clearNextAttempt: true },
+      );
       return;
     }
 
@@ -597,15 +564,11 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       'read',
     );
     if (!canReadNotifications) {
-      await this.prisma.notificationDelivery.update({
-        where: { id: deliveryId },
-        data: {
-          failedAt: now,
-          nextAttemptAt: null,
-          status: NotificationDeliveryStatus.FAILED,
-          lastError: 'Delivery cancelled because the recipient lacks notifications/read permission',
-        },
-      });
+      await this.markDeliveryFailed(
+        deliveryId,
+        'Delivery cancelled because the recipient lacks notifications/read permission',
+        { failedAt: now, clearNextAttempt: true },
+      );
       return;
     }
 
@@ -646,10 +609,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       });
     } catch (error) {
       const errorCode = this.getErrorCode(error);
-      const isInvalidToken = [
-        'messaging/registration-token-not-registered',
-        'messaging/invalid-registration-token',
-      ].includes(errorCode ?? '');
+      const isInvalidToken = this.isInvalidFcmTokenError(errorCode);
       const attempts = delivery.attempts;
       const failedAt = new Date();
       const retryDelayMs = 30_000 * 2 ** (attempts - 1);
@@ -686,6 +646,22 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       });
       this.logger.warn(`Notification delivery ${deliveryId} failed (${errorCode ?? 'unknown'})`);
     }
+  }
+
+  private markDeliveryFailed(
+    deliveryId: string,
+    lastError: string,
+    options?: { failedAt?: Date; clearNextAttempt?: boolean },
+  ) {
+    return this.prisma.notificationDelivery.update({
+      where: { id: deliveryId },
+      data: {
+        failedAt: options?.failedAt ?? new Date(),
+        ...(options?.clearNextAttempt && { nextAttemptAt: null }),
+        status: NotificationDeliveryStatus.FAILED,
+        lastError,
+      },
+    });
   }
 
   private getErrorCode(error: unknown): string | undefined {

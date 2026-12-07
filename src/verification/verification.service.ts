@@ -1,9 +1,9 @@
 import * as bcrypt from 'bcrypt';
-import * as crypto from 'crypto';
 import { Logger, Injectable, BadRequestException } from '@nestjs/common';
 
 import { PrismaService } from '@/prisma/prisma.service';
 import { MailQueueService } from '@/mail/queue/mail-queue.service';
+import { sha256Hex, normalizeEmail, createExpiringToken } from '@/common/utils';
 import { SessionEvents, SessionRevokedEvent } from '@/common/events/session-events';
 
 @Injectable()
@@ -15,11 +15,26 @@ export class VerificationService {
     private mailQueueService: MailQueueService,
   ) {}
 
-  async verifyEmail(token: string) {
+  private parseTokenDigest(token: string, errorMessage: string): string {
     if (typeof token !== 'string' || !token.trim()) {
-      throw new BadRequestException('Invalid or expired verification token');
+      throw new BadRequestException(errorMessage);
     }
-    const tokenDigest = crypto.createHash('sha256').update(token.trim()).digest('hex');
+    return sha256Hex(token.trim());
+  }
+
+  private async enqueueEmailSafely(
+    action: () => Promise<void>,
+    errorMessage: string,
+  ): Promise<void> {
+    try {
+      await action();
+    } catch (error) {
+      this.logger.error(errorMessage, error instanceof Error ? error.stack : String(error));
+    }
+  }
+
+  async verifyEmail(token: string) {
+    const tokenDigest = this.parseTokenDigest(token, 'Invalid or expired verification token');
     const now = new Date();
     const updated = await this.prisma.user.updateMany({
       where: {
@@ -40,7 +55,7 @@ export class VerificationService {
   }
 
   async resendVerificationEmail(email: string, frontendUrl: string) {
-    const normalizedEmail = email.trim().toLowerCase();
+    const normalizedEmail = normalizeEmail(email);
     const user = await this.prisma.user.findUnique({
       where: { email: normalizedEmail },
       select: { id: true, isEmailVerified: true, isActive: true },
@@ -49,42 +64,30 @@ export class VerificationService {
     // Return silently to prevent account / verification status enumeration
     if (!user || user.isEmailVerified || !user.isActive) return;
 
-    // Generate new verification token
-    const verificationToken = crypto.randomBytes(32).toString('hex');
+    const { token, digest, expiresAt } = createExpiringToken(48);
 
-    // Token expires in 48 hours
-    const verificationTokenExpiry = new Date();
-    verificationTokenExpiry.setHours(verificationTokenExpiry.getHours() + 48);
-
-    // Update user with new token
     await this.prisma.user.update({
       where: { id: user.id },
       data: {
-        verificationTokenExpiry,
-        verificationTokenDigest: crypto
-          .createHash('sha256')
-          .update(verificationToken)
-          .digest('hex'),
+        verificationTokenExpiry: expiresAt,
+        verificationTokenDigest: digest,
       },
     });
 
-    // Enqueue verification email (do not expose SMTP/queue errors to prevent account enumeration)
-    try {
-      await this.mailQueueService.enqueueVerificationEmail({
-        email: normalizedEmail,
-        token: verificationToken,
-        frontendUrl,
-      });
-    } catch (error) {
-      this.logger.error(
-        'Failed to enqueue verification email job',
-        error instanceof Error ? error.stack : String(error),
-      );
-    }
+    // Do not expose SMTP/queue errors to prevent account enumeration
+    await this.enqueueEmailSafely(
+      () =>
+        this.mailQueueService.enqueueVerificationEmail({
+          email: normalizedEmail,
+          token,
+          frontendUrl,
+        }),
+      'Failed to enqueue verification email job',
+    );
   }
 
   async forgotPassword(email: string, frontendUrl: string) {
-    const normalizedEmail = email.trim().toLowerCase();
+    const normalizedEmail = normalizeEmail(email);
     const user = await this.prisma.user.findUnique({
       where: { email: normalizedEmail },
       select: { id: true, password: true, isActive: true },
@@ -95,43 +98,30 @@ export class VerificationService {
       return;
     }
 
-    // Generate password reset token
-    const resetToken = crypto.randomBytes(32).toString('hex');
-
     // Token expires in 1 hour (shorter than email verification for security)
-    const resetTokenExpiry = new Date();
-    resetTokenExpiry.setHours(resetTokenExpiry.getHours() + 1);
+    const { token, digest, expiresAt } = createExpiringToken(1);
 
-    // Update user with reset token
     await this.prisma.user.update({
       where: { id: user.id },
       data: {
-        passwordResetTokenExpiry: resetTokenExpiry,
-        passwordResetTokenDigest: crypto.createHash('sha256').update(resetToken).digest('hex'),
+        passwordResetTokenExpiry: expiresAt,
+        passwordResetTokenDigest: digest,
       },
     });
 
-    // Enqueue password reset email
-    try {
-      await this.mailQueueService.enqueuePasswordResetEmail({
-        email: normalizedEmail,
-        token: resetToken,
-        frontendUrl,
-      });
-    } catch (error) {
-      // Log email enqueue errors without failing the password reset flow
-      this.logger.error(
-        'Failed to enqueue password reset email job',
-        error instanceof Error ? error.stack : String(error),
-      );
-    }
+    await this.enqueueEmailSafely(
+      () =>
+        this.mailQueueService.enqueuePasswordResetEmail({
+          email: normalizedEmail,
+          token,
+          frontendUrl,
+        }),
+      'Failed to enqueue password reset email job',
+    );
   }
 
   async resetPassword(token: string, newPassword: string) {
-    if (typeof token !== 'string' || !token.trim()) {
-      throw new BadRequestException('Invalid or expired reset token');
-    }
-    const tokenDigest = crypto.createHash('sha256').update(token.trim()).digest('hex');
+    const tokenDigest = this.parseTokenDigest(token, 'Invalid or expired reset token');
     const now = new Date();
     const user = await this.prisma.user.findUnique({
       where: {

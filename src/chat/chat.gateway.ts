@@ -222,50 +222,40 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  private async notifyAuthorizedUsers(memberIds: string[], event: string, payload: unknown) {
+    const allowedUserIds = await this.rbacService.filterUserIdsWithPermission(
+      memberIds,
+      'chat',
+      'read',
+    );
+    for (const userId of allowedUserIds) {
+      this.notifyUser(userId, event, payload);
+    }
+  }
+
   async publishConversationNew(
     conversation: { id: string; title: string | null; type: string; updatedAt: Date | string },
     memberIds: string[],
   ) {
-    const allowedUserIds = await this.rbacService.filterUserIdsWithPermission(
-      memberIds,
-      'chat',
-      'read',
-    );
-    for (const userId of allowedUserIds) {
-      this.notifyUser(userId, 'conversation:new', conversation);
-    }
+    await this.notifyAuthorizedUsers(memberIds, 'conversation:new', conversation);
   }
 
   async publishConversationUpdated(conversationId: string, memberIds: string[]) {
-    const allowedUserIds = await this.rbacService.filterUserIdsWithPermission(
-      memberIds,
-      'chat',
-      'read',
-    );
-    for (const userId of allowedUserIds) {
-      this.notifyUser(userId, 'conversation:updated', { conversationId });
-    }
+    await this.notifyAuthorizedUsers(memberIds, 'conversation:updated', { conversationId });
   }
 
   async removeUserFromConversation(conversationId: string, userId: string) {
     const room = conversationRoom(conversationId);
     this.server.in(userRoom(userId)).socketsLeave(room);
     if (await this.rbacService.hasPermission(userId, 'chat', 'read')) {
-      this.server.to(userRoom(userId)).emit('conversation:removed', { conversationId });
+      this.notifyUser(userId, 'conversation:removed', { conversationId });
     }
   }
 
   async publishConversationDeleted(conversationId: string, memberIds: string[]) {
     const room = conversationRoom(conversationId);
     this.server.in(room).socketsLeave(room);
-    const allowedUserIds = await this.rbacService.filterUserIdsWithPermission(
-      memberIds,
-      'chat',
-      'read',
-    );
-    for (const userId of allowedUserIds) {
-      this.server.to(userRoom(userId)).emit('conversation:deleted', { conversationId });
-    }
+    await this.notifyAuthorizedUsers(memberIds, 'conversation:deleted', { conversationId });
   }
 
   @SubscribeMessage('conversation:join')

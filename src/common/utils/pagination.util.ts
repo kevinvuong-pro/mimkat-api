@@ -29,9 +29,14 @@ export function createPaginatedData<T>(
   };
 }
 
-export function getPaginationParams(page?: number, limit?: number): PaginationParams {
-  const safePage = typeof page === 'number' && Number.isFinite(page) ? Math.trunc(page) : 1;
-  const safeLimit = typeof limit === 'number' && Number.isFinite(limit) ? Math.trunc(limit) : 10;
+export function getPaginationParams(
+  page?: number | string,
+  limit?: number | string,
+): PaginationParams {
+  const parsedPage = Number(page);
+  const parsedLimit = Number(limit);
+  const safePage = Number.isFinite(parsedPage) ? Math.trunc(parsedPage) : 1;
+  const safeLimit = Number.isFinite(parsedLimit) ? Math.trunc(parsedLimit) : 10;
   const normalizedPage = Math.max(1, safePage || 1);
   const normalizedLimit = Math.min(100, Math.max(1, safeLimit || 10));
 

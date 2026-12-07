@@ -58,10 +58,6 @@ export class HttpExceptionFilter implements ExceptionFilter {
           message = res.message || exception.message;
         }
       }
-    } else if (exception instanceof Error) {
-      // Keep internal exception details in logs only.
-      message = 'Internal server error';
-      error = 'Internal Server Error';
     }
 
     const skipLog = status === HttpStatus.NOT_FOUND && isCdpProbePath(request.url);
