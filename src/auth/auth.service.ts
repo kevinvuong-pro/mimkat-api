@@ -101,12 +101,12 @@ export class AuthService {
 
     await this.prisma.session.create({
       data: {
-        id: sessionId,
         userId,
         expiresAt,
+        id: sessionId,
+        lastUsedAt: now,
         absoluteExpiresAt,
         refreshTokenHash: hashedRefreshToken,
-        lastUsedAt: now,
         ...this.pickDeviceFields(deviceInfo),
       },
     });
@@ -132,8 +132,8 @@ export class AuthService {
         id: true,
         userId: true,
         expiresAt: true,
-        absoluteExpiresAt: true,
         refreshTokenHash: true,
+        absoluteExpiresAt: true,
         user: { select: { isActive: true } },
       },
     });

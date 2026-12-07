@@ -279,8 +279,8 @@ Authorization: Bearer {accessToken}
 
 #### URL Parameters
 
-| Parameter | Type   | Description                   |
-| --------- | ------ | ----------------------------- |
+| Parameter | Type   | Description                              |
+| --------- | ------ | ---------------------------------------- |
 | sessionId | string | Session ID (UUID từ GET /users/sessions) |
 
 #### Response

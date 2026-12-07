@@ -15,12 +15,12 @@ export class MailService implements OnModuleDestroy {
 
     this.transporter = nodemailer.createTransport({
       // Use TLS/SSL: true for port 465 (implicit TLS), false for port 587/25 (STARTTLS)
-      secure,
       port,
-      host: this.configService.get<string>('MAIL_HOST'),
-      connectionTimeout: 10_000,
-      greetingTimeout: 10_000,
+      secure,
       socketTimeout: 15_000,
+      greetingTimeout: 10_000,
+      connectionTimeout: 10_000,
+      host: this.configService.get<string>('MAIL_HOST'),
       auth: {
         user: this.configService.get<string>('MAIL_USER'),
         pass: this.configService.get<string>('MAIL_PASSWORD'),

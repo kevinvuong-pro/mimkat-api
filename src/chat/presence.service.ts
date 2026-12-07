@@ -15,6 +15,7 @@ export class PresenceService {
   remove(userId: string) {
     const count = this.onlineCounts.get(userId);
     if (!count) return;
+
     if (count <= 1) {
       this.onlineCounts.delete(userId);
     } else {

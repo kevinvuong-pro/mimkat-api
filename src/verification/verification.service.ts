@@ -37,15 +37,15 @@ export class VerificationService {
     const tokenDigest = this.parseTokenDigest(token, 'Invalid or expired verification token');
     const now = new Date();
     const updated = await this.prisma.user.updateMany({
-      where: {
-        isEmailVerified: false,
-        verificationTokenDigest: tokenDigest,
-        verificationTokenExpiry: { gte: now },
-      },
       data: {
         isEmailVerified: true,
         verificationTokenExpiry: null,
         verificationTokenDigest: null,
+      },
+      where: {
+        isEmailVerified: false,
+        verificationTokenDigest: tokenDigest,
+        verificationTokenExpiry: { gte: now },
       },
     });
 
@@ -69,8 +69,8 @@ export class VerificationService {
     await this.prisma.user.update({
       where: { id: user.id },
       data: {
-        verificationTokenExpiry: expiresAt,
         verificationTokenDigest: digest,
+        verificationTokenExpiry: expiresAt,
       },
     });
 
@@ -78,9 +78,9 @@ export class VerificationService {
     await this.enqueueEmailSafely(
       () =>
         this.mailQueueService.enqueueVerificationEmail({
-          email: normalizedEmail,
           token,
           frontendUrl,
+          email: normalizedEmail,
         }),
       'Failed to enqueue verification email job',
     );
@@ -104,8 +104,8 @@ export class VerificationService {
     await this.prisma.user.update({
       where: { id: user.id },
       data: {
-        passwordResetTokenExpiry: expiresAt,
         passwordResetTokenDigest: digest,
+        passwordResetTokenExpiry: expiresAt,
       },
     });
 
@@ -124,13 +124,13 @@ export class VerificationService {
     const tokenDigest = this.parseTokenDigest(token, 'Invalid or expired reset token');
     const now = new Date();
     const user = await this.prisma.user.findUnique({
-      where: {
-        passwordResetTokenDigest: tokenDigest,
-      },
       select: {
         id: true,
         isActive: true,
         passwordResetTokenExpiry: true,
+      },
+      where: {
+        passwordResetTokenDigest: tokenDigest,
       },
     });
 
@@ -149,16 +149,16 @@ export class VerificationService {
     // Atomically consume reset token and invalidate all existing sessions
     const updatedCount = await this.prisma.$transaction(async (transaction) => {
       const updated = await transaction.user.updateMany({
+        data: {
+          password: hashedPassword,
+          passwordResetTokenExpiry: null,
+          passwordResetTokenDigest: null,
+        },
         where: {
           id: user.id,
           isActive: true,
           passwordResetTokenDigest: tokenDigest,
           passwordResetTokenExpiry: { gte: now },
-        },
-        data: {
-          password: hashedPassword,
-          passwordResetTokenExpiry: null,
-          passwordResetTokenDigest: null,
         },
       });
       if (updated.count === 0) return 0;

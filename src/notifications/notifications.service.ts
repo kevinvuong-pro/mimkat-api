@@ -133,19 +133,19 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       tokens,
       (token) => ({
         token,
-        data: {
-          type: 'chat_call',
-          conversationId,
-          callerName,
-          url: `/messages?conversation=${conversationId}&incomingCall=1`,
+        android: {
+          ttl: 60_000,
+          priority: 'high',
+        },
+        webpush: {
+          headers: {
+            TTL: '60',
+            Urgency: 'high',
+          },
         },
         notification: {
           title: callerName,
           body: 'Incoming video call',
-        },
-        android: {
-          priority: 'high',
-          ttl: 60_000,
         },
         apns: {
           headers: {
@@ -153,11 +153,11 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
             'apns-expiration': apnsExpiration,
           },
         },
-        webpush: {
-          headers: {
-            TTL: '60',
-            Urgency: 'high',
-          },
+        data: {
+          callerName,
+          conversationId,
+          type: 'chat_call',
+          url: `/messages?conversation=${conversationId}&incomingCall=1`,
         },
       }),
       'Failed to send incoming call push notification to user ',

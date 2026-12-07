@@ -30,13 +30,13 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         id: true,
         userId: true,
         expiresAt: true,
-        absoluteExpiresAt: true,
         user: {
           select: {
             id: true,
             isActive: true,
           },
         },
+        absoluteExpiresAt: true,
       },
     });
 

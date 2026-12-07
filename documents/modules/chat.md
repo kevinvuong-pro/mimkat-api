@@ -86,7 +86,7 @@ membership.
 | `conversation:leave` | `{ conversationId }`                                  | `conversation:left`               |
 | `message:send`       | `{ conversationId, content }`                         | `message:new`, `message:sent`     |
 | `call:signal`        | `{ conversationId, kind, description? / candidate? }` | `call:signal`, `call:signal:sent` |
-| `call:sync-pending`  | *(empty / omitted)*                                   | `call:pending:synced`             |
+| `call:sync-pending`  | _(empty / omitted)_                                   | `call:pending:synced`             |
 
 Additional server-pushed events on `/chat`:
 

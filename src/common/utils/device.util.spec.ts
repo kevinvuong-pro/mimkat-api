@@ -18,9 +18,9 @@ describe('DeviceUtil', () => {
 
     expect(DeviceUtil.extractDeviceInfo(request)).toMatchObject({
       ipAddress: '203.0.113.1',
-      userAgent: request.headers['user-agent'],
       deviceName: expect.any(String),
       deviceType: expect.any(String),
+      userAgent: request.headers['user-agent'],
     });
     expect(fetch).not.toHaveBeenCalled();
   });

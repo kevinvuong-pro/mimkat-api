@@ -151,8 +151,8 @@ export class ChatService {
       throw new BadRequestException('You cannot start a chat with yourself');
 
     const target = await this.prisma.user.findFirst({
-      where: { id: targetUserId, isActive: true },
       select: { id: true },
+      where: { id: targetUserId, isActive: true },
     });
     if (!target) throw new NotFoundException('User not found');
 
@@ -197,13 +197,13 @@ export class ChatService {
     await this.assertActiveUsersExist(memberIds);
 
     return this.prisma.conversation.create({
+      include: CONVERSATION_INCLUDE,
       data: {
         createdById: userId,
         title: dto.title.trim(),
         type: ConversationType.GROUP,
         members: { create: memberIds.map((id) => ({ userId: id })) },
       },
-      include: CONVERSATION_INCLUDE,
     });
   }
 
@@ -315,12 +315,12 @@ export class ChatService {
           data: { updatedAt: message.createdAt },
         }),
         tx.conversationMember.updateMany({
-          where: { conversationId, userId: { not: userId } },
           data: { unreadCount: { increment: 1 } },
+          where: { conversationId, userId: { not: userId } },
         }),
         tx.conversationMember.updateMany({
-          where: { conversationId, userId },
           data: { unreadCount: 0 },
+          where: { conversationId, userId },
         }),
       ]);
 
@@ -339,6 +339,7 @@ export class ChatService {
       data: { unreadCount: 0 },
       where: { conversationId, userId, unreadCount: { gt: 0 } },
     });
+
     return { conversationId, unreadCount: 0, reset: result.count > 0 };
   }
 
@@ -348,6 +349,7 @@ export class ChatService {
       where: { userId, unreadCount: { gt: 0 } },
       select: { conversationId: true, unreadCount: true },
     });
+
     return {
       conversationUnreadCounts,
       unreadConversationCount: conversationUnreadCounts.length,
@@ -364,23 +366,24 @@ export class ChatService {
 
   async getDirectCallParticipants(userId: string, conversationId: string) {
     const conversation = await this.prisma.conversation.findFirst({
+      select: {
+        members: {
+          select: { userId: true, user: { select: USER_SELECT } },
+        },
+      },
       where: {
         id: conversationId,
         type: ConversationType.DIRECT,
         members: { some: { userId } },
         AND: { members: { some: { userId: { not: userId }, user: { isActive: true } } } },
       },
-      select: {
-        members: {
-          select: { userId: true, user: { select: USER_SELECT } },
-        },
-      },
     });
-    const caller = conversation?.members.find((member) => member.userId === userId)?.user;
     const peer = conversation?.members.find((member) => member.userId !== userId)?.user;
+    const caller = conversation?.members.find((member) => member.userId === userId)?.user;
     if (!caller || !peer)
       throw new ForbiddenException('Video calls are only available in private chats');
-    return { caller, peer };
+
+    return { peer, caller };
   }
 
   private assertMemberInGroup(userId: string, members: { userId: string }[]) {
@@ -394,6 +397,7 @@ export class ChatService {
       where: { id: conversationId, type: ConversationType.GROUP },
       include: { members: { include: { user: { select: USER_SELECT } } } },
     });
+
     if (!conversation) throw new NotFoundException('Group conversation not found');
     return conversation;
   }

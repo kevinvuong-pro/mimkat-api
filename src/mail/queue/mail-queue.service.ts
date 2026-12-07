@@ -15,15 +15,15 @@ import {
 
 const DEFAULT_MAIL_JOB_OPTIONS = {
   attempts: 5,
-  removeOnComplete: true,
-  backoff: {
-    delay: 3000,
-    type: 'exponential',
-  },
   removeOnFail: {
     count: 100,
     age: 24 * 60 * 60,
   },
+  backoff: {
+    delay: 3000,
+    type: 'exponential',
+  },
+  removeOnComplete: true,
 } as const;
 
 @Injectable()

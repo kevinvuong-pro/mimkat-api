@@ -105,11 +105,11 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
 
   constructor(
     private readonly jwt: JwtService,
+    private readonly chat: ChatService,
     private readonly config: ConfigService,
     private readonly prisma: PrismaService,
-    private readonly chat: ChatService,
-    private readonly presence: PresenceService,
     private readonly rbacService: RbacService,
+    private readonly presence: PresenceService,
   ) {}
 
   onModuleInit() {
@@ -215,9 +215,9 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
     for (const { userId, unreadCount } of memberUnreadCounts) {
       if (!allowedUserIds.has(userId)) continue;
       this.notifyUser(userId, 'message:new', {
-        conversationId: message.conversationId,
         message,
         unreadCount,
+        conversationId: message.conversationId,
       });
     }
   }
@@ -298,11 +298,11 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
     );
     await this.publishMessageNew(message, memberUnreadCounts);
     ChatEvents.emit(ChatMessageSentEvent, {
-      conversationId: payload.conversationId,
-      senderId: client.data.userId,
-      memberIds: memberUnreadCounts.map(({ userId }) => userId),
       messageId: message.id,
       createdAt: message.createdAt,
+      senderId: client.data.userId,
+      conversationId: payload.conversationId,
+      memberIds: memberUnreadCounts.map(({ userId }) => userId),
     });
     return { event: 'message:sent', data: message };
   }
@@ -338,18 +338,18 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
     }
     if (payload.kind === 'offer' && payload.description?.type === 'offer') {
       this.storePendingCall({
-        conversationId: payload.conversationId,
-        callerId: client.data.userId,
-        peerId: peer.id,
         caller,
+        peerId: peer.id,
+        callerId: client.data.userId,
+        conversationId: payload.conversationId,
         description: { type: 'offer', sdp: payload.description.sdp },
       });
       ChatEvents.emit(ChatCallOfferEvent, {
-        conversationId: payload.conversationId,
-        callerId: client.data.userId,
-        callerName: caller.fullName || caller.username || 'User',
         peerId: peer.id,
         createdAt: new Date(),
+        callerId: client.data.userId,
+        conversationId: payload.conversationId,
+        callerName: caller.fullName || caller.username || 'User',
       });
     } else if (payload.kind === 'ice-candidate' && payload.candidate) {
       this.bufferPendingCandidate(payload.conversationId, client.data.userId, payload.candidate);
@@ -362,8 +362,8 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
       .except(userRoom(client.data.userId))
       .emit('call:signal', {
         ...payload,
-        senderId: client.data.userId,
         sender: caller,
+        senderId: client.data.userId,
       });
     return { event: 'call:signal:sent', data: { conversationId: payload.conversationId } };
   }
@@ -380,19 +380,19 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
       }
       if (pending.peerId !== client.data.userId) continue;
       client.emit('call:signal', {
-        conversationId: pending.conversationId,
         kind: 'offer',
-        description: pending.description,
-        senderId: pending.callerId,
         sender: pending.caller,
+        senderId: pending.callerId,
+        description: pending.description,
+        conversationId: pending.conversationId,
       });
       for (const candidate of pending.candidates) {
         client.emit('call:signal', {
-          conversationId: pending.conversationId,
-          kind: 'ice-candidate',
           candidate,
-          senderId: pending.callerId,
+          kind: 'ice-candidate',
           sender: pending.caller,
+          senderId: pending.callerId,
+          conversationId: pending.conversationId,
         });
       }
       synced += 1;
@@ -401,11 +401,11 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
   }
 
   private storePendingCall(input: {
-    conversationId: string;
-    callerId: string;
     peerId: string;
-    caller: { id: string; fullName: string | null; username: string | null };
+    callerId: string;
+    conversationId: string;
     description: { type: 'offer'; sdp: string };
+    caller: { id: string; fullName: string | null; username: string | null };
   }) {
     this.clearPendingCall(input.conversationId);
     const timeout = setTimeout(
@@ -415,9 +415,9 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
     timeout.unref();
     this.pendingCalls.set(input.conversationId, {
       ...input,
+      timeout,
       candidates: [],
       expiresAt: Date.now() + PENDING_CALL_TTL_MS,
-      timeout,
     });
   }
 
@@ -456,8 +456,10 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
   private async authenticate(client: ChatSocket): Promise<SocketIdentity> {
     const token = client.handshake.auth?.token;
     if (typeof token !== 'string' || !token) throw new WsException('Authentication required');
+
     const secret = this.config.get<string>('JWT_SECRET')?.trim();
     if (!secret) throw new WsException('Authentication configuration error');
+
     const identity = await this.jwt.verifyAsync<SocketIdentity>(token, { secret });
     if (
       !identity.sub ||
@@ -468,11 +470,13 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
     ) {
       throw new WsException('Invalid session');
     }
+
     return identity;
   }
 
   private async assertPermission(userId: string, resource: string, action: string) {
     const allowed = await this.rbacService.hasPermission(userId, resource, action);
+
     if (!allowed) throw new WsException('Insufficient permissions');
   }
 
@@ -487,16 +491,18 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
     const now = new Date();
     if (tokenExpiresAt <= now.getTime()) return false;
     const session = await this.prisma.session.findFirst({
-      where: {
-        id: sessionId,
-        userId,
-        expiresAt: { gt: now },
-        absoluteExpiresAt: { gt: now },
-        user: { isActive: true },
-      },
       select: { id: true },
+      where: {
+        userId,
+        id: sessionId,
+        expiresAt: { gt: now },
+        user: { isActive: true },
+        absoluteExpiresAt: { gt: now },
+      },
     });
+
     if (!session) return false;
+
     return this.rbacService.hasAnyPermission(userId, SOCKET_REQUIRED_PERMISSIONS);
   }
 }

@@ -123,9 +123,9 @@ export class RbacService {
   async listRoles({ page, limit, skip }: PaginationParams) {
     const [roles, total] = await Promise.all([
       this.prisma.role.findMany({
-        orderBy: [{ name: 'asc' }, { id: 'asc' }],
         skip,
         take: limit,
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
         include: {
           _count: { select: { users: true } },
           permissions: { include: { permission: true }, orderBy: { permissionId: 'asc' } },
@@ -140,9 +140,9 @@ export class RbacService {
   async listPermissions({ page, limit, skip }: PaginationParams) {
     const [permissions, total] = await Promise.all([
       this.prisma.permission.findMany({
-        orderBy: [{ resource: 'asc' }, { action: 'asc' }, { id: 'asc' }],
         skip,
         take: limit,
+        orderBy: [{ resource: 'asc' }, { action: 'asc' }, { id: 'asc' }],
       }),
       this.prisma.permission.count(),
     ]);

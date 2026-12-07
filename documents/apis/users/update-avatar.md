@@ -122,7 +122,7 @@ Khi file không phải image hợp lệ:
 }
 ```
 
-*(Lưu ý: `ParseFilePipe` với `FileTypeValidator` kiểm tra MIME type trước khi vào `ImageProcessingService`; nếu định dạng ảnh không hợp lệ ở tầng Sharp sẽ trả `"Invalid file type. Only JPG, PNG, WebP, and GIF are allowed."`)*
+_(Lưu ý: `ParseFilePipe` với `FileTypeValidator` kiểm tra MIME type trước khi vào `ImageProcessingService`; nếu định dạng ảnh không hợp lệ ở tầng Sharp sẽ trả `"Invalid file type. Only JPG, PNG, WebP, and GIF are allowed."`)_
 
 #### 400 Bad Request - Image Too Small
 

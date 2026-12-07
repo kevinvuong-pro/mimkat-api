@@ -43,10 +43,10 @@ Tạo tài khoản người dùng mới với email và mật khẩu. Khi `REQUI
 }
 ```
 
-| Field    | Type   | Required | Validation               | Description          |
-| -------- | ------ | -------- | ------------------------ | -------------------- |
-| email    | string | Yes      | Valid email format       | Email của người dùng |
-| password | string | Yes      | 8–72 characters          | Mật khẩu             |
+| Field    | Type   | Required | Validation         | Description          |
+| -------- | ------ | -------- | ------------------ | -------------------- |
+| email    | string | Yes      | Valid email format | Email của người dùng |
+| password | string | Yes      | 8–72 characters    | Mật khẩu             |
 
 **Password Requirements:**
 
