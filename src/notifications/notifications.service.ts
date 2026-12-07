@@ -4,6 +4,7 @@ import {
   OnModuleInit,
   OnModuleDestroy,
   NotFoundException,
+  BadRequestException,
 } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 
@@ -331,7 +332,13 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async createForUsers(actorId: string, dto: CreateNotificationDto) {
-    const userIds = [...new Set(dto.userIds)];
+    const sendToAll = Boolean(dto.sendToAll);
+    const userIds = sendToAll ? [] : [...new Set(dto.userIds ?? [])];
+
+    if (!sendToAll && !userIds.length) {
+      throw new BadRequestException('At least one recipient is required');
+    }
+
     const now = new Date();
     const tokenFilter: Prisma.FcmTokenWhereInput = {
       revokedAt: null,
@@ -342,7 +349,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
           absoluteExpiresAt: { gt: now },
         },
       },
-      userId: userIds.length ? { in: userIds } : { not: actorId },
+      userId: sendToAll ? { not: actorId } : { in: userIds },
     };
     const tokens = await this.prisma.fcmToken.findMany({
       select: { id: true, userId: true },
@@ -351,7 +358,12 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
 
     let recipients: { id: string }[];
 
-    if (userIds.length) {
+    if (sendToAll) {
+      recipients = await this.prisma.user.findMany({
+        select: { id: true },
+        where: { isActive: true, id: { not: actorId } },
+      });
+    } else {
       recipients = await this.prisma.user.findMany({
         select: { id: true },
         where: { id: { in: userIds }, isActive: true },
@@ -359,10 +371,6 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       if (recipients.length !== userIds.length) {
         throw new NotFoundException('One or more active users were not found');
       }
-    } else {
-      recipients = [...new Set(tokens.map(({ userId }) => userId))]
-        .filter((id) => id !== actorId)
-        .map((id) => ({ id }));
     }
 
     if (!recipients.length) return { created: 0 };

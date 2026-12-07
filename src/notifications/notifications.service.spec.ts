@@ -192,19 +192,7 @@ describe('NotificationsService', () => {
     expect(firebaseMessaging.send).not.toHaveBeenCalled();
   });
 
-  it('broadcasts to unique active users with a valid FCM session excluding the actor', async () => {
-    prisma.fcmToken.findMany.mockResolvedValue([
-      { id: 'token-a', userId: 'user-a' },
-      { id: 'token-b', userId: 'user-a' },
-      { id: 'token-c', userId: 'user-b' },
-      { id: 'token-admin', userId: 'admin-id' },
-    ]);
-    prisma.notification.createManyAndReturn.mockResolvedValue([
-      { id: 'notification-a', userId: 'user-a' },
-      { id: 'notification-b', userId: 'user-b' },
-    ]);
-    firebaseMessaging.isConfigured.mockReturnValue(false);
-
+  it('rejects creating notifications when no users are selected and sendToAll is not enabled', async () => {
     await expect(
       service.createForUsers('admin-id', {
         userIds: [],
@@ -212,8 +200,45 @@ describe('NotificationsService', () => {
         body: 'Message',
         type: 'announcement',
       }),
-    ).resolves.toEqual({ created: 2 });
+    ).rejects.toThrow('At least one recipient is required');
 
+    expect(prisma.user.findMany).not.toHaveBeenCalled();
+    expect(prisma.fcmToken.findMany).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('broadcasts to all active users excluding the actor and delivers push to users with valid FCM sessions when sendToAll is true', async () => {
+    prisma.user.findMany.mockResolvedValue([
+      { id: 'user-a' },
+      { id: 'user-b' },
+      { id: 'user-no-token' },
+    ]);
+    prisma.fcmToken.findMany.mockResolvedValue([
+      { id: 'token-a', userId: 'user-a' },
+      { id: 'token-b', userId: 'user-a' },
+      { id: 'token-c', userId: 'user-b' },
+    ]);
+    prisma.notification.createManyAndReturn.mockResolvedValue([
+      { id: 'notification-a', userId: 'user-a' },
+      { id: 'notification-b', userId: 'user-b' },
+      { id: 'notification-c', userId: 'user-no-token' },
+    ]);
+    firebaseMessaging.isConfigured.mockReturnValue(false);
+
+    await expect(
+      service.createForUsers('admin-id', {
+        sendToAll: true,
+        userIds: [],
+        title: 'Update',
+        body: 'Message',
+        type: 'announcement',
+      }),
+    ).resolves.toEqual({ created: 3 });
+
+    expect(prisma.user.findMany).toHaveBeenCalledWith({
+      where: { isActive: true, id: { not: 'admin-id' } },
+      select: { id: true },
+    });
     expect(prisma.fcmToken.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
@@ -229,6 +254,7 @@ describe('NotificationsService', () => {
         data: [
           expect.objectContaining({ userId: 'user-a' }),
           expect.objectContaining({ userId: 'user-b' }),
+          expect.objectContaining({ userId: 'user-no-token' }),
         ],
       }),
     );
@@ -241,11 +267,13 @@ describe('NotificationsService', () => {
     });
   });
 
-  it('does not create notifications when broadcasting with no active FCM sessions', async () => {
+  it('does not create notifications when broadcasting with no active users', async () => {
+    prisma.user.findMany.mockResolvedValue([]);
     prisma.fcmToken.findMany.mockResolvedValue([]);
 
     await expect(
       service.createForUsers('admin-id', {
+        sendToAll: true,
         userIds: [],
         title: 'Update',
         body: 'Message',

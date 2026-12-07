@@ -4,19 +4,28 @@ import {
   IsArray,
   IsObject,
   IsString,
+  IsBoolean,
   MaxLength,
   MinLength,
   IsOptional,
+  ValidateIf,
   ArrayMaxSize,
+  ArrayMinSize,
 } from 'class-validator';
 
 import type { Prisma } from '@/generated/prisma/client';
 
 export class CreateNotificationDto {
+  @IsBoolean()
+  @IsOptional()
+  sendToAll?: boolean;
+
+  @ValidateIf((dto: CreateNotificationDto) => !dto.sendToAll)
   @IsArray()
+  @ArrayMinSize(1)
   @ArrayMaxSize(500)
   @IsUUID('4', { each: true })
-  userIds!: string[];
+  userIds?: string[];
 
   @IsString()
   @MinLength(1)
