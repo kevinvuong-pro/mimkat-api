@@ -5,6 +5,7 @@ import { RbacService } from '@/rbac/rbac.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { PresenceService } from '@/chat/presence.service';
 import { NotificationDeliveryStatus } from '@/generated/prisma/client';
+import { ChatEvents, ChatCallOfferEvent } from '@/common/events/chat-events';
 import { NotificationsService } from '@/notifications/notifications.service';
 import { FirebaseMessagingService } from '@/notifications/firebase-messaging.service';
 
@@ -347,5 +348,44 @@ describe('NotificationsService', () => {
         data: { revokedAt: expect.any(Date) },
       }),
     );
+  });
+
+  it('sends a high-priority incoming call push notification when a call offer event is emitted', async () => {
+    firebaseMessaging.isConfigured.mockReturnValue(true);
+    prisma.fcmToken.findMany.mockResolvedValue([
+      { id: 'token-1', token: 'peer-fcm-token', userId: 'peer-id' },
+    ]);
+    firebaseMessaging.send.mockResolvedValue('message-id');
+
+    service.onModuleInit();
+    try {
+      ChatEvents.emit(ChatCallOfferEvent, {
+        conversationId: 'conv-call-1',
+        callerId: 'caller-id',
+        callerName: 'Alice',
+        peerId: 'peer-id',
+        createdAt: new Date(),
+      });
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(rbacService.hasPermission).toHaveBeenCalledWith('peer-id', 'chat', 'call');
+      expect(firebaseMessaging.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          token: 'peer-fcm-token',
+          data: expect.objectContaining({
+            type: 'chat_call',
+            conversationId: 'conv-call-1',
+            callerName: 'Alice',
+            url: '/messages?conversation=conv-call-1&incomingCall=1',
+          }),
+          notification: {
+            title: 'Alice',
+            body: 'Incoming video call',
+          },
+        }),
+      );
+    } finally {
+      service.onModuleDestroy();
+    }
   });
 });

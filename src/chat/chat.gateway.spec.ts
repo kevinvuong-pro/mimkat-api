@@ -5,6 +5,7 @@ import { ChatGateway } from '@/chat/chat.gateway';
 import { ChatService } from '@/chat/chat.service';
 import { RbacService } from '@/rbac/rbac.service';
 import { PrismaService } from '@/prisma/prisma.service';
+import { ChatEvents, ChatCallOfferEvent } from '@/common/events/chat-events';
 
 describe('ChatGateway', () => {
   const chat = {
@@ -37,6 +38,7 @@ describe('ChatGateway', () => {
   gateway.server = socketServer as unknown as Server;
 
   beforeEach(() => {
+    gateway.onModuleDestroy();
     jest.clearAllMocks();
     rbacService.hasPermission.mockResolvedValue(true);
     rbacService.hasAnyPermission.mockResolvedValue(true);
@@ -136,5 +138,74 @@ describe('ChatGateway', () => {
       message: { conversationId: 'conv-1' },
       unreadCount: 1,
     });
+  });
+
+  it('stores pending offer and ICE candidates, emits push event, and replays them on call:sync-pending', async () => {
+    chat.getDirectCallParticipants.mockResolvedValue({
+      caller: { id: 'user-a', fullName: 'Caller', username: 'caller' },
+      peer: { id: 'user-b', fullName: 'Peer', username: 'peer' },
+    });
+    const offerListener = jest.fn();
+    ChatEvents.on(ChatCallOfferEvent, offerListener);
+
+    try {
+      const callerClient = { id: 'socket-a', data: { userId: 'user-a' } } as unknown as Socket;
+      await gateway.relayCallSignal(callerClient, {
+        conversationId: 'direct-sync',
+        kind: 'offer',
+        description: { type: 'offer', sdp: 'offer-sdp' },
+      });
+      await gateway.relayCallSignal(callerClient, {
+        conversationId: 'direct-sync',
+        kind: 'ice-candidate',
+        candidate: { candidate: 'candidate:1 1 UDP 2122252543 192.0.2.1 54321 typ host' },
+      });
+
+      expect(offerListener).toHaveBeenCalledWith(
+        expect.objectContaining({
+          conversationId: 'direct-sync',
+          callerId: 'user-a',
+          callerName: 'Caller',
+          peerId: 'user-b',
+        }),
+      );
+
+      const peerEmit = jest.fn();
+      const peerClient = {
+        id: 'socket-b',
+        data: { userId: 'user-b' },
+        emit: peerEmit,
+      } as unknown as Socket;
+
+      const syncResult = await gateway.syncPendingCalls(peerClient);
+      expect(syncResult).toEqual({ event: 'call:pending:synced', data: { count: 1 } });
+      expect(peerEmit).toHaveBeenNthCalledWith(1, 'call:signal', {
+        conversationId: 'direct-sync',
+        kind: 'offer',
+        description: { type: 'offer', sdp: 'offer-sdp' },
+        senderId: 'user-a',
+        sender: { id: 'user-a', fullName: 'Caller', username: 'caller' },
+      });
+      expect(peerEmit).toHaveBeenNthCalledWith(2, 'call:signal', {
+        conversationId: 'direct-sync',
+        kind: 'ice-candidate',
+        candidate: { candidate: 'candidate:1 1 UDP 2122252543 192.0.2.1 54321 typ host' },
+        senderId: 'user-a',
+        sender: { id: 'user-a', fullName: 'Caller', username: 'caller' },
+      });
+
+      await gateway.relayCallSignal(callerClient, {
+        conversationId: 'direct-sync',
+        kind: 'end',
+      });
+      peerEmit.mockClear();
+
+      const afterEndResult = await gateway.syncPendingCalls(peerClient);
+      expect(afterEndResult).toEqual({ event: 'call:pending:synced', data: { count: 0 } });
+      expect(peerEmit).not.toHaveBeenCalled();
+    } finally {
+      ChatEvents.off(ChatCallOfferEvent, offerListener);
+      gateway.onModuleDestroy();
+    }
   });
 });

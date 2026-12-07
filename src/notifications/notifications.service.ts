@@ -9,7 +9,9 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 
 import {
   ChatEvents,
+  ChatCallOfferEvent,
   ChatMessageSentEvent,
+  type ChatCallOfferPayload,
   type ChatMessageSentPayload,
 } from '@/common/events/chat-events';
 import { ChatGateway } from '@/chat/chat.gateway';
@@ -37,6 +39,11 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       this.logger.error('Failed to process chat push notification', error);
     });
   };
+  private readonly onChatCallOffer = (event: ChatCallOfferPayload) => {
+    void this.handleChatCallOffer(event).catch((error: unknown) => {
+      this.logger.error('Failed to process incoming call push notification', error);
+    });
+  };
 
   constructor(
     private readonly prisma: PrismaService,
@@ -48,10 +55,12 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit() {
     ChatEvents.on(ChatMessageSentEvent, this.onChatMessageSent);
+    ChatEvents.on(ChatCallOfferEvent, this.onChatCallOffer);
   }
 
   onModuleDestroy() {
     ChatEvents.off(ChatMessageSentEvent, this.onChatMessageSent);
+    ChatEvents.off(ChatCallOfferEvent, this.onChatCallOffer);
   }
 
   private async handleChatMessageSent(payload: ChatMessageSentPayload) {
@@ -119,6 +128,90 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
             invalidTokenIds.push(tokenId);
           }
           this.logger.warn('Failed to send chat push notification to user ' + userId, error);
+        }
+      }),
+    );
+
+    if (invalidTokenIds.length) {
+      await this.prisma.fcmToken
+        .updateMany({
+          where: { id: { in: invalidTokenIds } },
+          data: { revokedAt: new Date() },
+        })
+        .catch(() => undefined);
+    }
+  }
+
+  private async handleChatCallOffer(payload: ChatCallOfferPayload) {
+    if (!this.firebaseMessaging.isConfigured()) return;
+
+    const { conversationId, callerName, peerId } = payload;
+    if (!(await this.rbacService.hasPermission(peerId, 'chat', 'call'))) return;
+
+    const now = new Date();
+    const tokens = await this.prisma.fcmToken.findMany({
+      where: {
+        userId: peerId,
+        revokedAt: null,
+        user: { isActive: true },
+        session: {
+          is: {
+            expiresAt: { gt: now },
+            absoluteExpiresAt: { gt: now },
+          },
+        },
+      },
+      select: { id: true, token: true, userId: true },
+    });
+    if (!tokens.length) return;
+
+    const invalidTokenIds: string[] = [];
+    const apnsExpiration = String(Math.floor(Date.now() / 1000) + 60);
+
+    await Promise.allSettled(
+      tokens.map(async ({ id: tokenId, token, userId }) => {
+        try {
+          await this.firebaseMessaging.send({
+            token,
+            data: {
+              type: 'chat_call',
+              conversationId,
+              callerName,
+              url: `/messages?conversation=${conversationId}&incomingCall=1`,
+            },
+            notification: {
+              title: callerName,
+              body: 'Incoming video call',
+            },
+            android: {
+              priority: 'high',
+              ttl: 60_000,
+            },
+            apns: {
+              headers: {
+                'apns-priority': '10',
+                'apns-expiration': apnsExpiration,
+              },
+            },
+            webpush: {
+              headers: {
+                TTL: '60',
+                Urgency: 'high',
+              },
+            },
+          });
+        } catch (error) {
+          const errorCode = this.getErrorCode(error);
+          if (
+            errorCode === 'messaging/registration-token-not-registered' ||
+            errorCode === 'messaging/invalid-registration-token'
+          ) {
+            invalidTokenIds.push(tokenId);
+          }
+          this.logger.warn(
+            'Failed to send incoming call push notification to user ' + userId,
+            error,
+          );
         }
       }),
     );
