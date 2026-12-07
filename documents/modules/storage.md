@@ -418,7 +418,7 @@ expect(mockStorage.upload).toHaveBeenCalledWith(
 
 ### 1. Bucket not accessible
 
-**Error:** `S3 bucket "xxx" does not exist` hoặc `Access denied to bucket`
+**Error:** Log `Failed to access S3 bucket "<bucketName>"` kèm lỗi gốc từ AWS SDK (`NotFound` / `404` hoặc `AccessDenied` / `403`)
 
 **Solutions:**
 

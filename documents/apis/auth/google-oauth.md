@@ -107,33 +107,28 @@ Xử lý callback từ Google sau khi user cấp quyền. Tự động tạo/lin
 
 #### Processing Flow
 
-1. GoogleAuthGuard intercepts request
-2. Giải mã `state` (`base64url` JSON `{ nonce, redirectUrl }`), xóa cookie `oauth_state_nonce`, và so sánh `nonce` với giá trị trong cookie bằng `crypto.timingSafeEqual` (trả về `400 Invalid OAuth state` nếu thiếu hoặc không khớp)
-3. Exchange authorization code for access token with Google
-4. Fetch user profile from Google (id, email, name, photo)
-5. GoogleStrategy validates profile (`id` và `email` bắt buộc; thiếu sẽ ném `400 Bad Request`), kiểm tra email đã được Google xác thực (`emailProfile.verified`; từ chối với `401 Unauthorized` nếu email chưa verified) và returns user data:
+1. `GoogleAuthGuard` intercepts request và trao đổi authorization code lấy access token + profile từ Google (id, email, name, photo)
+2. `GoogleStrategy` validates profile (`id` và `email` bắt buộc; thiếu sẽ ném `400 Bad Request`), kiểm tra email đã được Google xác thực (`emailProfile.verified`; từ chối với `401 Unauthorized` nếu email chưa verified) và returns user data:
    ```typescript
    {
      googleId: string,      // Google user ID
      email: string,         // User's email
-     firstName: string,     // Given name
-     lastName: string,      // Family name
-     avatar: string,        // Profile picture URL
+     firstName?: string,    // Given name (if available)
+     lastName?: string,     // Family name (if available)
+     avatar?: string,       // Profile picture URL (if available)
      accessToken: string,   // Google access token
      refreshToken?: string  // Google refresh token (if available)
    }
    ```
-6. AuthService.googleLogin() processes user:
+3. `AuthController.googleAuthCallback()` giải mã `state` (`base64url` JSON `{ nonce, redirectUrl }`), xóa cookie `oauth_state_nonce`, và so sánh `nonce` với giá trị trong cookie bằng `crypto.timingSafeEqual` (trả về `400 Invalid OAuth state` nếu thiếu hoặc không khớp), đồng thời kiểm tra `redirectUrl` thuộc allowlist `CORS_ORIGIN`
+4. `AuthService.googleLogin()` processes user:
    - Check if user exists (by googleId or email)
    - Create new user OR link Google to existing user
    - Pre-generate `sessionId` (`crypto.randomUUID()`), generate JWT tokens with `sessionId` embedded
    - Pre-hash refresh token bằng SHA-256 (64 ký tự hex, tránh giới hạn 72 bytes của bcrypt) rồi hash với bcrypt (salt rounds = 10)
    - Create session trong DB với `sessionId` và hashed refresh token trong một lệnh `prisma.session.create()`
    - Return tokens object: `{ accessToken: string, refreshToken: string }`
-7. AuthController.googleAuthCallback() receives tokens from service
-8. Tạo URL fragment chứa accessToken và refreshToken để frontend lưu localStorage
-9. Kiểm tra `redirectUrl` đã giải mã từ `state` thuộc allowlist `CORS_ORIGIN`
-10. Redirect (302) về frontend URL từ `state` parameter
+5. `AuthController.googleAuthCallback()` tạo URL fragment chứa `accessToken` và `refreshToken` rồi redirect (302) về frontend URL đã xác thực từ `state` parameter (hoặc fallback từ request headers)
 
 **JWT Tokens**: Both access and refresh tokens contain `sessionId` in payload for session tracking
 

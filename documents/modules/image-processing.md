@@ -145,18 +145,15 @@ WebP hỗ trợ animation tương tự GIF, nhưng với dung lượng nhỏ hơ
 
 ```typescript
 // Resize if needed
-if (width > MAX_DIMENSION || height > MAX_DIMENSION) {
-  processedBuffer = await sharpInstance
-    .resize(MAX_DIMENSION, MAX_DIMENSION, {
-      fit: 'inside', // Maintain aspect ratio
-      withoutEnlargement: true, // Don't upscale small images
-    })
-    .webp({ quality: 80 })
-    .toBuffer();
-} else {
-  // Just convert to WebP and optimize
-  processedBuffer = await sharpInstance.webp({ quality: 80 }).toBuffer();
+if (frameWidth > this.MAX_DIMENSION || frameHeight > this.MAX_DIMENSION) {
+  sharpInstance = sharpInstance.resize(this.MAX_DIMENSION, this.MAX_DIMENSION, {
+    fit: 'inside', // Maintain aspect ratio
+    withoutEnlargement: true, // Don't upscale small images
+  });
 }
+
+// Convert to WebP and optimize
+const processedBuffer = await sharpInstance.webp({ quality: this.QUALITY }).toBuffer();
 
 return {
   mimetype: 'image/webp',

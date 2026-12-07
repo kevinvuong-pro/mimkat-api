@@ -664,13 +664,11 @@ curl -X POST http://localhost:3000/auth/refresh \
   1. Extract token từ Authorization header
   2. Verify JWT signature với `JWT_SECRET`
   3. Check token expiration
-  4. Validate payload structure (must have `sub` field)
-  5. Extract `sessionId` from payload (if present)
-  6. Find user by ID từ payload
-  7. Check user exists và `isActive = true`
-  8. Find session by `sessionId`, verify session thuộc user hiện tại
-  9. Reject nếu `expiresAt` hoặc `absoluteExpiresAt` đã quá hạn
-  10. Return user object with `sessionId` attached
+  4. Validate payload structure (bắt buộc phải có cả `sub` và `sessionId`)
+  5. Truy vấn `prisma.session.findUnique({ where: { id: payload.sessionId } })` kèm thông tin `user` (`id`, `isActive`)
+  6. Kiểm tra session tồn tại, `session.userId === payload.sub`, và chưa quá hạn cả `expiresAt` lẫn `absoluteExpiresAt`
+  7. Kiểm tra `session.user` tồn tại và `session.user.isActive === true`
+  8. Return `{ id: session.user.id, sessionId: session.id }`
 - **Error Status**: Tất cả lỗi xác thực trong `JwtStrategy` (user không tồn tại, tài khoản bị vô hiệu hóa, hoặc session không hợp lệ / đã hết hạn) đều trả về **`401 Unauthorized`** (không phải `403 Forbidden`)
 - **Payload Structure**:
   ```json

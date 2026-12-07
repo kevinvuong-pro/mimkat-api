@@ -38,7 +38,8 @@ npx prisma generate
     caller and peer must have `chat/call`).
   - `chat/manage_groups`: create, rename, add/remove members from, or delete
     group conversations (checked by `RbacGuard` and `ChatService`). Modifying an
-    existing group also requires group membership (`assertMember`), and
+    existing group also requires group membership (`requireManagedGroup` /
+    `assertMemberInGroup`), and
     `removeMember` rejects self-removal or removing the last remaining member
     with `400`.
 - Socket.IO `/chat` handshake requires at least one of `chat/read`, `chat/send`,

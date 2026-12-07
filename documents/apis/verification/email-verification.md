@@ -79,11 +79,10 @@ curl -X GET "http://localhost:3000/verification/email?token=YOUR_VERIFICATION_TO
 
 ### Business Logic
 
-1. **Digest token**: Tạo SHA-256 digest từ token nhận được.
-2. **Find user**: Tra cứu bằng `verificationTokenDigest`.
-3. **Validate token**: Kiểm tra trạng thái xác thực và thời hạn sau khi digest khớp.
-4. **Update user**: Đặt `isEmailVerified = true` và xóa `verificationTokenExpiry`, `verificationTokenDigest`.
-5. **Return success**: Response thành công có `data: null`; user có thể đăng nhập.
+1. **Parse & Digest token**: Kiểm tra `token` không rỗng rồi tạo SHA-256 digest.
+2. **Atomic update**: Gọi một lệnh `prisma.user.updateMany` với điều kiện `isEmailVerified: false`, `verificationTokenDigest: tokenDigest`, `verificationTokenExpiry >= now` để đặt `isEmailVerified = true` và xóa `verificationTokenExpiry`, `verificationTokenDigest`.
+3. **Check result**: Nếu `updated.count === 0`, ném `400 Bad Request ("Invalid or expired verification token")`.
+4. **Return success**: Response thành công có `data: null`; user có thể đăng nhập.
 
 ---
 
@@ -372,11 +371,11 @@ The Team
 - Check token trong URL (không có extra spaces/characters)
 - Verify user chưa verified
 
-### Problem: "Email is already verified"
+### Problem: Email đã được xác thực nhưng user vẫn bấm link cũ hoặc bấm gửi lại
 
-**Cause**: User đã verify nhưng cố verify lại
+**Cause**: Token đã bị xóa sau lần xác thực đầu tiên nên `GET /verification/email` trả về `400 ("Invalid or expired verification token")`, còn `POST /verification/resend` trả về `200 OK` âm thầm (không gửi email) để chống account enumeration.
 
-**Solution**: User có thể login trực tiếp, không cần verify lại
+**Solution**: User có thể đăng nhập trực tiếp, không cần xác thực lại.
 
 ### Problem: Rate limit exceeded
 
