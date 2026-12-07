@@ -2,13 +2,13 @@ import { Job } from 'bullmq';
 import { Logger, Injectable } from '@nestjs/common';
 import { Processor, WorkerHost, OnWorkerEvent } from '@nestjs/bullmq';
 
-import { MailService } from '@/mail/mail.service';
-import { type MailJobData } from './mail-queue.types';
 import {
   MAIL_QUEUE_NAME,
   SEND_VERIFICATION_EMAIL_JOB,
   SEND_PASSWORD_RESET_EMAIL_JOB,
 } from './mail-queue.constants';
+import { MailService } from '@/mail/mail.service';
+import { type MailJobData } from './mail-queue.types';
 
 @Injectable()
 @Processor(MAIL_QUEUE_NAME)

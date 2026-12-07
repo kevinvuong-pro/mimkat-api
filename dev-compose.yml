@@ -20,11 +20,11 @@ services:
   redis:
     ports:
       - '6379:6379'
+    volumes:
+      - redis_data:/data
     restart: unless-stopped
     image: redis:8.6-alpine
     container_name: mimkat-redis
-    volumes:
-      - redis_data:/data
     healthcheck:
       retries: 5
       timeout: 5s

@@ -10,17 +10,17 @@ import {
   HttpStatus,
   BadRequestException,
 } from '@nestjs/common';
-import { Throttle } from '@nestjs/throttler';
 import * as crypto from 'crypto';
+import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 
 import { LoginDto } from '@/auth/dto/login.dto';
 import { AuthService } from '@/auth/auth.service';
 import { RegisterDto } from '@/auth/dto/register.dto';
 import { RefreshTokenDto } from '@/auth/dto/refresh-token.dto';
+import { Public, CurrentUser, type UserPayload } from '@/common/decorators';
 import { DeviceUtil, extractFrontendUrl, isAllowedFrontendUrl } from '@/common/utils';
 import { GoogleAuthGuard, OAUTH_STATE_COOKIE } from '@/auth/guards/google-auth.guard';
-import { Public, CurrentUser, type UserPayload } from '@/common/decorators';
 
 @Controller('auth')
 export class AuthController {

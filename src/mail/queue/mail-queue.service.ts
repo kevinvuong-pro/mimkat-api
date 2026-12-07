@@ -3,15 +3,15 @@ import { Injectable } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 
 import {
-  type MailJobData,
-  type SendVerificationEmailJobData,
-  type SendPasswordResetEmailJobData,
-} from './mail-queue.types';
-import {
   MAIL_QUEUE_NAME,
   SEND_VERIFICATION_EMAIL_JOB,
   SEND_PASSWORD_RESET_EMAIL_JOB,
 } from './mail-queue.constants';
+import {
+  type MailJobData,
+  type SendVerificationEmailJobData,
+  type SendPasswordResetEmailJobData,
+} from './mail-queue.types';
 
 const DEFAULT_MAIL_JOB_OPTIONS = {
   attempts: 5,
