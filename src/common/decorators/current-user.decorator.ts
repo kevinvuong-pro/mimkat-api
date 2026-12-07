@@ -13,7 +13,7 @@ declare module 'express' {
 }
 
 export const CurrentUser = createParamDecorator(
-  (data: unknown, ctx: ExecutionContext): UserPayload | undefined => {
+  (_data: unknown, ctx: ExecutionContext): UserPayload | undefined => {
     const request = ctx.switchToHttp().getRequest<Request>();
 
     return request.user;

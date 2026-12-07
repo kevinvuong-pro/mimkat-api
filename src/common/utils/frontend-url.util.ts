@@ -1,6 +1,6 @@
 import type { Request } from 'express';
 
-export function getAllowedFrontendOrigins(): string[] {
+function getAllowedFrontendOrigins(): string[] {
   const configuredOrigins = (process.env.CORS_ORIGIN || '')
     .split(',')
     .map((origin) => origin.trim())

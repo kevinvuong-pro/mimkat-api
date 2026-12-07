@@ -50,13 +50,13 @@ npx prisma generate
 ## HTTP API
 
 All responses use the standard API envelope. Collection endpoints use
-`page`/`limit` and return `{ items, meta }`; `limit` is capped at 100.
+`page`/`limit` (default `page=1`, `limit=10`, capped at `100`) and return `{ items, meta }`.
 
 | Method | Path                                                                | Permission           | Purpose                                                                                    |
 | ------ | ------------------------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------ |
-| GET    | `/chat/conversations?page=1&limit=20&search=...&type=DIRECT\|GROUP` | `chat/read`          | List the caller's conversations (optional `search` and `type` filters, with `unreadCount`) |
-| GET    | `/chat/users?search=...&page=1&limit=20`                            | `chat/read`          | Search active users for direct/group chats                                                 |
-| GET    | `/chat/conversations/:id/messages?page=1&limit=20`                  | `chat/read`          | List newest messages first                                                                 |
+| GET    | `/chat/conversations?page=1&limit=10&search=...&type=DIRECT\|GROUP` | `chat/read`          | List the caller's conversations (optional `search` and `type` filters, with `unreadCount`) |
+| GET    | `/chat/users?search=...&page=1&limit=10`                            | `chat/read`          | Search active users for direct/group chats                                                 |
+| GET    | `/chat/conversations/:id/messages?page=1&limit=10`                  | `chat/read`          | List newest messages first                                                                 |
 | POST   | `/chat/conversations/:id/read`                                      | `chat/read`          | Mark conversation as read (reset `unreadCount` to `0`)                                     |
 | GET    | `/chat/unread-summary`                                              | `chat/read`          | Return unread conversation count and per-thread counts                                     |
 | POST   | `/chat/conversations/direct`                                        | `chat/send`          | Create or return a direct conversation (`targetUserId`)                                    |
@@ -86,6 +86,7 @@ membership.
 | `conversation:leave` | `{ conversationId }`                                  | `conversation:left`               |
 | `message:send`       | `{ conversationId, content }`                         | `message:new`, `message:sent`     |
 | `call:signal`        | `{ conversationId, kind, description? / candidate? }` | `call:signal`, `call:signal:sent` |
+| `call:sync-pending`  | *(empty / omitted)*                                   | `call:pending:synced`             |
 
 Additional server-pushed events on `/chat`:
 
@@ -113,8 +114,14 @@ TURN_CREDENTIAL="short-lived-turn-credential"
 
 Use TURN credentials with an appropriately short lifetime in production.
 Browsers require HTTPS (except localhost) for camera and microphone access.
-Incoming calls are signaled only while both participants are online and have
-the direct conversation open.
+`call:signal` is emitted to both `conversation:<id>` and `user:<peerId>`, so an
+online peer receives incoming calls even without having the conversation open.
+When an `offer` is sent, the gateway also buffers the pending call in memory for
+60 seconds (up to 50 ICE candidates) and emits `ChatCallOfferEvent` so
+`NotificationsService` sends a high-priority FCM push (`type: "chat_call"`) to
+wake an offline peer. Once the peer opens the app and emits `call:sync-pending`,
+the gateway replays the buffered `offer` and ICE candidates and responds with
+`call:pending:synced`.
 
 ## Web apps and PWA
 

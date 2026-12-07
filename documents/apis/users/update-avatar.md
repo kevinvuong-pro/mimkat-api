@@ -115,12 +115,14 @@ Khi file không phải image hợp lệ:
 {
   "success": false,
   "statusCode": 400,
-  "message": "Invalid file type. Only JPG, PNG, WebP, and GIF are allowed.",
+  "message": "Validation failed (current file type is application/pdf, expected type is /(jpg|jpeg|png|webp|gif)$/)",
   "error": "Bad Request",
   "timestamp": "2024-12-01T08:00:00.000Z",
   "path": "/users/me/avatar"
 }
 ```
+
+*(Lưu ý: `ParseFilePipe` với `FileTypeValidator` kiểm tra MIME type trước khi vào `ImageProcessingService`; nếu định dạng ảnh không hợp lệ ở tầng Sharp sẽ trả `"Invalid file type. Only JPG, PNG, WebP, and GIF are allowed."`)*
 
 #### 400 Bad Request - Image Too Small
 
@@ -401,7 +403,7 @@ model User {
 
 1. **WebP Compression:** 70-90% smaller than JPG/PNG
 2. **Resize before upload:** Max 1024x1024 (reduces upload time)
-3. **Async old file deletion:** Non-blocking cleanup
+3. **Safe old file deletion:** Deletes the previous avatar from storage (`await this.storage.delete(user.avatar)`) after uploading the new one; storage delete errors are logged as warnings without failing the request
 4. **Sharp optimization:** Fast image processing (~100-500ms)
 
 ### Response Time
@@ -492,9 +494,11 @@ try {
 ```typescript
 // In controller
 @Put('me/avatar')
-@UseInterceptors(FileInterceptor('file', {
-  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
-}))
+@UseInterceptors(
+  FileInterceptor('file', {
+    limits: { files: 1, parts: 12, fields: 10, fileSize: 5 * 1024 * 1024 }, // 5MB
+  }),
+)
 ```
 
 #### 2. Log processing stats
@@ -509,10 +513,10 @@ this.logger.log(
 #### 3. Handle cleanup errors
 
 ```typescript
-// Fire-and-forget cleanup
-this.deleteOldAvatar(oldKey).catch((err) =>
-  this.logger.warn('Failed to delete old avatar', { oldKey, error: err }),
-);
+// Old avatar cleanup after database update (S3Service.delete logs warnings instead of throwing)
+if (user.avatar) {
+  await this.storage.delete(user.avatar);
+}
 ```
 
 ## Troubleshooting

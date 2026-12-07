@@ -111,7 +111,7 @@ Xử lý callback từ Google sau khi user cấp quyền. Tự động tạo/lin
 2. Giải mã `state` (`base64url` JSON `{ nonce, redirectUrl }`), xóa cookie `oauth_state_nonce`, và so sánh `nonce` với giá trị trong cookie bằng `crypto.timingSafeEqual` (trả về `400 Invalid OAuth state` nếu thiếu hoặc không khớp)
 3. Exchange authorization code for access token with Google
 4. Fetch user profile from Google (id, email, name, photo)
-5. GoogleStrategy validates email đã được Google xác thực (`email_verified`; từ chối với `401 Unauthorized` nếu email chưa verified) và returns user data:
+5. GoogleStrategy validates profile (`id` và `email` bắt buộc; thiếu sẽ ném `400 Bad Request`), kiểm tra email đã được Google xác thực (`emailProfile.verified`; từ chối với `401 Unauthorized` nếu email chưa verified) và returns user data:
    ```typescript
    {
      googleId: string,      // Google user ID
@@ -126,10 +126,9 @@ Xử lý callback từ Google sau khi user cấp quyền. Tự động tạo/lin
 6. AuthService.googleLogin() processes user:
    - Check if user exists (by googleId or email)
    - Create new user OR link Google to existing user
-   - Create session first to get session ID
-   - Generate JWT tokens with session ID embedded
+   - Pre-generate `sessionId` (`crypto.randomUUID()`), generate JWT tokens with `sessionId` embedded
    - Pre-hash refresh token bằng SHA-256 (64 ký tự hex, tránh giới hạn 72 bytes của bcrypt) rồi hash với bcrypt (salt rounds = 10)
-   - Update session với hashed refresh token
+   - Create session trong DB với `sessionId` và hashed refresh token trong một lệnh `prisma.session.create()`
    - Return tokens object: `{ accessToken: string, refreshToken: string }`
 7. AuthController.googleAuthCallback() receives tokens from service
 8. Tạo URL fragment chứa accessToken và refreshToken để frontend lưu localStorage
@@ -172,7 +171,7 @@ Backend sẽ:
 }
 ```
 
-- **400 Bad Request**: Google authentication failed
+- **400 Bad Request**: Google không trả về profile hợp lệ (`"Google did not return a user profile"` hoặc `"Google account did not provide a usable profile"`), hoặc callback không có user (`"No user from Google"`)
 
 ```json
 {
@@ -191,7 +190,7 @@ Backend sẽ:
 {
   "success": false,
   "statusCode": 401,
-  "message": "Google account email is not verified",
+  "message": "Google email address is not verified",
   "error": "Unauthorized",
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/auth/google/callback"

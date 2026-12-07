@@ -5,7 +5,7 @@ import { Injectable, BadRequestException, UnauthorizedException } from '@nestjs/
 
 @Injectable()
 export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
-  constructor(private configService: ConfigService) {
+  constructor(configService: ConfigService) {
     super({
       scope: ['email', 'profile'],
       clientID: configService.get<string>('GOOGLE_CLIENT_ID') || '',

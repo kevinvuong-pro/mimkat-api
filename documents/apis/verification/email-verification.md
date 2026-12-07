@@ -138,8 +138,7 @@ Gửi lại email xác thực cho người dùng chưa xác thực email. Tạo 
     {
       "field": "email",
       "constraint": "isEmail",
-      "message": "email must be an email",
-      "value": "invalid-email"
+      "message": "Please provide a valid email address"
     }
   ],
   "timestamp": "2025-11-12T10:00:00.000Z",
@@ -177,7 +176,7 @@ curl -X POST http://localhost:3000/verification/resend \
 - Tạo token mới mỗi lần gửi lại (token cũ bị thay thế)
 - Token mới có hiệu lực 48 giờ từ thời điểm tạo
 - Rate limit (12 requests/hour) ngăn spam email
-- Nếu gửi email thất bại, throw exception (không silent fail như register)
+- Nếu đưa job gửi email vào queue thất bại, log error và vẫn trả về `200 OK` (silent fail để chống account enumeration)
 - **Chống enumeration**: Nếu `!user || user.isEmailVerified || !user.isActive`, `resendVerificationEmail` trả về `200 OK` một cách âm thầm (không gửi email và không throw lỗi) để không tiết lộ tài khoản tồn tại hay trạng thái xác thực
 - Chỉ lưu SHA-256 digest (`verificationTokenDigest`) trong database để tra cứu trực tiếp
 
@@ -408,5 +407,5 @@ The Team
 - **Expiry**: 48 hours from creation
 - **Security**: Token rotation (mỗi lần resend tạo token mới)
 - **Performance**: Tra cứu trực tiếp qua unique index của `verificationTokenDigest`
-- **Email Service**: Sử dụng MailService (Nodemailer)
+- **Email Service**: Đưa job vào `MailQueueService` (BullMQ/Redis), sau đó `MailProcessor` gửi qua `MailService` (Nodemailer)
 - **Anti-Enumeration**: `POST /verification/resend` trả về `200 OK` âm thầm khi `!user || user.isEmailVerified || !user.isActive` để ngăn chặn lộ thông tin tài khoản hoặc trạng thái xác thực email

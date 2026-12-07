@@ -28,11 +28,11 @@ Yêu cầu JWT token trong:
 
 Tất cả các trường đều là **optional** (có thể gửi một hoặc nhiều trường):
 
-| Field         | Type   | Required | Validation                                                                                                                                                                                                                                                  | Description               |
-| ------------- | ------ | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
-| `username`    | string | No       | - Min: 3 characters<br>- Max: 20 characters<br>- Pattern: chỉ chữ cái, số, dấu chấm (.), gạch dưới (\_)<br>- Bắt đầu và kết thúc bằng chữ hoặc số<br>- Không có hai dấu đặc biệt liên tiếp<br>- Không thuộc danh sách reserved usernames (case-insensitive) | Username duy nhất         |
-| `fullName`    | string | No       | - Max: 100 characters                                                                                                                                                                                                                                       | Tên đầy đủ của người dùng |
-| `phoneNumber` | string | No       | - Min: 10 characters<br>- Max: 20 characters<br>- Pattern: số, +, -, khoảng trắng, ngoặc đơn                                                                                                                                                                | Số điện thoại             |
+| Field         | Type           | Required | Validation                                                                                                                                                                                                                                                  | Description               |
+| ------------- | -------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+| `username`    | string \| null | No       | - Min: 3 characters<br>- Max: 20 characters<br>- Pattern: chỉ chữ cái, số, dấu chấm (.), gạch dưới (\_)<br>- Bắt đầu và kết thúc bằng chữ hoặc số<br>- Không có hai dấu đặc biệt liên tiếp<br>- Không thuộc danh sách reserved usernames (case-insensitive)<br>- Gửi `""` hoặc `null` để xóa giá trị hiện tại | Username duy nhất         |
+| `fullName`    | string \| null | No       | - Max: 100 characters<br>- Gửi `""` hoặc `null` để xóa giá trị hiện tại                                                                                                                                                                                     | Tên đầy đủ của người dùng |
+| `phoneNumber` | string \| null | No       | - Min: 10 characters<br>- Max: 20 characters<br>- Pattern: số, +, -, khoảng trắng, ngoặc đơn<br>- Gửi `""` hoặc `null` để xóa giá trị hiện tại                                                                                                             | Số điện thoại             |
 
 ## Response
 
@@ -67,20 +67,17 @@ Khi dữ liệu không hợp lệ:
     {
       "field": "username",
       "constraint": "minLength",
-      "message": "Username must be at least 3 characters long",
-      "value": "ab"
+      "message": "Username must be at least 3 characters long"
     },
     {
       "field": "username",
       "constraint": "matches",
-      "message": "Username is reserved or invalid. It must start and end with a letter or number, contain only letters, numbers, dots, and underscores, and cannot have consecutive special characters",
-      "value": "admin"
+      "message": "Username is reserved or invalid. Must start and end with a letter or number, contain only letters, numbers, dots, and underscores, and cannot have consecutive special characters"
     },
     {
       "field": "phoneNumber",
       "constraint": "matches",
-      "message": "Phone number can only contain numbers, +, -, spaces, and parentheses",
-      "value": "invalid"
+      "message": "Phone number can only contain numbers, +, -, spaces, and parentheses"
     }
   ],
   "timestamp": "2024-12-01T07:00:00.000Z",

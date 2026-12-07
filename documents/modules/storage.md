@@ -47,7 +47,11 @@ Hiện tại sử dụng S3Service làm provider mặc định.
 
 Khởi tạo kết nối với storage provider.
 
-**Lưu ý:** `S3Service` triển khai `OnModuleInit` nên `initialize()` được NestJS tự động gọi khi module khởi tạo.
+**Lưu ý:** `S3Service` triển khai `OnModuleInit` và `OnModuleDestroy`, nên `initialize()` được NestJS tự động gọi khi module khởi tạo và `s3Client.destroy()` được gọi khi tắt ứng dụng.
+
+#### `healthCheck(): Promise<void>`
+
+Kiểm tra khả năng kết nối tới bucket storage (trong `S3Service`, gọi `HeadBucketCommand`). Được dùng bởi `GET /health`.
 
 #### `upload(file: Buffer, key: string, mimetype: string): Promise<string>`
 

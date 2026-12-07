@@ -66,8 +66,7 @@ Gửi email chứa link đặt lại mật khẩu cho tài khoản đang hoạt 
     {
       "field": "email",
       "constraint": "isEmail",
-      "message": "email must be an email",
-      "value": "invalid-email"
+      "message": "Please provide a valid email address"
     }
   ],
   "timestamp": "2025-11-12T10:00:00.000Z",
@@ -130,7 +129,7 @@ curl -X POST http://localhost:3000/verification/forgot-password \
 | Field    | Type   | Required | Validation                                                  | Description    |
 | -------- | ------ | -------- | ----------------------------------------------------------- | -------------- |
 | token    | string | Yes      | Non-empty string (email token is generated as 64 hex chars) | Token từ email |
-| password | string | Yes      | Min 8 chars; at least one uppercase, lowercase, and number  | Mật khẩu mới   |
+| password | string | Yes      | 8–72 chars; at least one uppercase, lowercase, and number   | Mật khẩu mới   |
 
 #### Response
 
@@ -174,8 +173,7 @@ curl -X POST http://localhost:3000/verification/forgot-password \
     {
       "field": "password",
       "constraint": "minLength",
-      "message": "Password must be at least 8 characters long",
-      "value": "short"
+      "message": "Password must be at least 8 characters long"
     }
   ],
   "timestamp": "2025-11-12T10:00:00.000Z",
@@ -195,8 +193,7 @@ curl -X POST http://localhost:3000/verification/forgot-password \
     {
       "field": "password",
       "constraint": "matches",
-      "message": "Password must contain at least one uppercase letter, one lowercase letter, and one number",
-      "value": "weakpassword"
+      "message": "Password must contain at least one uppercase letter, one lowercase letter, and one number"
     }
   ],
   "timestamp": "2025-11-12T10:00:00.000Z",
@@ -367,8 +364,7 @@ await prisma.session.deleteMany({
     {
       "field": "password",
       "constraint": "matches",
-      "message": "Password must contain at least one uppercase letter, one lowercase letter, and one number",
-      "value": "weakpassword"
+      "message": "Password must contain at least one uppercase letter, one lowercase letter, and one number"
     }
   ],
   "timestamp": "2025-11-12T10:00:00.000Z",
@@ -600,6 +596,6 @@ The Team
 - **Security (Anti-Enumeration)**: Trả về `200 OK` âm thầm khi `!user || !user.password || !user.isActive` (không ném `400 Bad Request`) để không tiết lộ trạng thái tài khoản
 - **Session Invalidation**: Tất cả sessions bị xóa after reset (force re-login)
 - **Performance**: Tra cứu trực tiếp qua unique index của `passwordResetTokenDigest`
-- **Email Service**: Uses MailService (Nodemailer)
+- **Email Service**: Enqueues jobs via `MailQueueService` (BullMQ/Redis), processed by `MailProcessor` using `MailService` (Nodemailer)
 - **One-Time Use**: Token bị xóa sau successful reset
 - **OAuth Accounts**: Chỉ accounts có password field mới có thể reset

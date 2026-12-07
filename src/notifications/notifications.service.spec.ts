@@ -12,9 +12,6 @@ import { FirebaseMessagingService } from '@/notifications/firebase-messaging.ser
 describe('NotificationsService', () => {
   let service: NotificationsService;
   const chatGateway = {
-    publishNotification: jest.fn(),
-    publishMessageNew: jest.fn(),
-    publishConversationNew: jest.fn(),
     notifyUser: jest.fn(),
   };
   const presence = {

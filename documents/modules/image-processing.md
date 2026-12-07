@@ -424,7 +424,9 @@ describe('ImageProcessingService', () => {
   });
 
   it('should reject small images', async () => {
-    await expect(service.processImage(tinyImage)).rejects.toThrow('Image too small');
+    await expect(service.processImage(tinyImage)).rejects.toThrow(
+      'Image dimensions are invalid or exceed the maximum pixel limit.',
+    );
   });
 
   it('should reject invalid aspect ratio', async () => {

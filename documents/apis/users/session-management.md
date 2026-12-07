@@ -45,7 +45,7 @@ Authorization: Bearer {accessToken}
   "data": {
     "items": [
       {
-        "id": "clx1234567890abcdefghij",
+        "id": "550e8400-e29b-41d4-a716-446655440000",
         "deviceName": "Chrome on macOS",
         "deviceType": "Desktop",
         "ipAddress": "192.168.1.100",
@@ -59,7 +59,7 @@ Authorization: Bearer {accessToken}
         "isCurrent": true
       },
       {
-        "id": "clx0987654321zyxwvutsrq",
+        "id": "6ba7b810-9dad-11d1-80b4-00c04fd430c8",
         "deviceName": "Safari on iPhone",
         "deviceType": "Mobile",
         "ipAddress": "192.168.1.101",
@@ -191,7 +191,7 @@ curl -X GET "http://localhost:3000/users/sessions?page=2&limit=5" \
   ```json
   {
     "sub": "userId",
-    "sessionId": "clx1234567890abcdefghij"
+    "sessionId": "550e8400-e29b-41d4-a716-446655440000"
   }
   ```
 - Session matching `sessionId` trong token sẽ có `isCurrent: true`
@@ -281,7 +281,7 @@ Authorization: Bearer {accessToken}
 
 | Parameter | Type   | Description                   |
 | --------- | ------ | ----------------------------- |
-| sessionId | string | Session ID (từ GET /sessions) |
+| sessionId | string | Session ID (UUID từ GET /users/sessions) |
 
 #### Response
 
@@ -370,13 +370,13 @@ hoặc
 **Using Authorization header:**
 
 ```bash
-curl -X DELETE http://localhost:3000/users/sessions/clx1234567890abcdefghij \
+curl -X DELETE http://localhost:3000/users/sessions/550e8400-e29b-41d4-a716-446655440000 \
   -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
 #### Notes
 
-- Chỉ xóa session được chỉ định (gọi `prisma.session.delete({ where: { id: sessionId } })`)
+- Chỉ xóa session được chỉ định (gọi `prisma.session.deleteMany({ where: { userId, id: sessionId } })`)
 - Không ảnh hưởng đến thiết bị khác
 - Validate session thuộc về user hiện tại (check `userId`)
 - User có thể logout thiết bị hiện tại (sẽ cần đăng nhập lại)

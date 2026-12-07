@@ -42,9 +42,11 @@ of the API. It defaults to `1` in production (for Traefik alone); set
 `TRUST_PROXY=2` when traffic passes through both Cloudflare and Traefik so rate
 limiting and session IP tracking see the real client IP.
 
-`MAIL_SECURE` is optional. Leave it blank to auto-detect TLS mode (`true` for
+`MAIL_SECURE` is optional. Omit it (leave it unset) to auto-detect TLS mode (`true` for
 port `465`, `false` otherwise), or explicitly set `true` or `false` to override
-the default.
+the default. Note that in `self-host/compose.yml`, leaving `MAIL_SECURE` empty
+passes an empty string (`""`), which evaluates to `false` — set `MAIL_SECURE=true`
+explicitly when using port `465`.
 
 `TRAEFIK_CERTRESOLVER` must exactly match a certificate resolver configured in
 Traefik. The default assumes an ACME resolver named `letsencrypt`. If the VPS

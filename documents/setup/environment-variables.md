@@ -193,7 +193,7 @@ MAIL_PORT=587
 **Lưu ý:**
 
 - Port 587 là lựa chọn tốt nhất cho hầu hết các trường hợp
-- Nếu không cấu hình `MAIL_SECURE`, hệ thống tự động chọn `secure: true` khi `MAIL_PORT=465` và `secure: false` cho các port khác (như `587`)
+- Nếu không khai báo `MAIL_SECURE` (biến là `undefined`), hệ thống tự động chọn `secure: true` khi `MAIL_PORT=465` và `secure: false` cho các port khác (như `587`). Nếu gán chuỗi rỗng `MAIL_SECURE=`, hệ thống sẽ hiểu là `false`.
 
 ### MAIL_SECURE
 
@@ -203,12 +203,12 @@ Tùy chọn bật/tắt kết nối TLS trực tiếp (SMTPS) cho Nodemailer.
 
 - `true`: Luôn dùng TLS trực tiếp (thường dùng với port `465`)
 - `false`: Dùng STARTTLS hoặc kết nối thường (thường dùng với port `587`)
-- Để trống / không khai báo: Tự động phát hiện (`true` khi `MAIL_PORT=465`, `false` cho các port khác)
+- Không khai báo (comment hoặc bỏ dòng): Tự động phát hiện (`true` khi `MAIL_PORT=465`, `false` cho các port khác). Lưu ý: đặt `MAIL_SECURE=` (chuỗi rỗng) sẽ ép về `false`.
 
 **Ví dụ:**
 
 ```
-MAIL_SECURE=
+# MAIL_SECURE=true
 ```
 
 ### REQUIRE_EMAIL_VERIFICATION_FEATURE
@@ -266,7 +266,7 @@ MAIL_USER="your-email@gmail.com"
 **Ví dụ:**
 
 ```
-MAIL_PASSWORD=abcd efgh ijkl mnop
+MAIL_PASSWORD=abcdefghijklmnop
 ```
 
 **Lưu ý:**
@@ -767,7 +767,7 @@ curl smtp://smtp.gmail.com:587 --user "your-email@gmail.com:app-password" -v
 # Kiểm tra:
 # 1. Đã bật 2FA chưa?
 # 2. App Password có đúng không? (16 ký tự, không spaces)
-# 3. Kiểm tra MAIL_PORT và MAIL_SECURE (để trống MAIL_SECURE để tự động dùng true cho port 465 và false cho port 587)
+# 3. Kiểm tra MAIL_PORT và MAIL_SECURE (bỏ khai báo MAIL_SECURE để tự động dùng true cho port 465 và false cho port 587, hoặc đặt rõ true/false)
 ```
 
 ### 4. CORS Error trong browser
@@ -828,7 +828,7 @@ openssl rand -base64 32  # For JWT_REFRESH_SECRET (khác với trên)
 - Kiểm tra client có routes:
   - `/verify-email`
   - `/reset-password`
-- Nếu không có headers, system sẽ fallback về `http://localhost:3001` (development)
+- Nếu không có headers, system sẽ fallback về origin đầu tiên trong `CORS_ORIGIN`, và chỉ dùng `http://localhost:3001` khi `CORS_ORIGIN` chưa cấu hình hoặc là `*`
 
 ### 7. Port already in use
 

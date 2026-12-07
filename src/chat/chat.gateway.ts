@@ -236,21 +236,6 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async publishNotification(
-    userId: string,
-    notification: {
-      id: string;
-      type: string;
-      title: string;
-      body: string | null;
-      url: string | null;
-      createdAt: Date | string;
-    },
-  ) {
-    if (!(await this.rbacService.hasPermission(userId, 'notifications', 'read'))) return;
-    this.notifyUser(userId, 'notification:new', notification);
-  }
-
   async publishConversationUpdated(conversationId: string, memberIds: string[]) {
     const allowedUserIds = await this.rbacService.filterUserIdsWithPermission(
       memberIds,

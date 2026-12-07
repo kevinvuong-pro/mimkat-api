@@ -43,14 +43,14 @@ Tạo tài khoản người dùng mới với email và mật khẩu. Khi `REQUI
 }
 ```
 
-| Field    | Type   | Required | Validation           | Description          |
-| -------- | ------ | -------- | -------------------- | -------------------- |
-| email    | string | Yes      | Valid email format   | Email của người dùng |
-| password | string | Yes      | Minimum 8 characters | Mật khẩu             |
+| Field    | Type   | Required | Validation               | Description          |
+| -------- | ------ | -------- | ------------------------ | -------------------- |
+| email    | string | Yes      | Valid email format       | Email của người dùng |
+| password | string | Yes      | 8–72 characters          | Mật khẩu             |
 
 **Password Requirements:**
 
-- Tối thiểu 8 ký tự
+- Tối thiểu 8 ký tự, tối đa 72 ký tự
 - Không yêu cầu chữ hoa, chữ thường, hoặc số (validation đơn giản cho đăng ký)
 
 #### Response
@@ -82,14 +82,12 @@ Tạo tài khoản người dùng mới với email và mật khẩu. Khi `REQUI
     {
       "field": "email",
       "constraint": "isEmail",
-      "message": "email must be an email",
-      "value": "invalid-email"
+      "message": "Invalid email format"
     },
     {
       "field": "password",
       "constraint": "minLength",
-      "message": "password must be longer than or equal to 8 characters",
-      "value": "short"
+      "message": "Password must be at least 8 characters long"
     }
   ],
   "timestamp": "2025-11-12T10:00:00.000Z",
@@ -207,13 +205,12 @@ curl -X POST http://localhost:3000/auth/register \
     {
       "field": "email",
       "constraint": "isEmail",
-      "message": "email must be an email",
-      "value": "invalid-email"
+      "message": "Invalid email format"
     },
     {
       "field": "password",
       "constraint": "isNotEmpty",
-      "message": "password should not be empty"
+      "message": "Password is required"
     }
   ],
   "timestamp": "2025-11-12T10:00:00.000Z",
@@ -626,12 +623,12 @@ curl -X POST http://localhost:3000/auth/refresh \
 
 ### Rate Limiting
 
-| Endpoint       | Limit                               |
-| -------------- | ----------------------------------- |
-| POST /register | 5 requests / 15 phút                |
-| POST /login    | 10 requests / 15 phút               |
-| POST /refresh  | Global default: 100 requests/minute |
-| POST /logout   | Global default: 100 requests/minute |
+| Endpoint            | Limit                               |
+| ------------------- | ----------------------------------- |
+| POST /auth/register | 5 requests / 15 phút                |
+| POST /auth/login    | 10 requests / 15 phút               |
+| POST /auth/refresh  | Global default: 100 requests/minute |
+| POST /auth/logout   | Global default: 100 requests/minute |
 
 **Note**: The global default is 100 requests per 60 seconds. Register and login override it with their endpoint-specific 15-minute limits.
 

@@ -36,7 +36,7 @@ Authorization: Bearer {accessToken}
   "statusCode": 200,
   "message": "Data retrieved successfully",
   "data": {
-    "id": "clx1234567890abcdefghij",
+    "id": "550e8400-e29b-41d4-a716-446655440000",
     "email": "user@example.com",
     "fullName": "John Doe",
     "username": "johndoe",
@@ -71,7 +71,7 @@ Authorization: Bearer {accessToken}
 
 | Field           | Type         | Description                                                        |
 | --------------- | ------------ | ------------------------------------------------------------------ |
-| id              | string       | User ID (CUID format)                                              |
+| id              | string       | User ID (UUID format)                                              |
 | email           | string       | Email address (unique, required)                                   |
 | fullName        | string\|null | Tên đầy đủ của user (null nếu chưa set)                            |
 | username        | string\|null | Username (null nếu chưa set)                                       |
@@ -172,7 +172,7 @@ Lấy thông tin public profile của user khác thông qua ID hoặc username. 
 
 | Parameter  | Type   | Description                                          |
 | ---------- | ------ | ---------------------------------------------------- |
-| identifier | string | User ID (CUID format) hoặc username của user cần xem |
+| identifier | string | User ID (UUID format) hoặc username của user cần xem |
 
 #### Headers
 
@@ -190,7 +190,7 @@ Authorization: Bearer {accessToken}
   "statusCode": 200,
   "message": "Data retrieved successfully",
   "data": {
-    "id": "clx1234567890abcdefghij",
+    "id": "550e8400-e29b-41d4-a716-446655440000",
     "username": "johndoe",
     "fullName": "John Doe",
     "avatar": "https://example.com/avatar.jpg",
@@ -205,7 +205,7 @@ Authorization: Bearer {accessToken}
 
 | Field     | Type         | Description                               |
 | --------- | ------------ | ----------------------------------------- |
-| id        | string       | User ID (CUID format)                     |
+| id        | string       | User ID (UUID format)                     |
 | username  | string\|null | Username (null nếu chưa set)              |
 | fullName  | string\|null | Tên đầy đủ của user (null nếu chưa set)   |
 | avatar    | string\|null | URL avatar (null nếu không có)            |
@@ -215,7 +215,7 @@ Authorization: Bearer {accessToken}
 
 - Endpoint này **chỉ trả về thông tin công khai** (public profile)
 - **Không bao gồm**: `email`, `isActive`, `isEmailVerified`, `hasPassword`, `hasGoogleAuth`, `updatedAt`
-- `identifier` có thể là **User ID** (CUID) hoặc **username**
+- `identifier` có thể là **User ID** (UUID) hoặc **username**
 - Chỉ trả về user có `isActive = true` (user bị disable sẽ trả về 404)
 - `username`, `fullName`, `avatar` có thể null nếu user chưa set
 
@@ -249,10 +249,10 @@ Authorization: Bearer {accessToken}
 
 #### cURL Examples
 
-**Using User ID (CUID):**
+**Using User ID (UUID):**
 
 ```bash
-curl -X GET http://localhost:3000/users/clx1234567890abcdefghij \
+curl -X GET http://localhost:3000/users/550e8400-e29b-41d4-a716-446655440000 \
   -H "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
 ```
 
@@ -423,7 +423,7 @@ curl -X GET http://localhost:3000/users/johndoe \
 - **Read-only endpoint**: Chỉ GET, không modify data
 - **Public profile only**: Chỉ trả về thông tin công khai, không có email/sensitive data
 - **JWT required**: Cần authentication để xem profile người khác (prevent abuse)
-- **Flexible identifier**: Có thể dùng User ID (CUID) hoặc username
+- **Flexible identifier**: Có thể dùng User ID (UUID) hoặc username
 - **Active users only**: User bị disable sẽ trả về 404
 - **Rate limiting**: Global default 100 requests/phút
 - **Nullable fields**: `username`, `fullName`, `avatar` có thể null

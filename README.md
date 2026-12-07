@@ -88,9 +88,9 @@ pnpm install
 cp .env.example .env
 ```
 
-### 4. Setup database
+### 4. Setup database & Redis
 
-Start PostgreSQL database with Docker Compose:
+Start PostgreSQL and Redis with Docker Compose:
 
 ```bash
 docker compose -f dev-compose.yml up -d
@@ -98,10 +98,8 @@ docker compose -f dev-compose.yml up -d
 
 For local development, this starts:
 
-- Password: `1234abcd`
-- Username: `kwong2000`
-- Database name: `mimkat`
-- PostgreSQL on port `5432`
+- PostgreSQL on port `5432` (username: `kwong2000`, password: `1234abcd`, database: `mimkat`)
+- Redis (`redis:8.6-alpine`, container `mimkat-redis`) on port `6379`
 
 These credentials come from `dev-compose.yml` and are only for local
 development. Do not reuse them in a deployed environment.
@@ -145,8 +143,8 @@ GOOGLE_CALLBACK_URL="http://localhost:3000/auth/google/callback"
 
 # Email
 MAIL_PORT=587
-# Optional: leave blank to auto-detect (`true` for port 465, `false` otherwise)
-MAIL_SECURE=
+# Optional: omit to auto-detect (`true` for port 465, `false` otherwise); setting empty string forces `false`
+# MAIL_SECURE=true
 MAIL_HOST="smtp.gmail.com"
 MAIL_FROM="noreply@mimkat.com"
 MAIL_USER="your-email@gmail.com"
@@ -235,16 +233,18 @@ npm run lint           # Lint code with ESLint
 npm run test           # Run unit tests
 npm run test:watch     # Run tests in watch mode
 npm run test:cov       # Run tests with coverage
+npm run test:debug     # Run tests with Node inspector
 npm run test:e2e       # Run end-to-end tests
 
 # Database
 npm run prisma:generate  # Generate Prisma Client
 npm run prisma:migrate   # Run migrations
+npm run prisma:reset     # Reset database and re-apply migrations
 npx prisma studio        # Open Prisma Studio (database GUI)
 
 # Docker
-docker compose -f dev-compose.yml up -d     # Start database in background
-docker compose -f dev-compose.yml down      # Stop database
+docker compose -f dev-compose.yml up -d     # Start PostgreSQL & Redis in background
+docker compose -f dev-compose.yml down      # Stop PostgreSQL & Redis
 ```
 
 ## 📁 Project Structure
@@ -262,8 +262,10 @@ mimkat-api/
 ├── prisma/
 │   ├── schema.prisma      # Database schema
 │   └── migrations/        # Database migrations
+├── self-host/             # Production Docker Compose & Traefik config
 ├── src/
 │   ├── auth/              # Authentication module
+│   │   ├── constants/     # Auth constants
 │   │   ├── guards/        # Auth guards (JWT, Google)
 │   │   ├── strategies/    # Passport strategies
 │   │   └── dto/           # Auth DTOs
@@ -274,15 +276,19 @@ mimkat-api/
 │   │   └── dto/           # User DTOs
 │   ├── verification/      # Email verification & password reset
 │   │   └── dto/           # Verification DTOs
-│   ├── mail/              # Email service
+│   ├── mail/              # Email service & BullMQ queue
+│   │   └── queue/         # Mail queue producer & processor
 │   ├── storage/           # File storage (S3)
+│   │   ├── interfaces/    # Storage interfaces
 │   │   └── providers/     # Storage providers
 │   ├── image-processing/  # Image optimization
 │   ├── prisma/            # Prisma service
 │   ├── tasks/             # Background tasks
 │   ├── common/            # Shared utilities
 │   │   ├── decorators/    # Custom decorators
+│   │   ├── events/        # Internal event buses (chat, session)
 │   │   ├── filters/       # Exception filters
+│   │   ├── guards/        # Shared guards (RBAC)
 │   │   ├── interceptors/  # Response interceptors
 │   │   ├── interfaces/    # Shared interfaces
 │   │   ├── utils/         # Utility functions
@@ -290,6 +296,9 @@ mimkat-api/
 │   ├── app.module.ts      # Root module
 │   └── main.ts            # Application entry point
 ├── test/                  # Test files
+├── Dockerfile             # Production container image
+├── dev-compose.yml        # Local PostgreSQL & Redis Compose file
+├── prisma.config.ts       # Prisma CLI configuration
 ├── .env                   # Environment variables
 ├── .env.example           # Environment template
 └── package.json           # Dependencies
