@@ -51,7 +51,7 @@ function makeDirectPrivateKey(userA: string, userB: string): string {
 }
 
 // ============================================================
-// CONSTANTS (MATCHING EXISTING DATABASE & MIGRATIONS)
+// CONSTANTS (RBAC & PRIMARY ACCOUNTS)
 // ============================================================
 
 const DEFAULT_SEED_PASSWORD = 'Password123!';
@@ -321,8 +321,7 @@ const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
   guest: [],
 };
 
-// Existing real users observed in postgresql://localhost:5432/mimkat
-const EXISTING_PRIMARY_USERS = [
+const PRIMARY_USERS = [
   {
     id: '5f3adb76-cc50-4f3c-ac18-77fae230e017',
     email: 'kevinvuong.work@gmail.com',
@@ -1014,76 +1013,83 @@ async function main() {
     const roleIdByName = new Map<string, string>();
     const permissionIdByCode = new Map<string, string>();
 
-    for (const role of SYSTEM_ROLES) {
-      const record = await prisma.role.upsert({
-        where: { name: role.name },
-        update: { description: role.description, isSystem: true },
-        create: {
-          id: role.id,
-          name: role.name,
-          description: role.description,
-          isSystem: true,
-        },
-      });
-      roleIdByName.set(record.name, record.id);
-    }
+    const systemRoleRows: Prisma.RoleCreateManyInput[] = SYSTEM_ROLES.map((role) => {
+      roleIdByName.set(role.name, role.id);
+      return {
+        id: role.id,
+        name: role.name,
+        description: role.description,
+        isSystem: true,
+      };
+    });
 
-    for (const role of CUSTOM_ROLES) {
-      const record = await prisma.role.upsert({
-        where: { name: role.name },
-        update: { description: role.description },
-        create: {
-          id: seedUuid('role', role.name),
-          name: role.name,
-          description: role.description,
-          isSystem: false,
-        },
-      });
-      roleIdByName.set(record.name, record.id);
-    }
+    const customRoleRows: Prisma.RoleCreateManyInput[] = CUSTOM_ROLES.map((role) => {
+      const id = seedUuid('role', role.name);
+      roleIdByName.set(role.name, id);
+      return {
+        id,
+        name: role.name,
+        description: role.description,
+        isSystem: false,
+      };
+    });
 
-    for (const perm of SYSTEM_PERMISSIONS) {
-      const record = await prisma.permission.upsert({
-        where: { resource_action: { resource: perm.resource, action: perm.action } },
-        update: { description: perm.description },
-        create: {
+    // System roles & permissions may already be inserted by Prisma migrations on a fresh DB
+    await prisma.role.createMany({ data: systemRoleRows, skipDuplicates: true });
+    await prisma.role.createMany({ data: customRoleRows });
+
+    const systemPermissionRows: Prisma.PermissionCreateManyInput[] = SYSTEM_PERMISSIONS.map(
+      (perm) => {
+        permissionIdByCode.set(`${perm.resource}/${perm.action}`, perm.id);
+        return {
           id: perm.id,
           resource: perm.resource,
           action: perm.action,
           description: perm.description,
-        },
-      });
-      permissionIdByCode.set(`${record.resource}/${record.action}`, record.id);
-    }
+        };
+      },
+    );
 
-    for (const perm of CUSTOM_PERMISSIONS) {
-      const record = await prisma.permission.upsert({
-        where: { resource_action: { resource: perm.resource, action: perm.action } },
-        update: { description: perm.description },
-        create: {
-          id: seedUuid('permission', `${perm.resource}/${perm.action}`),
+    const customPermissionRows: Prisma.PermissionCreateManyInput[] = CUSTOM_PERMISSIONS.map(
+      (perm) => {
+        const id = seedUuid('permission', `${perm.resource}/${perm.action}`);
+        permissionIdByCode.set(`${perm.resource}/${perm.action}`, id);
+        return {
+          id,
           resource: perm.resource,
           action: perm.action,
           description: perm.description,
-        },
-      });
-      permissionIdByCode.set(`${record.resource}/${record.action}`, record.id);
-    }
+        };
+      },
+    );
 
-    const rolePermissionPairs: { roleId: string; permissionId: string }[] = [];
+    await prisma.permission.createMany({ data: systemPermissionRows, skipDuplicates: true });
+    await prisma.permission.createMany({ data: customPermissionRows });
+
+    const systemRoleNames = new Set<string>(SYSTEM_ROLES.map((r) => r.name));
+    const systemRolePermissionPairs: Prisma.RolePermissionCreateManyInput[] = [];
+    const customRolePermissionPairs: Prisma.RolePermissionCreateManyInput[] = [];
+
     for (const [roleName, permCodes] of Object.entries(ROLE_PERMISSION_MATRIX)) {
       const roleId = roleIdByName.get(roleName);
       if (!roleId) continue;
       for (const code of permCodes) {
         const permissionId = permissionIdByCode.get(code);
         if (!permissionId) continue;
-        rolePermissionPairs.push({ roleId, permissionId });
+        if (systemRoleNames.has(roleName)) {
+          systemRolePermissionPairs.push({ roleId, permissionId });
+        } else {
+          customRolePermissionPairs.push({ roleId, permissionId });
+        }
       }
     }
 
     await prisma.rolePermission.createMany({
-      data: rolePermissionPairs,
+      data: systemRolePermissionPairs,
       skipDuplicates: true,
+    });
+    await prisma.rolePermission.createMany({
+      data: customRolePermissionPairs,
     });
 
     // ----------------------------------------------------------
@@ -1092,34 +1098,30 @@ async function main() {
     const defaultPasswordHash = await bcrypt.hash(DEFAULT_SEED_PASSWORD, 12);
     const userIdByEmail = new Map<string, string>();
     const activeVerifiedUserIds: string[] = [];
+    const userRows: Prisma.UserCreateManyInput[] = [];
 
-    // 2a. Preserve / upsert the 3 existing primary accounts
-    for (const primary of EXISTING_PRIMARY_USERS) {
-      const user = await prisma.user.upsert({
-        where: { email: primary.email },
-        update: {}, // Never overwrite live user profile/password/googleId
-        create: {
-          id: primary.id,
-          email: primary.email,
-          password: primary.password,
-          googleId: primary.googleId,
-          username: primary.username,
-          fullName: primary.fullName,
-          avatar: primary.avatar,
-          phoneNumber: primary.phoneNumber,
-          isActive: true,
-          isEmailVerified: true,
-        },
+    // 2a. Primary accounts
+    for (const primary of PRIMARY_USERS) {
+      userRows.push({
+        id: primary.id,
+        email: primary.email,
+        password: primary.password,
+        googleId: primary.googleId,
+        username: primary.username,
+        fullName: primary.fullName,
+        avatar: primary.avatar,
+        phoneNumber: primary.phoneNumber,
+        isActive: true,
+        isEmailVerified: true,
       });
-      userIdByEmail.set(user.email, user.id);
-      activeVerifiedUserIds.push(user.id);
+      userIdByEmail.set(primary.email, primary.id);
+      activeVerifiedUserIds.push(primary.id);
     }
 
     const kevinId = userIdByEmail.get('kevinvuong.work@gmail.com')!;
     const heyId = userIdByEmail.get('hey.tacuong@gmail.com')!;
     const taCuongId = userIdByEmail.get('tacuong.vuong@gmail.com')!;
 
-    // Ensure primary users have their roles
     const userRoleRows: Prisma.UserRoleCreateManyInput[] = [
       {
         userId: kevinId,
@@ -1138,56 +1140,47 @@ async function main() {
       },
     ];
 
-    // 2b. Upsert 42 rich seeded test users
+    // 2b. 42 seeded test users
     const seedSpecs = buildSeedUserSpecs();
     for (let i = 0; i < seedSpecs.length; i++) {
       const spec = seedSpecs[i];
+      const userId = seedUuid('user', spec.key);
       const isActive = spec.isActive ?? true;
       const isEmailVerified = spec.isEmailVerified ?? true;
       const hasPassword = spec.hasPassword ?? true;
 
-      const user = await prisma.user.upsert({
-        where: { email: spec.email },
-        update: {
-          fullName: spec.fullName,
-          phoneNumber: spec.phoneNumber,
-          avatar: spec.avatar,
-          isActive,
-          isEmailVerified,
-        },
-        create: {
-          id: seedUuid('user', spec.key),
-          email: spec.email,
-          password: hasPassword ? defaultPasswordHash : null,
-          googleId: spec.googleId ?? null,
-          username: spec.username,
-          fullName: spec.fullName,
-          phoneNumber: spec.phoneNumber,
-          avatar: spec.avatar,
-          isActive,
-          isEmailVerified,
-          verificationTokenDigest: spec.verificationToken
-            ? sha256Hex(spec.verificationToken.token)
-            : null,
-          verificationTokenExpiry: spec.verificationToken?.expiresAt ?? null,
-          passwordResetTokenDigest: spec.passwordResetToken
-            ? sha256Hex(spec.passwordResetToken.token)
-            : null,
-          passwordResetTokenExpiry: spec.passwordResetToken?.expiresAt ?? null,
-          createdAt: spec.createdAt ?? daysAgo(35 - (i % 30)),
-        },
+      userRows.push({
+        id: userId,
+        email: spec.email,
+        password: hasPassword ? defaultPasswordHash : null,
+        googleId: spec.googleId ?? null,
+        username: spec.username,
+        fullName: spec.fullName,
+        phoneNumber: spec.phoneNumber,
+        avatar: spec.avatar,
+        isActive,
+        isEmailVerified,
+        verificationTokenDigest: spec.verificationToken
+          ? sha256Hex(spec.verificationToken.token)
+          : null,
+        verificationTokenExpiry: spec.verificationToken?.expiresAt ?? null,
+        passwordResetTokenDigest: spec.passwordResetToken
+          ? sha256Hex(spec.passwordResetToken.token)
+          : null,
+        passwordResetTokenExpiry: spec.passwordResetToken?.expiresAt ?? null,
+        createdAt: spec.createdAt ?? daysAgo(35 - (i % 30)),
       });
 
-      userIdByEmail.set(user.email, user.id);
+      userIdByEmail.set(spec.email, userId);
       if (isActive && isEmailVerified && spec.roles.length > 0 && !spec.roles.includes('guest')) {
-        activeVerifiedUserIds.push(user.id);
+        activeVerifiedUserIds.push(userId);
       }
 
       for (const roleName of spec.roles) {
         const roleId = roleIdByName.get(roleName);
         if (!roleId) continue;
         userRoleRows.push({
-          userId: user.id,
+          userId,
           roleId,
           assignedBy: roleName === 'user' ? null : i % 2 === 0 ? kevinId : heyId,
           assignedAt: daysAgo(25 - (i % 20)),
@@ -1195,10 +1188,8 @@ async function main() {
       }
     }
 
-    await prisma.userRole.createMany({
-      data: userRoleRows,
-      skipDuplicates: true,
-    });
+    await prisma.user.createMany({ data: userRows });
+    await prisma.userRole.createMany({ data: userRoleRows });
 
     const minhId = userIdByEmail.get('minh.nguyen@mimkat.dev')!;
     const linhId = userIdByEmail.get('linh.tran@mimkat.dev')!;
@@ -1345,10 +1336,7 @@ async function main() {
       });
     }
 
-    await prisma.session.createMany({
-      data: sessionRows,
-      skipDuplicates: true,
-    });
+    await prisma.session.createMany({ data: sessionRows });
 
     // ----------------------------------------------------------
     // 4. FCM TOKENS (WEB, IOS, ANDROID - ACTIVE & REVOKED)
@@ -1387,18 +1375,15 @@ async function main() {
       fcmTokensByUser.set(plan.userId, list);
     }
 
-    await prisma.fcmToken.createMany({
-      data: fcmRows,
-      skipDuplicates: true,
-    });
+    await prisma.fcmToken.createMany({ data: fcmRows });
 
     // ----------------------------------------------------------
     // 5. REALTIME CHAT (CONVERSATIONS, MEMBERS, MESSAGES)
     // ----------------------------------------------------------
     const allChatUsers = activeVerifiedUserIds;
+    const conversationRows: Prisma.ConversationCreateManyInput[] = [];
     const messageRows: Prisma.ChatMessageCreateManyInput[] = [];
     const memberRows: Prisma.ConversationMemberCreateManyInput[] = [];
-    const conversationLastActivity = new Map<string, Date>();
 
     // Helper to populate messages & members for a conversation
     function scheduleMessagesForConversation(params: {
@@ -1448,8 +1433,6 @@ async function main() {
         latestCreatedAt = createdAt;
       }
 
-      conversationLastActivity.set(conversationId, latestCreatedAt);
-
       for (const uid of memberIds) {
         const defaultUnread =
           messageCount === 0
@@ -1464,9 +1447,11 @@ async function main() {
           unreadCount: unreadForUser?.get(uid) ?? defaultUnread,
         });
       }
+
+      return latestCreatedAt;
     }
 
-    // 5a. 20 DIRECT Conversations (preserving existing Kevin <-> Hey TaCuong)
+    // 5a. 20 DIRECT Conversations
     const directPairs: {
       key: string;
       userA: string;
@@ -1642,35 +1627,34 @@ async function main() {
 
     const dmConversationIds: string[] = [];
     for (const pair of directPairs) {
+      const conversationId = seedUuid('conversation', pair.key);
       const privateKey = makeDirectPrivateKey(pair.userA, pair.userB);
-      const conv = await prisma.conversation.upsert({
-        where: { privateKey },
-        update: {},
-        create: {
-          id: seedUuid('conversation', pair.key),
-          type: ConversationType.DIRECT,
-          title: null,
-          privateKey,
-          createdById: pair.userA,
-          createdAt: daysAgo(pair.startDaysAgo + 1),
-        },
-      });
-      dmConversationIds.push(conv.id);
+      dmConversationIds.push(conversationId);
 
-      scheduleMessagesForConversation({
-        conversationId: conv.id,
+      const updatedAt = scheduleMessagesForConversation({
+        conversationId,
         seedKey: pair.key,
         memberIds: [pair.userA, pair.userB],
         messageCount: pair.messageCount,
         startDaysAgo: pair.startDaysAgo,
         endMinutesAgo: pair.endMinutesAgo,
       });
+
+      conversationRows.push({
+        id: conversationId,
+        type: ConversationType.DIRECT,
+        title: null,
+        privateKey,
+        createdById: pair.userA,
+        createdAt: daysAgo(pair.startDaysAgo + 1),
+        updatedAt,
+      });
     }
 
-    // 5b. 10 GROUP Conversations (preserving existing "Dogs" group)
+    // 5b. 10 GROUP Conversations
     const groupSpecs = [
       {
-        id: 'd16968ce-c248-436d-8b3f-058478429c7a', // Existing group in DB
+        id: 'd16968ce-c248-436d-8b3f-058478429c7a',
         key: 'grp-dogs',
         title: 'Dogs',
         createdById: kevinId,
@@ -1806,46 +1790,29 @@ async function main() {
 
     for (const grp of groupSpecs) {
       const uniqueMemberIds = [...new Set(grp.memberIds.filter(Boolean))];
-      const conv = await prisma.conversation.upsert({
-        where: { id: grp.id },
-        update: {},
-        create: {
-          id: grp.id,
-          type: ConversationType.GROUP,
-          title: grp.title,
-          privateKey: null,
-          createdById: grp.createdById,
-          createdAt: daysAgo(grp.startDaysAgo + 1),
-        },
-      });
-
-      scheduleMessagesForConversation({
-        conversationId: conv.id,
+      const updatedAt = scheduleMessagesForConversation({
+        conversationId: grp.id,
         seedKey: grp.key,
         memberIds: uniqueMemberIds,
         messageCount: grp.messageCount,
         startDaysAgo: grp.startDaysAgo,
         endMinutesAgo: grp.endMinutesAgo,
       });
-    }
 
-    await prisma.conversationMember.createMany({
-      data: memberRows,
-      skipDuplicates: true,
-    });
-
-    await prisma.chatMessage.createMany({
-      data: messageRows,
-      skipDuplicates: true,
-    });
-
-    // Sync conversation.updatedAt with latest message timestamp for realistic sorting
-    for (const [conversationId, updatedAt] of conversationLastActivity.entries()) {
-      await prisma.conversation.update({
-        where: { id: conversationId },
-        data: { updatedAt },
+      conversationRows.push({
+        id: grp.id,
+        type: ConversationType.GROUP,
+        title: grp.title,
+        privateKey: null,
+        createdById: grp.createdById,
+        createdAt: daysAgo(grp.startDaysAgo + 1),
+        updatedAt,
       });
     }
+
+    await prisma.conversation.createMany({ data: conversationRows });
+    await prisma.conversationMember.createMany({ data: memberRows });
+    await prisma.chatMessage.createMany({ data: messageRows });
 
     // ----------------------------------------------------------
     // 6. NOTIFICATIONS & NOTIFICATION DELIVERIES
@@ -1954,15 +1921,8 @@ async function main() {
       addNotificationsForUser(activeVerifiedUserIds[i], `user-${i}`, 6);
     }
 
-    await prisma.notification.createMany({
-      data: notificationRows,
-      skipDuplicates: true,
-    });
-
-    await prisma.notificationDelivery.createMany({
-      data: deliveryRows,
-      skipDuplicates: true,
-    });
+    await prisma.notification.createMany({ data: notificationRows });
+    await prisma.notificationDelivery.createMany({ data: deliveryRows });
 
     // ----------------------------------------------------------
     // SUMMARY
