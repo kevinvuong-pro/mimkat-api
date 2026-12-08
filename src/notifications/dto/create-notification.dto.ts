@@ -1,7 +1,7 @@
 import {
   IsUUID,
-  Matches,
   IsArray,
+  Matches,
   IsObject,
   IsString,
   IsBoolean,

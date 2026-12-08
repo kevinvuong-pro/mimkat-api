@@ -1,6 +1,6 @@
 import type { Request } from 'express';
 import { Throttle } from '@nestjs/throttler';
-import { Get, Req, Post, Body, Query, HttpCode, Controller, HttpStatus } from '@nestjs/common';
+import { Get, Req, Body, Post, Query, HttpCode, Controller, HttpStatus } from '@nestjs/common';
 
 import { Public } from '@/common/decorators';
 import { extractFrontendUrl } from '@/common/utils';

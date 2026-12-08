@@ -34,7 +34,7 @@ export class ChatService {
 
   async listConversations(
     userId: string,
-    { page, limit, skip }: PaginationParams,
+    { page, skip, limit }: PaginationParams,
     filters?: { search?: string; type?: ConversationType },
   ) {
     const query = filters?.search?.trim();
@@ -73,12 +73,12 @@ export class ChatService {
         orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
         include: {
           _count: { select: { members: true } },
+          members: { include: { user: { select: USER_SELECT } } },
           messages: {
             take: 1,
             include: { sender: { select: USER_SELECT } },
             orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           },
-          members: { include: { user: { select: USER_SELECT } } },
         },
       }),
       this.prisma.conversation.count({ where }),
@@ -94,12 +94,12 @@ export class ChatService {
   async searchUsers(
     userId: string,
     search: string | undefined,
-    { page, limit, skip }: PaginationParams,
+    { page, skip, limit }: PaginationParams,
   ) {
     const query = search?.trim();
     const where = {
-      id: { not: userId },
       isActive: true,
+      id: { not: userId },
       ...(query
         ? {
             OR: [
@@ -130,7 +130,7 @@ export class ChatService {
       ?.split(',')
       .map((url) => url.trim())
       .filter(Boolean);
-    const iceServers: { urls: string | string[]; username?: string; credential?: string }[] = [
+    const iceServers: { username?: string; credential?: string; urls: string | string[] }[] = [
       { urls: 'stun:stun.l.google.com:19302' },
     ];
 
@@ -152,7 +152,7 @@ export class ChatService {
 
     const target = await this.prisma.user.findFirst({
       select: { id: true },
-      where: { id: targetUserId, isActive: true },
+      where: { isActive: true, id: targetUserId },
     });
     if (!target) throw new NotFoundException('User not found');
 
@@ -164,7 +164,7 @@ export class ChatService {
       include: CONVERSATION_INCLUDE,
     });
     if (existing) {
-      return { conversation: existing, created: false };
+      return { created: false, conversation: existing };
     }
 
     try {
@@ -185,7 +185,7 @@ export class ChatService {
           where: { privateKey },
           include: CONVERSATION_INCLUDE,
         });
-        if (concurrent) return { conversation: concurrent, created: false };
+        if (concurrent) return { created: false, conversation: concurrent };
       }
       throw error;
     }
@@ -271,7 +271,7 @@ export class ChatService {
   private async assertActiveUsersExist(userIds: string[]) {
     const users = await this.prisma.user.findMany({
       select: { id: true },
-      where: { id: { in: userIds }, isActive: true },
+      where: { isActive: true, id: { in: userIds } },
     });
     if (users.length !== userIds.length) {
       throw new NotFoundException('One or more users were not found');
@@ -281,7 +281,7 @@ export class ChatService {
   async listMessages(
     userId: string,
     conversationId: string,
-    { page, limit, skip }: PaginationParams,
+    { page, skip, limit }: PaginationParams,
   ) {
     await this.assertMember(userId, conversationId);
     const where = { conversationId };
@@ -306,7 +306,7 @@ export class ChatService {
     return this.prisma.$transaction(async (tx) => {
       const message = await tx.chatMessage.create({
         include: { sender: { select: USER_SELECT } },
-        data: { conversationId, senderId: userId, content: text },
+        data: { content: text, conversationId, senderId: userId },
       });
 
       await Promise.all([
@@ -320,7 +320,7 @@ export class ChatService {
         }),
         tx.conversationMember.updateMany({
           data: { unreadCount: 0 },
-          where: { conversationId, userId },
+          where: { userId, conversationId },
         }),
       ]);
 
@@ -337,7 +337,7 @@ export class ChatService {
     await this.assertMember(userId, conversationId);
     const result = await this.prisma.conversationMember.updateMany({
       data: { unreadCount: 0 },
-      where: { conversationId, userId, unreadCount: { gt: 0 } },
+      where: { userId, conversationId, unreadCount: { gt: 0 } },
     });
 
     return { conversationId, unreadCount: 0, reset: result.count > 0 };
@@ -347,7 +347,7 @@ export class ChatService {
     const conversationUnreadCounts = await this.prisma.conversationMember.findMany({
       orderBy: { unreadCount: 'desc' },
       where: { userId, unreadCount: { gt: 0 } },
-      select: { conversationId: true, unreadCount: true },
+      select: { unreadCount: true, conversationId: true },
     });
 
     return {
@@ -359,7 +359,7 @@ export class ChatService {
   async assertMember(userId: string, conversationId: string) {
     const membership = await this.prisma.conversationMember.findUnique({
       select: { conversationId: true },
-      where: { conversationId_userId: { conversationId, userId } },
+      where: { conversationId_userId: { userId, conversationId } },
     });
     if (!membership) throw new ForbiddenException('You are not a member of this conversation');
   }
@@ -373,8 +373,8 @@ export class ChatService {
       },
       where: {
         id: conversationId,
-        type: ConversationType.DIRECT,
         members: { some: { userId } },
+        type: ConversationType.DIRECT,
         AND: { members: { some: { userId: { not: userId }, user: { isActive: true } } } },
       },
     });

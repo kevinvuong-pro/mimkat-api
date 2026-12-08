@@ -7,22 +7,22 @@ import { PrismaService } from '@/prisma/prisma.service';
 
 describe('ChatService', () => {
   const prisma = {
-    user: {
-      findMany: jest.fn(),
-      findFirst: jest.fn(),
-      count: jest.fn(),
-    },
     userRole: {
       findFirst: jest.fn(),
     },
-    conversation: {
-      create: jest.fn(),
-      findFirst: jest.fn(),
-      findMany: jest.fn(),
-      count: jest.fn(),
-    },
     conversationMember: {
       findUnique: jest.fn(),
+    },
+    user: {
+      count: jest.fn(),
+      findMany: jest.fn(),
+      findFirst: jest.fn(),
+    },
+    conversation: {
+      count: jest.fn(),
+      create: jest.fn(),
+      findMany: jest.fn(),
+      findFirst: jest.fn(),
     },
   };
   const config = { get: jest.fn() };
@@ -42,7 +42,7 @@ describe('ChatService', () => {
     rbacService.hasPermission.mockResolvedValue(false);
 
     await expect(
-      service.createGroupConversation('member-id', { title: 'Team', memberIds: [] }),
+      service.createGroupConversation('member-id', { memberIds: [], title: 'Team' }),
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(rbacService.hasPermission).toHaveBeenCalledWith('member-id', 'chat', 'manage_groups');
     expect(prisma.user.findMany).not.toHaveBeenCalled();
@@ -83,8 +83,8 @@ describe('ChatService', () => {
     await expect(
       service.listMessages('outsider-id', 'conversation-id', {
         page: 1,
-        limit: 20,
         skip: 0,
+        limit: 20,
       }),
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(prisma.conversation.findMany).not.toHaveBeenCalled();
@@ -99,8 +99,8 @@ describe('ChatService', () => {
     });
 
     await expect(service.getDirectCallParticipants('caller-id', 'direct-id')).resolves.toEqual({
-      caller: { id: 'caller-id', fullName: 'Caller', username: 'caller' },
       peer: { id: 'peer-id', fullName: 'Peer', username: 'peer' },
+      caller: { id: 'caller-id', fullName: 'Caller', username: 'caller' },
     });
   });
 

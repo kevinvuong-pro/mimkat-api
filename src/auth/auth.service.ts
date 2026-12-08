@@ -16,7 +16,7 @@ import { GoogleAuthDto } from '@/auth/dto/google-auth.dto';
 import { AUTH_CONSTANTS } from '@/auth/constants/auth.constants';
 import { MailQueueService } from '@/mail/queue/mail-queue.service';
 import { SessionEvents, SessionRevokedEvent } from '@/common/events/session-events';
-import { DeviceInfo, sha256Hex, normalizeEmail, createExpiringToken } from '@/common/utils';
+import { sha256Hex, DeviceInfo, normalizeEmail, createExpiringToken } from '@/common/utils';
 
 @Injectable()
 export class AuthService {
@@ -65,7 +65,7 @@ export class AuthService {
   private async generateTokens(userId: string, sessionId: string) {
     const [accessToken, refreshToken] = await Promise.all([
       this.jwtService.signAsync(
-        { sub: userId, sessionId, jti: crypto.randomUUID() },
+        { sessionId, sub: userId, jti: crypto.randomUUID() },
         {
           secret: process.env.JWT_SECRET,
           expiresIn: this.msToJwtExpirationString(
@@ -74,7 +74,7 @@ export class AuthService {
         },
       ),
       this.jwtService.signAsync(
-        { sub: userId, sessionId, jti: crypto.randomUUID() },
+        { sessionId, sub: userId, jti: crypto.randomUUID() },
         {
           secret: process.env.JWT_REFRESH_SECRET,
           expiresIn: this.msToJwtExpirationString(
@@ -217,14 +217,14 @@ export class AuthService {
           createdAt: true,
         },
         data: {
-          roles: { create: { role: { connect: { name: 'user' } } } },
           isEmailVerified: !requiresEmailVerification,
+          roles: { create: { role: { connect: { name: 'user' } } } },
           ...(verification && {
-            verificationTokenExpiry: verification.expiresAt,
             verificationTokenDigest: verification.digest,
+            verificationTokenExpiry: verification.expiresAt,
           }),
-          password: hashedPassword,
           email,
+          password: hashedPassword,
         },
       });
     } catch (error) {
@@ -260,8 +260,8 @@ export class AuthService {
       where: { email },
       select: {
         id: true,
-        password: true,
         isActive: true,
+        password: true,
         isEmailVerified: true,
       },
     });

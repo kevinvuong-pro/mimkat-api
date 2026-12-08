@@ -6,31 +6,31 @@ import { PrismaService } from '@/prisma/prisma.service';
 describe('RbacService', () => {
   let rbacService: RbacService;
   const prisma = {
-    user: { findUnique: jest.fn(), findMany: jest.fn(), count: jest.fn() },
-    userRole: {
-      findMany: jest.fn(),
-      findUnique: jest.fn(),
-      count: jest.fn(),
-      deleteMany: jest.fn(),
-      createMany: jest.fn(),
-    },
+    $transaction: jest.fn(),
+    user: { count: jest.fn(), findMany: jest.fn(), findUnique: jest.fn() },
+    rolePermission: { findMany: jest.fn(), findFirst: jest.fn(), deleteMany: jest.fn() },
+    permission: { count: jest.fn(), create: jest.fn(), findMany: jest.fn(), findUnique: jest.fn() },
     role: {
-      findUnique: jest.fn(),
-      findMany: jest.fn(),
       count: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
+      findMany: jest.fn(),
+      findUnique: jest.fn(),
     },
-    permission: { findMany: jest.fn(), findUnique: jest.fn(), count: jest.fn(), create: jest.fn() },
-    rolePermission: { findMany: jest.fn(), findFirst: jest.fn(), deleteMany: jest.fn() },
-    $transaction: jest.fn(),
+    userRole: {
+      count: jest.fn(),
+      findMany: jest.fn(),
+      createMany: jest.fn(),
+      deleteMany: jest.fn(),
+      findUnique: jest.fn(),
+    },
   };
 
   beforeEach(async () => {
     jest.clearAllMocks();
     prisma.$transaction.mockImplementation((operation) => operation(prisma));
     const module: TestingModule = await Test.createTestingModule({
-      providers: [RbacService, { provide: PrismaService, useValue: prisma }],
+      providers: [RbacService, { useValue: prisma, provide: PrismaService }],
     }).compile();
 
     rbacService = module.get<RbacService>(RbacService);
@@ -44,7 +44,7 @@ describe('RbacService', () => {
     prisma.user.findMany.mockResolvedValue([{ id: 'user-id' }]);
     prisma.user.count.mockResolvedValue(1);
 
-    const pagination = { page: 2, limit: 25, skip: 25 };
+    const pagination = { page: 2, skip: 25, limit: 25 };
 
     await expect(rbacService.listRoles(pagination)).resolves.toEqual({
       items: [{ id: 'role-id' }],
@@ -53,8 +53,8 @@ describe('RbacService', () => {
         total: 26,
         perPage: 25,
         totalPages: 2,
-        hasPreviousPage: true,
         hasNextPage: false,
+        hasPreviousPage: true,
       },
     });
     await expect(rbacService.listPermissions(pagination)).resolves.toMatchObject({
@@ -78,7 +78,7 @@ describe('RbacService', () => {
       roles: [
         {
           role: {
-            permissions: [{ permission: { resource: 'roles', action: 'read' } }],
+            permissions: [{ permission: { action: 'read', resource: 'roles' } }],
           },
         },
       ],
@@ -91,7 +91,7 @@ describe('RbacService', () => {
 
   it('honors the system wildcard', async () => {
     prisma.user.findUnique.mockResolvedValue({
-      roles: [{ role: { permissions: [{ permission: { resource: '*', action: '*' } }] } }],
+      roles: [{ role: { permissions: [{ permission: { action: '*', resource: '*' } }] } }],
     });
 
     await expect(
@@ -101,18 +101,18 @@ describe('RbacService', () => {
 
   it('checks whether a user has any matching permission and filters authorized user IDs', async () => {
     prisma.user.findUnique.mockResolvedValue({
-      roles: [{ role: { permissions: [{ permission: { resource: 'chat', action: 'read' } }] } }],
+      roles: [{ role: { permissions: [{ permission: { action: 'read', resource: 'chat' } }] } }],
     });
     prisma.user.findMany.mockResolvedValue([{ id: 'user-a' }]);
 
     await expect(
       rbacService.hasAnyPermission('user-a', [
-        { resource: 'chat', action: 'send' },
-        { resource: 'chat', action: 'read' },
+        { action: 'send', resource: 'chat' },
+        { action: 'read', resource: 'chat' },
       ]),
     ).resolves.toBe(true);
     await expect(
-      rbacService.hasAnyPermission('user-a', [{ resource: 'chat', action: 'send' }]),
+      rbacService.hasAnyPermission('user-a', [{ action: 'send', resource: 'chat' }]),
     ).resolves.toBe(false);
 
     await expect(
@@ -120,25 +120,25 @@ describe('RbacService', () => {
     ).resolves.toEqual(['user-a']);
     expect(prisma.user.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({
-          id: { in: ['user-a', 'user-b'] },
-          isActive: true,
-        }),
         select: { id: true },
+        where: expect.objectContaining({
+          isActive: true,
+          id: { in: ['user-a', 'user-b'] },
+        }),
       }),
     );
   });
 
   it('prevents a caller from granting permissions they do not have', async () => {
     prisma.permission.findMany.mockResolvedValue([
-      { id: 'permission-id', resource: 'roles', action: 'delete' },
+      { action: 'delete', resource: 'roles', id: 'permission-id' },
     ]);
     prisma.user.findUnique
       .mockResolvedValueOnce({
         roles: [
           {
             role: {
-              permissions: [{ permission: { resource: 'roles', action: 'create' } }],
+              permissions: [{ permission: { action: 'create', resource: 'roles' } }],
             },
           },
         ],
@@ -147,7 +147,7 @@ describe('RbacService', () => {
         roles: [
           {
             role: {
-              permissions: [{ permission: { resource: 'roles', action: 'read' } }],
+              permissions: [{ permission: { action: 'read', resource: 'roles' } }],
             },
           },
         ],
@@ -167,13 +167,13 @@ describe('RbacService', () => {
       roles: [
         {
           role: {
-            permissions: [{ permission: { resource: '*', action: '*' } }],
+            permissions: [{ permission: { action: '*', resource: '*' } }],
           },
         },
       ],
     });
     prisma.permission.findMany.mockResolvedValue([
-      { id: 'full-access-id', resource: '*', action: '*' },
+      { action: '*', resource: '*', id: 'full-access-id' },
     ]);
 
     await expect(
@@ -193,7 +193,7 @@ describe('RbacService', () => {
             role: {
               permissions: [
                 { permission: { resource: 'users', action: 'assign_roles' } },
-                { permission: { resource: 'roles', action: 'read' } },
+                { permission: { action: 'read', resource: 'roles' } },
               ],
             },
           },
@@ -204,17 +204,17 @@ describe('RbacService', () => {
         roles: [
           {
             role: {
-              permissions: [{ permission: { resource: 'roles', action: 'read' } }],
+              permissions: [{ permission: { action: 'read', resource: 'roles' } }],
             },
           },
         ],
       });
     prisma.role.findMany.mockResolvedValue([
       {
+        isSystem: true,
         id: 'system-role-id',
         name: 'system-admin',
-        isSystem: true,
-        permissions: [{ permission: { resource: '*', action: '*' } }],
+        permissions: [{ permission: { action: '*', resource: '*' } }],
       },
     ]);
     prisma.userRole.findMany.mockResolvedValue([]);
@@ -233,7 +233,7 @@ describe('RbacService', () => {
         roles: [
           {
             role: {
-              permissions: [{ permission: { resource: '*', action: '*' } }],
+              permissions: [{ permission: { action: '*', resource: '*' } }],
             },
           },
         ],
@@ -241,10 +241,10 @@ describe('RbacService', () => {
       .mockResolvedValueOnce({ id: 'target-user' });
     prisma.role.findMany.mockResolvedValue([
       {
+        isSystem: false,
         id: 'custom-role-id',
         name: 'custom-superuser',
-        isSystem: false,
-        permissions: [{ permission: { resource: '*', action: '*' } }],
+        permissions: [{ permission: { action: '*', resource: '*' } }],
       },
     ]);
 
@@ -263,8 +263,8 @@ describe('RbacService', () => {
 
     await expect(
       rbacService.createRole('revoked-admin-id', {
-        name: 'role-manager',
         permissionIds: [],
+        name: 'role-manager',
       }),
     ).rejects.toThrow('Insufficient permissions');
     expect(prisma.role.create).not.toHaveBeenCalled();
@@ -275,16 +275,16 @@ describe('RbacService', () => {
       roles: [
         {
           role: {
-            permissions: [{ permission: { resource: 'roles', action: 'update' } }],
+            permissions: [{ permission: { action: 'update', resource: 'roles' } }],
           },
         },
       ],
     });
     prisma.role.findUnique.mockResolvedValue({
-      id: 'admin-role-id',
       name: 'admin',
       isSystem: true,
       permissions: [],
+      id: 'admin-role-id',
     });
 
     await expect(
@@ -299,7 +299,7 @@ describe('RbacService', () => {
       roles: [
         {
           role: {
-            permissions: [{ permission: { resource: '*', action: '*' } }],
+            permissions: [{ permission: { action: '*', resource: '*' } }],
           },
         },
       ],
@@ -307,7 +307,7 @@ describe('RbacService', () => {
     prisma.userRole.findMany.mockResolvedValue([
       {
         role: {
-          permissions: [{ permission: { resource: '*', action: '*' } }],
+          permissions: [{ permission: { action: '*', resource: '*' } }],
         },
       },
     ]);

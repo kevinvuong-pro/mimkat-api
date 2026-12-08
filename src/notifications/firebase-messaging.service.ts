@@ -38,7 +38,7 @@ export class FirebaseMessagingService {
     return getMessaging(this.app);
   }
 
-  private getServiceAccount(): FirebaseServiceAccount | undefined {
+  private getServiceAccount(): undefined | FirebaseServiceAccount {
     const projectId = this.configService.get<string>('FIREBASE_PROJECT_ID');
     const privateKey = this.configService.get<string>('FIREBASE_PRIVATE_KEY');
     const clientEmail = this.configService.get<string>('FIREBASE_CLIENT_EMAIL');

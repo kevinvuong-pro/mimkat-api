@@ -8,7 +8,7 @@ import {
 } from '@nestjs/websockets';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
-import type { Socket, Server, Namespace } from 'socket.io';
+import type { Server, Socket, Namespace } from 'socket.io';
 import { Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 
 import {
@@ -39,9 +39,9 @@ interface SocketTimers {
 
 interface CallSignal {
   conversationId: string;
-  kind: 'offer' | 'answer' | 'ice-candidate' | 'end';
-  description?: { type: 'offer' | 'answer'; sdp: string };
-  candidate?: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null };
+  kind: 'end' | 'offer' | 'answer' | 'ice-candidate';
+  description?: { sdp: string; type: 'offer' | 'answer' };
+  candidate?: { candidate: string; sdpMid?: null | string; sdpMLineIndex?: null | number };
 }
 
 interface PendingCall {
@@ -50,9 +50,9 @@ interface PendingCall {
   expiresAt: number;
   conversationId: string;
   timeout: NodeJS.Timeout;
-  description: { type: 'offer'; sdp: string };
-  caller: { id: string; fullName: string | null; username: string | null };
-  candidates: Array<{ candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null }>;
+  description: { sdp: string; type: 'offer' };
+  caller: { id: string; fullName: null | string; username: null | string };
+  candidates: Array<{ candidate: string; sdpMid?: null | string; sdpMLineIndex?: null | number }>;
 }
 
 const PENDING_CALL_TTL_MS = 60_000;
@@ -63,16 +63,17 @@ const sessionRoom = (sessionId: string) => `session:${sessionId}`;
 const conversationRoom = (conversationId: string) => `conversation:${conversationId}`;
 
 const SOCKET_REQUIRED_PERMISSIONS = [
-  { resource: 'chat', action: 'read' },
-  { resource: 'chat', action: 'send' },
-  { resource: 'chat', action: 'call' },
-  { resource: 'notifications', action: 'read' },
+  { action: 'read', resource: 'chat' },
+  { action: 'send', resource: 'chat' },
+  { action: 'call', resource: 'chat' },
+  { action: 'read', resource: 'notifications' },
 ];
 
 @WebSocketGateway({
   namespace: '/chat',
   transports: ['websocket', 'polling'],
   cors: {
+    credentials: false,
     origin: process.env.CORS_ORIGIN
       ? process.env.CORS_ORIGIN.split(',')
           .map((origin) => origin.trim())
@@ -80,7 +81,6 @@ const SOCKET_REQUIRED_PERMISSIONS = [
       : process.env.NODE_ENV === 'production'
         ? false
         : '*',
-    credentials: false,
   },
 })
 export class ChatGateway implements OnModuleInit, OnModuleDestroy {
@@ -180,7 +180,7 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
       Math.max(0, client.data.tokenExpiresAt - Date.now()),
     );
     tokenExpiry.unref();
-    this.socketTimers.set(client.id, { sessionCheck, tokenExpiry });
+    this.socketTimers.set(client.id, { tokenExpiry, sessionCheck });
   }
 
   handleDisconnect(client: ChatSocket) {
@@ -234,7 +234,7 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
   }
 
   async publishConversationNew(
-    conversation: { id: string; title: string | null; type: string; updatedAt: Date | string },
+    conversation: { id: string; type: string; title: null | string; updatedAt: Date | string },
     memberIds: string[],
   ) {
     await this.notifyAuthorizedUsers(memberIds, 'conversation:new', conversation);
@@ -284,7 +284,7 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
   @SubscribeMessage('message:send')
   async sendMessage(
     @ConnectedSocket() client: ChatSocket,
-    @MessageBody() payload: { conversationId?: string; content?: string },
+    @MessageBody() payload: { content?: string; conversationId?: string },
   ) {
     if (!payload?.conversationId || typeof payload.content !== 'string') {
       throw new WsException('A conversation ID and message content are required');
@@ -304,7 +304,7 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
       conversationId: payload.conversationId,
       memberIds: memberUnreadCounts.map(({ userId }) => userId),
     });
-    return { event: 'message:sent', data: message };
+    return { data: message, event: 'message:sent' };
   }
 
   @SubscribeMessage('call:signal')
@@ -316,7 +316,7 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
       throw new WsException('Invalid call signal');
     }
     await this.assertPermission(client.data.userId, 'chat', 'call');
-    const { caller, peer } = await this.chat.getDirectCallParticipants(
+    const { peer, caller } = await this.chat.getDirectCallParticipants(
       client.data.userId,
       payload.conversationId,
     );
@@ -397,15 +397,15 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
       }
       synced += 1;
     }
-    return { event: 'call:pending:synced', data: { count: synced } };
+    return { data: { count: synced }, event: 'call:pending:synced' };
   }
 
   private storePendingCall(input: {
     peerId: string;
     callerId: string;
     conversationId: string;
-    description: { type: 'offer'; sdp: string };
-    caller: { id: string; fullName: string | null; username: string | null };
+    description: { sdp: string; type: 'offer' };
+    caller: { id: string; fullName: null | string; username: null | string };
   }) {
     this.clearPendingCall(input.conversationId);
     const timeout = setTimeout(

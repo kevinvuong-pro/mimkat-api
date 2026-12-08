@@ -8,4 +8,4 @@ export interface RequiredPermission {
 }
 
 export const RequirePermission = (resource: string, action: string) =>
-  SetMetadata(REQUIRED_PERMISSION_KEY, { resource, action } satisfies RequiredPermission);
+  SetMetadata(REQUIRED_PERMISSION_KEY, { action, resource } satisfies RequiredPermission);

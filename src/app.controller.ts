@@ -51,7 +51,7 @@ export class AppController implements OnModuleDestroy {
       });
     }
 
-    return { status: 'ok', dependencies };
+    return { dependencies, status: 'ok' };
   }
 
   private async checkRedis(): Promise<void> {

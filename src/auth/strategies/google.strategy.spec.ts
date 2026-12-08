@@ -16,7 +16,7 @@ describe('GoogleStrategy', () => {
   it('rejects a Google profile with an unverified email', () => {
     const profile = {
       id: 'google-id',
-      emails: [{ value: 'user@example.com', verified: false }],
+      emails: [{ verified: false, value: 'user@example.com' }],
     } as Profile;
 
     expect(() => strategy.validate('access-token', '', profile, jest.fn())).toThrow(
@@ -27,7 +27,7 @@ describe('GoogleStrategy', () => {
   it('accepts a Google profile with a verified email', () => {
     const profile = {
       id: 'google-id',
-      emails: [{ value: 'user@example.com', verified: true }],
+      emails: [{ verified: true, value: 'user@example.com' }],
     } as Profile;
     const done = jest.fn();
 
@@ -35,7 +35,7 @@ describe('GoogleStrategy', () => {
 
     expect(done).toHaveBeenCalledWith(
       null,
-      expect.objectContaining({ email: 'user@example.com', googleId: 'google-id' }),
+      expect.objectContaining({ googleId: 'google-id', email: 'user@example.com' }),
     );
   });
 });

@@ -49,8 +49,8 @@ import { ImageProcessingModule } from '@/image-processing/image-processing.modul
     ImageProcessingModule,
     ThrottlerModule.forRoot([
       {
-        ttl: 60000, // 60 seconds
         limit: 100, // 100 requests per ttl
+        ttl: 60000, // 60 seconds
       },
     ]),
     ConfigModule.forRoot({ isGlobal: true }),

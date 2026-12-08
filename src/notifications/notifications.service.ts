@@ -20,8 +20,8 @@ import { RbacService } from '@/rbac/rbac.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { PresenceService } from '@/chat/presence.service';
 import { RegisterFcmTokenDto } from '@/notifications/dto/register-fcm-token.dto';
-import { CreateNotificationDto } from '@/notifications/dto/create-notification.dto';
 import { type Prisma, NotificationDeliveryStatus } from '@/generated/prisma/client';
+import { CreateNotificationDto } from '@/notifications/dto/create-notification.dto';
 import { FirebaseMessagingService } from '@/notifications/firebase-messaging.service';
 import { createPaginatedData, type PaginationParams } from '@/common/utils/pagination.util';
 
@@ -71,7 +71,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   private async handleChatMessageSent(payload: ChatMessageSentPayload) {
     if (!this.firebaseMessaging.isConfigured()) return;
 
-    const { conversationId, senderId, memberIds, messageId } = payload;
+    const { senderId, memberIds, messageId, conversationId } = payload;
     // Neu nguoi nhan dang online thi socket se day realtime, khong can push.
     const offlineMemberIds = memberIds.filter(
       (userId) => userId !== senderId && !this.presence.isOnline(userId),
@@ -92,8 +92,8 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       message.content.length > 200 ? message.content.slice(0, 200) + '...' : message.content;
 
     const tokens = await this.prisma.fcmToken.findMany({
-      where: this.buildActiveFcmTokenWhere({ in: recipientIds }),
       select: { id: true, token: true, userId: true },
+      where: this.buildActiveFcmTokenWhere({ in: recipientIds }),
     });
     if (!tokens.length) return;
 
@@ -101,14 +101,14 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       tokens,
       (token) => ({
         token,
+        notification: {
+          body: preview,
+          title: senderName,
+        },
         data: {
           type: 'chat',
           conversationId,
           url: `/messages?conversation=${conversationId}`,
-        },
-        notification: {
-          body: preview,
-          title: senderName,
         },
       }),
       'Failed to send chat push notification to user ',
@@ -118,7 +118,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   private async handleChatCallOffer(payload: ChatCallOfferPayload) {
     if (!this.firebaseMessaging.isConfigured()) return;
 
-    const { conversationId, callerName, peerId } = payload;
+    const { peerId, callerName, conversationId } = payload;
     if (!(await this.rbacService.hasPermission(peerId, 'chat', 'call'))) return;
 
     const tokens = await this.prisma.fcmToken.findMany({
@@ -137,15 +137,15 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
           ttl: 60_000,
           priority: 'high',
         },
+        notification: {
+          title: callerName,
+          body: 'Incoming video call',
+        },
         webpush: {
           headers: {
             TTL: '60',
             Urgency: 'high',
           },
-        },
-        notification: {
-          title: callerName,
-          body: 'Incoming video call',
         },
         apns: {
           headers: {
@@ -181,7 +181,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  private isInvalidFcmTokenError(errorCode?: string | null): boolean {
+  private isInvalidFcmTokenError(errorCode?: null | string): boolean {
     return Boolean(errorCode && INVALID_FCM_TOKEN_ERROR_CODES.has(errorCode));
   }
 
@@ -193,7 +193,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     const invalidTokenIds: string[] = [];
 
     await Promise.allSettled(
-      tokens.map(async ({ id: tokenId, token, userId }) => {
+      tokens.map(async ({ token, userId, id: tokenId }) => {
         try {
           await this.firebaseMessaging.send(buildMessage(token));
         } catch (error) {
@@ -208,8 +208,8 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     if (invalidTokenIds.length) {
       await this.prisma.fcmToken
         .updateMany({
-          where: { id: { in: invalidTokenIds } },
           data: { revokedAt: new Date() },
+          where: { id: { in: invalidTokenIds } },
         })
         .catch(() => undefined);
     }
@@ -263,20 +263,20 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   async revokeToken(userId: string, token: string) {
     const result = await this.prisma.fcmToken.updateMany({
       data: { revokedAt: new Date() },
-      where: { userId, token, revokedAt: null },
+      where: { token, userId, revokedAt: null },
     });
 
     return { revoked: result.count > 0 };
   }
 
-  async listNotifications(userId: string, { page, limit, skip }: PaginationParams) {
+  async listNotifications(userId: string, { page, skip, limit }: PaginationParams) {
     const where = { userId };
     const [notifications, total] = await Promise.all([
       this.prisma.notification.findMany({
-        where,
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip,
+        where,
         take: limit,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         select: {
           id: true,
           url: true,
@@ -305,18 +305,18 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   async markNotificationRead(userId: string, notificationId: string) {
     const result = await this.prisma.notification.updateMany({
       data: { readAt: new Date() },
-      where: { id: notificationId, userId, readAt: null },
+      where: { userId, readAt: null, id: notificationId },
     });
 
     if (!result.count) {
       const notificationExists = await this.prisma.notification.findFirst({
         select: { id: true },
-        where: { id: notificationId, userId },
+        where: { userId, id: notificationId },
       });
       if (!notificationExists) throw new NotFoundException('Notification not found');
     }
 
-    return { id: notificationId, read: true };
+    return { read: true, id: notificationId };
   }
 
   async createForUsers(actorId: string, dto: CreateNotificationDto) {
@@ -342,7 +342,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     } else {
       recipients = await this.prisma.user.findMany({
         select: { id: true },
-        where: { id: { in: userIds }, isActive: true },
+        where: { isActive: true, id: { in: userIds } },
       });
       if (recipients.length !== userIds.length) {
         throw new NotFoundException('One or more active users were not found');
@@ -390,7 +390,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
           metadata: dto.metadata,
         })),
       });
-      const deliveries = notifications.flatMap(({ id: notificationId, userId }) =>
+      const deliveries = notifications.flatMap(({ userId, id: notificationId }) =>
         (tokensByUser.get(userId) ?? []).map(({ id: fcmTokenId }) => ({
           fcmTokenId,
           notificationId,
@@ -453,27 +453,27 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     const staleProcessingBefore = new Date(now.getTime() - 5 * 60_000);
     await Promise.all([
       this.prisma.notificationDelivery.updateMany({
-        where: {
-          attempts: { lt: MAX_DELIVERY_ATTEMPTS },
-          updatedAt: { lt: staleProcessingBefore },
-          status: NotificationDeliveryStatus.PROCESSING,
-        },
         data: {
           nextAttemptAt: now,
           status: NotificationDeliveryStatus.PENDING,
           lastError: 'Delivery worker stopped before recording a result',
         },
-      }),
-      this.prisma.notificationDelivery.updateMany({
         where: {
-          attempts: { gte: MAX_DELIVERY_ATTEMPTS },
+          attempts: { lt: MAX_DELIVERY_ATTEMPTS },
           updatedAt: { lt: staleProcessingBefore },
           status: NotificationDeliveryStatus.PROCESSING,
         },
+      }),
+      this.prisma.notificationDelivery.updateMany({
         data: {
           failedAt: now,
           status: NotificationDeliveryStatus.FAILED,
           lastError: 'Delivery worker stopped after the final attempt',
+        },
+        where: {
+          attempts: { gte: MAX_DELIVERY_ATTEMPTS },
+          updatedAt: { lt: staleProcessingBefore },
+          status: NotificationDeliveryStatus.PROCESSING,
         },
       }),
     ]);
@@ -575,15 +575,15 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     try {
       const providerMessageId = await this.firebaseMessaging.send({
         token: delivery.fcmToken.token,
+        data: {
+          url: delivery.notification.url ?? '/',
+          notificationId: delivery.notification.id,
+        },
         notification: {
           title: delivery.notification.title,
           ...(delivery.notification.body && {
             body: Array.from(delivery.notification.body).slice(0, 500).join(''),
           }),
-        },
-        data: {
-          url: delivery.notification.url ?? '/',
-          notificationId: delivery.notification.id,
         },
       });
 
@@ -592,18 +592,18 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
         const updated = await transaction.notificationDelivery.updateMany({
           where: { id: deliveryId, status: NotificationDeliveryStatus.PROCESSING },
           data: {
-            status: NotificationDeliveryStatus.ACCEPTED,
             acceptedAt,
             errorCode: null,
             lastError: null,
             providerMessageId,
             nextAttemptAt: null,
+            status: NotificationDeliveryStatus.ACCEPTED,
           },
         });
         if (updated.count > 0) {
           await transaction.fcmToken.update({
             where: { id: delivery.fcmTokenId },
-            data: { lastSuccessAt: acceptedAt, lastUsedAt: acceptedAt },
+            data: { lastUsedAt: acceptedAt, lastSuccessAt: acceptedAt },
           });
         }
       });
@@ -658,8 +658,8 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       data: {
         failedAt: options?.failedAt ?? new Date(),
         ...(options?.clearNextAttempt && { nextAttemptAt: null }),
-        status: NotificationDeliveryStatus.FAILED,
         lastError,
+        status: NotificationDeliveryStatus.FAILED,
       },
     });
   }

@@ -3,27 +3,27 @@ import { Injectable } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 
 import {
-  MAIL_QUEUE_NAME,
-  SEND_VERIFICATION_EMAIL_JOB,
-  SEND_PASSWORD_RESET_EMAIL_JOB,
-} from './mail-queue.constants';
-import {
   type MailJobData,
   type SendVerificationEmailJobData,
   type SendPasswordResetEmailJobData,
 } from './mail-queue.types';
+import {
+  MAIL_QUEUE_NAME,
+  SEND_VERIFICATION_EMAIL_JOB,
+  SEND_PASSWORD_RESET_EMAIL_JOB,
+} from './mail-queue.constants';
 
 const DEFAULT_MAIL_JOB_OPTIONS = {
   attempts: 5,
-  removeOnFail: {
-    count: 100,
-    age: 24 * 60 * 60,
-  },
+  removeOnComplete: true,
   backoff: {
     delay: 3000,
     type: 'exponential',
   },
-  removeOnComplete: true,
+  removeOnFail: {
+    count: 100,
+    age: 24 * 60 * 60,
+  },
 } as const;
 
 @Injectable()

@@ -19,8 +19,8 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { UsersService } from '@/users/users.service';
 import { FileSizeByTypeValidator } from '@/common/validators';
 import { UpdateProfileDto } from '@/users/dto/update-profile.dto';
-import { ChangePasswordDto } from '@/users/dto/change-password.dto';
 import { CurrentUser, type UserPayload } from '@/common/decorators';
+import { ChangePasswordDto } from '@/users/dto/change-password.dto';
 import { getPaginationParams } from '@/common/utils/pagination.util';
 import { UpdateSessionLocationDto } from '@/users/dto/update-session-location.dto';
 
@@ -60,10 +60,10 @@ export class UsersController {
       new ParseFilePipe({
         validators: [
           new FileSizeByTypeValidator({
+            defaultMaxSize: 5 * 1024 * 1024, // 5MB for other image types
             maxSizeByType: {
               'image/gif': 5 * 1024 * 1024, // 5MB for GIF
             },
-            defaultMaxSize: 5 * 1024 * 1024, // 5MB for other image types
           }),
           new FileTypeValidator({ fileType: /(jpg|jpeg|png|webp|gif)$/ }),
         ],

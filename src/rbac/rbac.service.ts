@@ -1,7 +1,7 @@
 import {
   Injectable,
-  NotFoundException,
   ConflictException,
+  NotFoundException,
   ForbiddenException,
 } from '@nestjs/common';
 
@@ -15,18 +15,18 @@ import { UpdatePermissionDto } from '@/rbac/dto/update-permission.dto';
 import { createPaginatedData, type PaginationParams } from '@/common/utils/pagination.util';
 
 type PermissionCode = `${string}/${string}`;
-type RbacDatabase = Prisma.TransactionClient | PrismaService;
+type RbacDatabase = PrismaService | Prisma.TransactionClient;
 
 const SYSTEM_ADMIN_ROLE_NAME = 'system-admin';
 const ROLE_PERMISSIONS_INCLUDE = {
-  permissions: { include: { permission: { select: { resource: true, action: true } } } },
+  permissions: { include: { permission: { select: { action: true, resource: true } } } },
 } as const;
 
 const permissionCode = (resource: string, action: string): PermissionCode =>
   `${resource}/${action}`;
 
 const extractRolePermissionCodes = (role: {
-  permissions: { permission: { resource: string; action: string } }[];
+  permissions: { permission: { action: string; resource: string } }[];
 }): PermissionCode[] =>
   role.permissions.map(({ permission }) => permissionCode(permission.resource, permission.action));
 
@@ -50,7 +50,7 @@ export class RbacService {
             role: {
               select: {
                 permissions: {
-                  select: { permission: { select: { resource: true, action: true } } },
+                  select: { permission: { select: { action: true, resource: true } } },
                 },
               },
             },
@@ -77,10 +77,10 @@ export class RbacService {
 
   async hasAnyPermission(
     userId: string,
-    permissions: { resource: string; action: string }[],
+    permissions: { action: string; resource: string }[],
   ): Promise<boolean> {
     const grants = new Set(await this.getPermissions(userId));
-    return permissions.some(({ resource, action }) => matchesPermission(grants, resource, action));
+    return permissions.some(({ action, resource }) => matchesPermission(grants, resource, action));
   }
 
   async filterUserIdsWithPermission(
@@ -92,9 +92,10 @@ export class RbacService {
     if (!uniqueIds.length) return [];
 
     const users = await this.prisma.user.findMany({
+      select: { id: true },
       where: {
-        id: { in: uniqueIds },
         isActive: true,
+        id: { in: uniqueIds },
         roles: {
           some: {
             role: {
@@ -102,10 +103,10 @@ export class RbacService {
                 some: {
                   permission: {
                     OR: [
-                      { resource: '*', action: '*' },
+                      { action: '*', resource: '*' },
                       { resource, action: '*' },
-                      { resource: '*', action },
-                      { resource, action },
+                      { action, resource: '*' },
+                      { action, resource },
                     ],
                   },
                 },
@@ -114,13 +115,12 @@ export class RbacService {
           },
         },
       },
-      select: { id: true },
     });
 
     return users.map(({ id }) => id);
   }
 
-  async listRoles({ page, limit, skip }: PaginationParams) {
+  async listRoles({ page, skip, limit }: PaginationParams) {
     const [roles, total] = await Promise.all([
       this.prisma.role.findMany({
         skip,
@@ -137,7 +137,7 @@ export class RbacService {
     return createPaginatedData(roles, total, page, limit);
   }
 
-  async listPermissions({ page, limit, skip }: PaginationParams) {
+  async listPermissions({ page, skip, limit }: PaginationParams) {
     const [permissions, total] = await Promise.all([
       this.prisma.permission.findMany({
         skip,
@@ -152,7 +152,7 @@ export class RbacService {
 
   async listUsers(
     search: string | undefined,
-    { page, limit, skip }: PaginationParams,
+    { page, skip, limit }: PaginationParams,
     isActive?: boolean,
   ) {
     const query = search?.trim();
@@ -195,7 +195,7 @@ export class RbacService {
       'create',
       async (transaction, actorGrants) => {
         if (
-          await transaction.role.findUnique({ where: { name: dto.name }, select: { id: true } })
+          await transaction.role.findUnique({ select: { id: true }, where: { name: dto.name } })
         ) {
           throw new ConflictException('Role name already exists');
         }
@@ -203,6 +203,7 @@ export class RbacService {
         await this.assertPermissionIdsCanBeGranted(actorGrants, dto.permissionIds, transaction);
 
         return transaction.role.create({
+          include: { permissions: { include: { permission: true } } },
           data: {
             name: dto.name,
             description: dto.description,
@@ -212,7 +213,6 @@ export class RbacService {
               })),
             },
           },
-          include: { permissions: { include: { permission: true } } },
         });
       },
     );
@@ -241,8 +241,8 @@ export class RbacService {
         }
         if (dto.name && dto.name !== role.name) {
           const existing = await transaction.role.findUnique({
-            where: { name: dto.name },
             select: { id: true },
+            where: { name: dto.name },
           });
           if (existing) throw new ConflictException('Role name already exists');
         }
@@ -258,11 +258,11 @@ export class RbacService {
 
         return transaction.role.update({
           where: { id: roleId },
+          include: { permissions: { include: { permission: true } } },
           data: {
             ...(dto.name !== undefined && { name: dto.name }),
             ...(dto.description !== undefined && { description: dto.description }),
           },
-          include: { permissions: { include: { permission: true } } },
         });
       },
     );
@@ -290,8 +290,8 @@ export class RbacService {
   async createPermission(actorId: string, dto: CreatePermissionDto) {
     return this.withAuthorizedTransaction(actorId, 'permissions', 'manage', async (transaction) => {
       const existing = await transaction.permission.findUnique({
-        where: { resource_action: { resource: dto.resource, action: dto.action } },
         select: { id: true },
+        where: { resource_action: { action: dto.action, resource: dto.resource } },
       });
       if (existing) throw new ConflictException('Permission already exists');
 
@@ -321,8 +321,8 @@ export class RbacService {
           this.assertGrantsCanGrantCodes(actorGrants, [permissionCode(resource, action)]);
         }
         const duplicate = await transaction.permission.findUnique({
-          where: { resource_action: { resource, action } },
           select: { id: true },
+          where: { resource_action: { action, resource } },
         });
         if (duplicate && duplicate.id !== permissionId) {
           throw new ConflictException('Permission already exists');
@@ -347,8 +347,8 @@ export class RbacService {
       'manage',
       async (transaction, actorGrants) => {
         const permission = await transaction.permission.findUnique({
-          where: { id: permissionId },
           select: { id: true },
+          where: { id: permissionId },
         });
         if (!permission) throw new NotFoundException('Permission not found');
 
@@ -371,14 +371,14 @@ export class RbacService {
       'assign_roles',
       async (transaction, actorGrants) => {
         const userExists = await transaction.user.findUnique({
-          where: { id: userId },
           select: { id: true },
+          where: { id: userId },
         });
         if (!userExists) throw new NotFoundException('User not found');
 
         const roles = await transaction.role.findMany({
-          where: { id: { in: dto.roleIds } },
           include: ROLE_PERMISSIONS_INCLUDE,
+          where: { id: { in: dto.roleIds } },
         });
         if (roles.length !== dto.roleIds.length) {
           throw new NotFoundException('One or more roles not found');
@@ -418,7 +418,7 @@ export class RbacService {
           });
           if (currentlySystemAdmin) {
             const remainingAdmins = await transaction.userRole.count({
-              where: { roleId: systemAdminRole.id, user: { isActive: true } },
+              where: { user: { isActive: true }, roleId: systemAdminRole.id },
             });
             if (remainingAdmins <= 1) {
               throw new ConflictException('At least one system admin must remain assigned');
@@ -429,7 +429,7 @@ export class RbacService {
         await transaction.userRole.deleteMany({ where: { userId } });
         if (dto.roleIds.length) {
           await transaction.userRole.createMany({
-            data: dto.roleIds.map((roleId) => ({ userId, roleId, assignedBy: actorId })),
+            data: dto.roleIds.map((roleId) => ({ roleId, userId, assignedBy: actorId })),
           });
         }
         return transaction.userRole.findMany({
@@ -454,17 +454,17 @@ export class RbacService {
   ) {
     const permissions = await database.permission.findMany({
       where: { id: { in: permissionIds } },
-      select: { id: true, resource: true, action: true },
+      select: { id: true, action: true, resource: true },
     });
     if (permissions.length !== permissionIds.length) {
       throw new NotFoundException('One or more permissions not found');
     }
-    if (permissions.some(({ resource, action }) => resource === '*' && action === '*')) {
+    if (permissions.some(({ action, resource }) => resource === '*' && action === '*')) {
       throw new ConflictException('Full system access is reserved for the system-admin role');
     }
     this.assertGrantsCanGrantCodes(
       actorGrants,
-      permissions.map(({ resource, action }) => permissionCode(resource, action)),
+      permissions.map(({ action, resource }) => permissionCode(resource, action)),
     );
   }
 
@@ -474,8 +474,8 @@ export class RbacService {
     database: RbacDatabase = this.prisma,
   ) {
     const usedBySystemRole = await database.rolePermission.findFirst({
-      where: { permissionId, role: { isSystem: true } },
       select: { permissionId: true },
+      where: { permissionId, role: { isSystem: true } },
     });
     if (usedBySystemRole) {
       throw new ConflictException(message);

@@ -19,8 +19,8 @@ import { AuthService } from '@/auth/auth.service';
 import { RegisterDto } from '@/auth/dto/register.dto';
 import { RefreshTokenDto } from '@/auth/dto/refresh-token.dto';
 import { Public, CurrentUser, type UserPayload } from '@/common/decorators';
-import { DeviceUtil, extractFrontendUrl, isAllowedFrontendUrl } from '@/common/utils';
 import { GoogleAuthGuard, OAUTH_STATE_COOKIE } from '@/auth/guards/google-auth.guard';
+import { DeviceUtil, extractFrontendUrl, isAllowedFrontendUrl } from '@/common/utils';
 
 @Controller('auth')
 export class AuthController {

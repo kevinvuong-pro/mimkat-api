@@ -1,9 +1,9 @@
 import {
   Get,
-  Post,
   Body,
-  Patch,
+  Post,
   Param,
+  Patch,
   Query,
   Delete,
   UseGuards,
@@ -12,11 +12,11 @@ import {
 
 import { RbacGuard } from '@/common/guards/rbac.guard';
 import { getPaginationParams } from '@/common/utils/pagination.util';
-import { NotificationsService } from '@/notifications/notifications.service';
 import { RevokeFcmTokenDto } from '@/notifications/dto/revoke-fcm-token.dto';
+import { NotificationsService } from '@/notifications/notifications.service';
 import { RegisterFcmTokenDto } from '@/notifications/dto/register-fcm-token.dto';
 import { CreateNotificationDto } from '@/notifications/dto/create-notification.dto';
-import { CurrentUser, RequirePermission, type UserPayload } from '@/common/decorators';
+import { CurrentUser, type UserPayload, RequirePermission } from '@/common/decorators';
 
 @Controller('notifications')
 @UseGuards(RbacGuard)

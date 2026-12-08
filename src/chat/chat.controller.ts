@@ -1,9 +1,9 @@
 import {
   Get,
-  Post,
   Body,
-  Patch,
+  Post,
   Param,
+  Patch,
   Query,
   Delete,
   UseGuards,
@@ -76,7 +76,7 @@ export class ChatController {
     @CurrentUser() user: UserPayload,
     @Body() dto: CreateDirectConversationDto,
   ) {
-    const { conversation, created } = await this.chatService.createDirectConversation(
+    const { created, conversation } = await this.chatService.createDirectConversation(
       user.id,
       dto.targetUserId,
     );

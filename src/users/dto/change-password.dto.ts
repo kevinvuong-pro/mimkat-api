@@ -1,4 +1,4 @@
-import { Matches, IsString, MaxLength, MinLength, IsOptional, IsNotEmpty } from 'class-validator';
+import { Matches, IsString, MaxLength, MinLength, IsNotEmpty, IsOptional } from 'class-validator';
 
 export class ChangePasswordDto {
   @IsString()

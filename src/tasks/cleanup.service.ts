@@ -45,8 +45,8 @@ export class CleanupService {
       const [verificationResult, passwordResetResult] = await Promise.all([
         this.prisma.user.updateMany({
           data: {
-            verificationTokenExpiry: null,
             verificationTokenDigest: null,
+            verificationTokenExpiry: null,
           },
           where: {
             isEmailVerified: false,
@@ -54,12 +54,12 @@ export class CleanupService {
           },
         }),
         this.prisma.user.updateMany({
-          data: {
-            passwordResetTokenExpiry: null,
-            passwordResetTokenDigest: null,
-          },
           where: {
             passwordResetTokenExpiry: { lt: now },
+          },
+          data: {
+            passwordResetTokenDigest: null,
+            passwordResetTokenExpiry: null,
           },
         }),
       ]);

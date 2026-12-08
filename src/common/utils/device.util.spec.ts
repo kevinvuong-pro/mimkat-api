@@ -9,10 +9,10 @@ describe('DeviceUtil', () => {
 
   it('extracts device information without making a geolocation request', () => {
     const request = {
+      socket: { remoteAddress: '203.0.113.1' },
       headers: {
         'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/120.0',
       },
-      socket: { remoteAddress: '203.0.113.1' },
     } as Request;
     const fetch = jest.spyOn(global, 'fetch');
 

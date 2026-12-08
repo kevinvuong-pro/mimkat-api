@@ -17,9 +17,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       throw new Error('JWT_SECRET environment variable is required');
     }
     super({
+      secretOrKey: secret,
       ignoreExpiration: false,
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
-      secretOrKey: secret,
     });
   }
 
@@ -30,13 +30,13 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         id: true,
         userId: true,
         expiresAt: true,
+        absoluteExpiresAt: true,
         user: {
           select: {
             id: true,
             isActive: true,
           },
         },
-        absoluteExpiresAt: true,
       },
     });
 

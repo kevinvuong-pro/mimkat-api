@@ -1,8 +1,8 @@
+import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
 import { ServiceUnavailableException } from '@nestjs/common';
 
 import { AppService } from '@/app.service';
-import { ConfigService } from '@nestjs/config';
 import { AppController } from '@/app.controller';
 import { PrismaService } from '@/prisma/prisma.service';
 import { StorageService } from '@/storage/storage.service';
@@ -45,9 +45,9 @@ describe('AppController', () => {
       await expect(appController.getHealth()).resolves.toEqual({
         status: 'ok',
         dependencies: {
-          database: true,
           redis: true,
           storage: true,
+          database: true,
         },
       });
     });

@@ -1,6 +1,6 @@
+import { JwtService } from '@nestjs/jwt';
 import { Test, TestingModule } from '@nestjs/testing';
 
-import { JwtService } from '@nestjs/jwt';
 import { AuthService } from '@/auth/auth.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { MailQueueService } from '@/mail/queue/mail-queue.service';
@@ -10,8 +10,8 @@ describe('AuthService registration email verification', () => {
   const originalRequireEmailVerification = process.env.REQUIRE_EMAIL_VERIFICATION_FEATURE;
   const prisma = {
     user: {
-      findUnique: jest.fn(),
       create: jest.fn(),
+      findUnique: jest.fn(),
     },
   };
   const mailQueueService = {
@@ -26,8 +26,8 @@ describe('AuthService registration email verification', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         AuthService,
-        { provide: PrismaService, useValue: prisma },
-        { provide: JwtService, useValue: {} },
+        { useValue: prisma, provide: PrismaService },
+        { useValue: {}, provide: JwtService },
         { provide: MailQueueService, useValue: mailQueueService },
       ],
     }).compile();
@@ -47,7 +47,7 @@ describe('AuthService registration email verification', () => {
     delete process.env.REQUIRE_EMAIL_VERIFICATION_FEATURE;
 
     await authService.register(
-      { email: 'user@example.com', password: 'password123' },
+      { password: 'password123', email: 'user@example.com' },
       'https://app.example.com',
     );
 
@@ -55,16 +55,16 @@ describe('AuthService registration email verification', () => {
       expect.objectContaining({
         data: expect.objectContaining({
           isEmailVerified: false,
-          verificationTokenDigest: expect.any(String),
           verificationTokenExpiry: expect.any(Date),
+          verificationTokenDigest: expect.any(String),
         }),
       }),
     );
     expect(mailQueueService.enqueueVerificationEmail).toHaveBeenCalledWith(
       expect.objectContaining({
         email: 'user@example.com',
-        frontendUrl: 'https://app.example.com',
         token: expect.any(String),
+        frontendUrl: 'https://app.example.com',
       }),
     );
   });
@@ -73,7 +73,7 @@ describe('AuthService registration email verification', () => {
     process.env.REQUIRE_EMAIL_VERIFICATION_FEATURE = 'false';
 
     await authService.register(
-      { email: 'user@example.com', password: 'password123' },
+      { password: 'password123', email: 'user@example.com' },
       'https://app.example.com',
     );
 

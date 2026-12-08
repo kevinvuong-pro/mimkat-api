@@ -7,7 +7,7 @@ import { Logger, HttpException, ValidationPipe, type ValidationError } from '@ne
 import { AppModule } from '@/app.module';
 import { ResponseInterceptor } from '@/common/interceptors';
 
-function parseTrustProxy(value?: string): boolean | number | string {
+function parseTrustProxy(value?: string): number | string | boolean {
   const normalized = value?.trim();
   if (!normalized) return process.env.NODE_ENV === 'production' ? 1 : false;
   if (normalized === 'true') return true;
@@ -26,16 +26,17 @@ async function bootstrap() {
   // Helmet - Security headers middleware
   app.use(
     helmet({
+      contentSecurityPolicy: process.env.NODE_ENV === 'production',
       hsts: {
         maxAge: 31536000,
         includeSubDomains: true,
       },
-      contentSecurityPolicy: process.env.NODE_ENV === 'production',
     }),
   );
 
   // Enable CORS for Bearer token requests.
   app.enableCors({
+    methods: ['GET', 'PUT', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: [
       'Content-Type',
       'Authorization',
@@ -51,7 +52,6 @@ async function bootstrap() {
       : process.env.NODE_ENV === 'production'
         ? false
         : '*',
-    methods: ['GET', 'PUT', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
   });
 
   // Global validation pipe với whitelist để tránh mass assignment
@@ -70,8 +70,8 @@ async function bootstrap() {
             const fieldPath = parentPath ? `${parentPath}.${error.property}` : error.property;
             const own = error.constraints
               ? Object.entries(error.constraints).map(([key, message]) => ({
-                  constraint: key,
                   message,
+                  constraint: key,
                   field: fieldPath,
                 }))
               : [];

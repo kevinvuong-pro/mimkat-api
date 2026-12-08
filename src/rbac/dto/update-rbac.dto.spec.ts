@@ -15,8 +15,8 @@ describe('RBAC update DTOs', () => {
 
   it('rejects null values for non-nullable permission identifiers', async () => {
     const dto = Object.assign(new UpdatePermissionDto(), {
-      resource: null,
       action: null,
+      resource: null,
     });
 
     await expect(validate(dto)).resolves.toHaveLength(2);

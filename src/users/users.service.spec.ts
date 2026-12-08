@@ -13,13 +13,13 @@ describe('UsersService session location', () => {
   let usersService: UsersService;
   const prisma = {
     user: {
-      findUnique: jest.fn(),
       update: jest.fn(),
+      findUnique: jest.fn(),
     },
     session: {
-      findFirst: jest.fn(),
-      findMany: jest.fn(),
       count: jest.fn(),
+      findMany: jest.fn(),
+      findFirst: jest.fn(),
       updateMany: jest.fn(),
     },
   };
@@ -33,10 +33,10 @@ describe('UsersService session location', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         UsersService,
-        { provide: PrismaService, useValue: prisma },
-        { provide: StorageService, useValue: {} },
+        { useValue: prisma, provide: PrismaService },
+        { useValue: {}, provide: StorageService },
         { provide: ConfigService, useValue: { get: jest.fn() } },
-        { provide: ImageProcessingService, useValue: {} },
+        { useValue: {}, provide: ImageProcessingService },
       ],
     }).compile();
 
@@ -97,30 +97,30 @@ describe('UsersService session location', () => {
     prisma.session.findMany.mockResolvedValue([
       {
         id: 'session-id',
+        latitude: 16.0544,
+        longitude: 108.2022,
+        deviceType: 'desktop',
+        ipAddress: '203.0.113.1',
+        deviceName: 'Test device',
+        location: 'Da Nang, Vietnam',
         createdAt: new Date('2026-01-01T00:00:00.000Z'),
         expiresAt: new Date('2026-01-08T00:00:00.000Z'),
         lastUsedAt: new Date('2026-01-01T00:00:00.000Z'),
-        latitude: 16.0544,
-        longitude: 108.2022,
-        location: 'Da Nang, Vietnam',
-        ipAddress: '203.0.113.1',
-        deviceName: 'Test device',
-        deviceType: 'desktop',
         absoluteExpiresAt: new Date('2026-02-01T00:00:00.000Z'),
       },
     ]);
     prisma.session.count.mockResolvedValue(1);
 
     await expect(usersService.getActiveSessions('user-id', 'session-id')).resolves.toMatchObject({
+      meta: { total: 1 },
       items: [
         {
+          isCurrent: true,
           latitude: 16.0544,
           longitude: 108.2022,
           location: 'Da Nang, Vietnam',
-          isCurrent: true,
         },
       ],
-      meta: { total: 1 },
     });
   });
 

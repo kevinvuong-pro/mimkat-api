@@ -5,8 +5,9 @@ import {
   DeleteObjectCommand,
 } from '@aws-sdk/client-s3';
 import { ConfigService } from '@nestjs/config';
-import { IStorageService } from '@/storage/interfaces/storage.interface';
 import { Logger, Injectable, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
+
+import { IStorageService } from '@/storage/interfaces/storage.interface';
 
 @Injectable()
 export class S3Service implements IStorageService, OnModuleInit, OnModuleDestroy {
@@ -39,13 +40,13 @@ export class S3Service implements IStorageService, OnModuleInit, OnModuleDestroy
     this.bucketName = bucketName;
 
     this.s3Client = new S3Client({
-      region: this.region,
       endpoint,
+      region: this.region,
+      forcePathStyle: true,
       credentials: {
         accessKeyId,
         secretAccessKey,
       },
-      forcePathStyle: true,
     });
   }
 

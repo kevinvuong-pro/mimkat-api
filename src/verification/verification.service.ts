@@ -39,8 +39,8 @@ export class VerificationService {
     const updated = await this.prisma.user.updateMany({
       data: {
         isEmailVerified: true,
-        verificationTokenExpiry: null,
         verificationTokenDigest: null,
+        verificationTokenExpiry: null,
       },
       where: {
         isEmailVerified: false,
@@ -58,7 +58,7 @@ export class VerificationService {
     const normalizedEmail = normalizeEmail(email);
     const user = await this.prisma.user.findUnique({
       where: { email: normalizedEmail },
-      select: { id: true, isEmailVerified: true, isActive: true },
+      select: { id: true, isActive: true, isEmailVerified: true },
     });
 
     // Return silently to prevent account / verification status enumeration
@@ -90,7 +90,7 @@ export class VerificationService {
     const normalizedEmail = normalizeEmail(email);
     const user = await this.prisma.user.findUnique({
       where: { email: normalizedEmail },
-      select: { id: true, password: true, isActive: true },
+      select: { id: true, isActive: true, password: true },
     });
 
     // Don't reveal if user exists or not (security best practice): return HTTP 200 silently
@@ -112,9 +112,9 @@ export class VerificationService {
     await this.enqueueEmailSafely(
       () =>
         this.mailQueueService.enqueuePasswordResetEmail({
-          email: normalizedEmail,
           token,
           frontendUrl,
+          email: normalizedEmail,
         }),
       'Failed to enqueue password reset email job',
     );
@@ -124,13 +124,13 @@ export class VerificationService {
     const tokenDigest = this.parseTokenDigest(token, 'Invalid or expired reset token');
     const now = new Date();
     const user = await this.prisma.user.findUnique({
+      where: {
+        passwordResetTokenDigest: tokenDigest,
+      },
       select: {
         id: true,
         isActive: true,
         passwordResetTokenExpiry: true,
-      },
-      where: {
-        passwordResetTokenDigest: tokenDigest,
       },
     });
 
@@ -151,8 +151,8 @@ export class VerificationService {
       const updated = await transaction.user.updateMany({
         data: {
           password: hashedPassword,
-          passwordResetTokenExpiry: null,
           passwordResetTokenDigest: null,
+          passwordResetTokenExpiry: null,
         },
         where: {
           id: user.id,

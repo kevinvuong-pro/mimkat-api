@@ -32,7 +32,7 @@ export class UsersService {
     this.awsBucketName = this.configService.get<string>('AWS_BUCKET_NAME') || '';
   }
 
-  private buildAvatarUrl(avatarKey: string | null): string | null {
+  private buildAvatarUrl(avatarKey: null | string): null | string {
     if (!avatarKey) return null;
 
     // If avatar is already a full URL (legacy data from Google OAuth)
@@ -64,7 +64,7 @@ export class UsersService {
                 name: true,
                 description: true,
                 permissions: {
-                  select: { permission: { select: { resource: true, action: true } } },
+                  select: { permission: { select: { action: true, resource: true } } },
                 },
               },
             },
@@ -126,8 +126,8 @@ export class UsersService {
     let updatedUser: { count: number };
     try {
       updatedUser = await this.prisma.user.updateMany({
-        where: { id: userId, avatar: user.avatar },
         data: { avatar: avatarKey },
+        where: { id: userId, avatar: user.avatar },
       });
     } catch (error) {
       await this.storage.delete(avatarKey);
@@ -257,11 +257,11 @@ export class UsersService {
           location: true,
           createdAt: true,
           expiresAt: true,
-          longitude: true,
-          lastUsedAt: true,
           ipAddress: true,
+          longitude: true,
           deviceName: true,
           deviceType: true,
+          lastUsedAt: true,
           absoluteExpiresAt: true,
         },
       }),
@@ -295,8 +295,8 @@ export class UsersService {
     longitude: number,
   ) {
     const session = await this.prisma.session.findFirst({
-      where: { id: sessionId, userId },
-      select: { id: true, latitude: true, longitude: true, location: true },
+      where: { userId, id: sessionId },
+      select: { id: true, latitude: true, location: true, longitude: true },
     });
 
     if (!session) throw new NotFoundException('Session not found');
@@ -311,7 +311,7 @@ export class UsersService {
     const location =
       (await this.reverseGeocode(latitude, longitude)) ?? `${latitude}, ${longitude}`;
     const result = await this.prisma.session.updateMany({
-      where: { id: sessionId, userId },
+      where: { userId, id: sessionId },
       data: {
         latitude,
         location,
@@ -321,7 +321,7 @@ export class UsersService {
     if (result.count === 0) throw new NotFoundException('Session not found');
   }
 
-  private async reverseGeocode(latitude: number, longitude: number): Promise<string | null> {
+  private async reverseGeocode(latitude: number, longitude: number): Promise<null | string> {
     const cacheKey = `${latitude.toFixed(3)},${longitude.toFixed(3)}`;
     const cached = this.geocodeCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) {
