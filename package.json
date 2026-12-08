@@ -99,6 +99,7 @@
     "source-map-support": "^0.5.21",
     "eslint-plugin-prettier": "^5.2.2",
     "eslint-config-prettier": "^10.0.1",
+    "eslint-plugin-perfectionist": "^5.14.0",
     "@types/passport-google-oauth20": "^2.0.17"
   },
   "scripts": {
@@ -116,7 +117,9 @@
     "start:debug": "nest start --debug --watch",
     "lint": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
+    "format:beauty:file": "eslint --config eslint.format.config.mjs --quiet --fix",
     "test:debug": "node --inspect-brk -r tsx/cjs node_modules/.bin/jest --runInBand",
+    "format:beauty": "eslint --config eslint.format.config.mjs --quiet --fix \"{src,apps,libs,test}/**/*.ts\"",
     "test:e2e": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config ./test/jest-e2e.json"
   }
 }
