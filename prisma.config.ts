@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { env, defineConfig } from 'prisma/config';
 
 export default defineConfig({
+  schema: 'prisma/schema.prisma',
   datasource: {
     url: env('DATABASE_URL'),
   },
@@ -9,5 +10,4 @@ export default defineConfig({
     path: 'prisma/migrations',
     seed: 'tsx prisma/seed.ts',
   },
-  schema: 'prisma/schema.prisma',
 });

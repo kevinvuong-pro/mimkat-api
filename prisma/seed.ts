@@ -1,6 +1,8 @@
 import 'dotenv/config';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
+import { PrismaPg } from '@prisma/adapter-pg';
+
 import {
   type Prisma,
   PrismaClient,
@@ -8,13 +10,12 @@ import {
   ConversationType,
   NotificationDeliveryStatus,
 } from '../src/generated/prisma/client.js';
-import { PrismaPg } from '@prisma/adapter-pg';
 
 // ============================================================
 // HELPERS & DETERMINISTIC UUIDS (UUID v4 compliant)
 // ============================================================
 
-function seedUuid(namespace: string, key: string | number): string {
+function seedUuid(namespace: string, key: number | string): string {
   const hash = crypto.createHash('sha256').update(`mimkat-seed:${namespace}:${key}`).digest('hex');
   // Format as valid UUID v4 (version=4, variant=8) so @IsUUID('4') DTOs accept every seeded ID
   return [
@@ -58,22 +59,22 @@ const DEFAULT_SEED_PASSWORD = 'Password123!';
 
 const SYSTEM_ROLES = [
   {
-    id: '00000000-0000-4000-8000-000000000001',
+    isSystem: true,
     name: 'system-admin',
     description: 'Full system access',
-    isSystem: true,
+    id: '00000000-0000-4000-8000-000000000001',
   },
   {
-    id: '00000000-0000-4000-8000-000000000002',
     name: 'admin',
-    description: 'Business administration access',
     isSystem: true,
+    id: '00000000-0000-4000-8000-000000000002',
+    description: 'Business administration access',
   },
   {
-    id: '00000000-0000-4000-8000-000000000003',
     name: 'user',
-    description: 'Standard user access',
     isSystem: true,
+    description: 'Standard user access',
+    id: '00000000-0000-4000-8000-000000000003',
   },
 ] as const;
 
@@ -94,143 +95,160 @@ const CUSTOM_ROLES = [
 
 const SYSTEM_PERMISSIONS = [
   {
-    id: '00000000-0000-4000-8000-000000000101',
-    resource: 'roles',
     action: 'read',
+    resource: 'roles',
     description: 'View roles',
+    id: '00000000-0000-4000-8000-000000000101',
   },
   {
-    id: '00000000-0000-4000-8000-000000000102',
-    resource: 'roles',
     action: 'create',
+    resource: 'roles',
     description: 'Create roles',
+    id: '00000000-0000-4000-8000-000000000102',
   },
   {
-    id: '00000000-0000-4000-8000-000000000103',
-    resource: 'roles',
     action: 'update',
-    description: 'Update roles',
-  },
-  {
-    id: '00000000-0000-4000-8000-000000000104',
     resource: 'roles',
+    description: 'Update roles',
+    id: '00000000-0000-4000-8000-000000000103',
+  },
+  {
     action: 'delete',
+    resource: 'roles',
     description: 'Delete roles',
+    id: '00000000-0000-4000-8000-000000000104',
   },
   {
-    id: '00000000-0000-4000-8000-000000000105',
-    resource: 'permissions',
     action: 'read',
+    resource: 'permissions',
     description: 'View permissions',
+    id: '00000000-0000-4000-8000-000000000105',
   },
   {
-    id: '00000000-0000-4000-8000-000000000106',
-    resource: 'permissions',
     action: 'manage',
+    resource: 'permissions',
     description: 'Manage permissions',
+    id: '00000000-0000-4000-8000-000000000106',
   },
   {
-    id: '00000000-0000-4000-8000-000000000107',
-    resource: 'users',
     action: 'read',
+    resource: 'users',
+    id: '00000000-0000-4000-8000-000000000107',
     description: 'View users for role assignment',
   },
   {
-    id: '00000000-0000-4000-8000-000000000108',
     resource: 'users',
     action: 'assign_roles',
     description: 'Assign roles to users',
+    id: '00000000-0000-4000-8000-000000000108',
   },
   {
-    id: '00000000-0000-4000-8000-000000000109',
-    resource: '*',
     action: '*',
+    resource: '*',
     description: 'Full system access',
+    id: '00000000-0000-4000-8000-000000000109',
   },
   {
-    id: '00000000-0000-4000-8000-000000000201',
-    resource: 'notifications',
     action: 'read',
+    resource: 'notifications',
     description: 'View own notifications',
+    id: '00000000-0000-4000-8000-000000000201',
   },
   {
-    id: '00000000-0000-4000-8000-000000000202',
-    resource: 'notifications',
     action: 'manage_devices',
+    resource: 'notifications',
+    id: '00000000-0000-4000-8000-000000000202',
     description: 'Manage own push notification devices',
   },
   {
-    id: '00000000-0000-4000-8000-000000000203',
-    resource: 'notifications',
     action: 'create',
+    resource: 'notifications',
     description: 'Send notifications to users',
+    id: '00000000-0000-4000-8000-000000000203',
   },
   {
-    id: '00000000-0000-4000-8000-000000000301',
-    resource: 'chat',
     action: 'read',
+    resource: 'chat',
+    id: '00000000-0000-4000-8000-000000000301',
     description: 'View chat conversations and messages',
   },
   {
-    id: '00000000-0000-4000-8000-000000000302',
-    resource: 'chat',
     action: 'send',
+    resource: 'chat',
+    id: '00000000-0000-4000-8000-000000000302',
     description: 'Send chat messages and start direct chats',
   },
   {
-    id: '00000000-0000-4000-8000-000000000303',
-    resource: 'chat',
     action: 'call',
+    resource: 'chat',
+    id: '00000000-0000-4000-8000-000000000303',
     description: 'Make and receive direct video calls',
   },
   {
-    id: '00000000-0000-4000-8000-000000000304',
     resource: 'chat',
     action: 'manage_groups',
+    id: '00000000-0000-4000-8000-000000000304',
     description: 'Create and manage group conversations',
   },
 ] as const;
 
 const CUSTOM_PERMISSIONS = [
-  { resource: 'audit', action: 'read', description: 'View audit logs' },
-  { resource: 'audit', action: 'export', description: 'Export audit logs' },
-  { resource: 'reports', action: 'read', description: 'View operational reports' },
-  { resource: 'reports', action: 'create', description: 'Generate new reports' },
-  { resource: 'reports', action: 'export', description: 'Export reports to CSV/PDF' },
-  { resource: 'users', action: 'update', description: 'Update user account status and details' },
+  { action: 'read', resource: 'audit', description: 'View audit logs' },
+  { action: 'export', resource: 'audit', description: 'Export audit logs' },
+  { action: 'read', resource: 'reports', description: 'View operational reports' },
+  { action: 'create', resource: 'reports', description: 'Generate new reports' },
+  { action: 'export', resource: 'reports', description: 'Export reports to CSV/PDF' },
+  { action: 'update', resource: 'users', description: 'Update user account status and details' },
   { resource: 'users', action: 'deactivate', description: 'Deactivate user accounts' },
-  { resource: 'settings', action: 'read', description: 'View application settings' },
-  { resource: 'settings', action: 'update', description: 'Modify application settings' },
+  { action: 'read', resource: 'settings', description: 'View application settings' },
+  { action: 'update', resource: 'settings', description: 'Modify application settings' },
   { resource: 'chat', action: 'moderate', description: 'Moderate messages and group members' },
-  { resource: 'notifications', action: 'delete', description: 'Delete broadcast notifications' },
-  { resource: 'analytics', action: 'read', description: 'View platform usage analytics' },
+  { action: 'delete', resource: 'notifications', description: 'Delete broadcast notifications' },
+  { action: 'read', resource: 'analytics', description: 'View platform usage analytics' },
 ] as const;
 
 const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
+  guest: [],
   'system-admin': ['*/*'],
-  admin: [
-    'roles/read',
-    'roles/create',
-    'roles/update',
-    'roles/delete',
-    'permissions/read',
-    'permissions/manage',
-    'users/read',
-    'users/assign_roles',
-    'notifications/read',
-    'notifications/manage_devices',
-    'notifications/create',
-    'chat/read',
-    'chat/send',
-    'chat/call',
-    'chat/manage_groups',
-  ],
+  'chat-observer': ['chat/read', 'notifications/read'],
+  'billing-viewer': ['reports/read', 'reports/export', 'analytics/read', 'notifications/read'],
   user: [
     'notifications/read',
     'notifications/manage_devices',
     'chat/read',
     'chat/send',
     'chat/call',
+  ],
+  'content-editor': [
+    'notifications/read',
+    'notifications/create',
+    'chat/read',
+    'chat/send',
+    'settings/read',
+  ],
+  auditor: [
+    'roles/read',
+    'permissions/read',
+    'users/read',
+    'audit/read',
+    'audit/export',
+    'reports/read',
+    'analytics/read',
+  ],
+  'group-host': [
+    'chat/read',
+    'chat/send',
+    'chat/call',
+    'chat/manage_groups',
+    'notifications/read',
+    'notifications/manage_devices',
+  ],
+  'notification-broadcaster': [
+    'users/read',
+    'notifications/read',
+    'notifications/manage_devices',
+    'notifications/create',
+    'notifications/delete',
   ],
   moderator: [
     'users/read',
@@ -260,30 +278,17 @@ const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
     'notifications/create',
     'analytics/read',
   ],
-  'notification-broadcaster': [
-    'users/read',
-    'notifications/read',
-    'notifications/manage_devices',
-    'notifications/create',
-    'notifications/delete',
-  ],
-  'group-host': [
-    'chat/read',
-    'chat/send',
-    'chat/call',
-    'chat/manage_groups',
-    'notifications/read',
-    'notifications/manage_devices',
-  ],
-  'chat-observer': ['chat/read', 'notifications/read'],
-  auditor: [
+  'operations-lead': [
     'roles/read',
-    'permissions/read',
     'users/read',
-    'audit/read',
-    'audit/export',
+    'users/update',
+    'users/deactivate',
+    'users/assign_roles',
+    'settings/read',
+    'settings/update',
     'reports/read',
-    'analytics/read',
+    'reports/create',
+    'audit/read',
   ],
   'qa-tester': [
     'roles/read',
@@ -298,80 +303,76 @@ const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
     'notifications/create',
     'reports/read',
   ],
-  'billing-viewer': ['reports/read', 'reports/export', 'analytics/read', 'notifications/read'],
-  'content-editor': [
+  admin: [
+    'roles/read',
+    'roles/create',
+    'roles/update',
+    'roles/delete',
+    'permissions/read',
+    'permissions/manage',
+    'users/read',
+    'users/assign_roles',
     'notifications/read',
+    'notifications/manage_devices',
     'notifications/create',
     'chat/read',
     'chat/send',
-    'settings/read',
+    'chat/call',
+    'chat/manage_groups',
   ],
-  'operations-lead': [
-    'roles/read',
-    'users/read',
-    'users/update',
-    'users/deactivate',
-    'users/assign_roles',
-    'settings/read',
-    'settings/update',
-    'reports/read',
-    'reports/create',
-    'audit/read',
-  ],
-  guest: [],
 };
 
 const PRIMARY_USERS = [
   {
-    id: '5f3adb76-cc50-4f3c-ac18-77fae230e017',
-    email: 'kevinvuong.work@gmail.com',
-    password: '$2b$12$khxHM8K0XqQLQF.cuYvc0uZ59OYMlbAAlDbZCi9CaGXxqRT4B2Q36',
-    googleId: '118289335179566927292',
     username: 'kevinvuong',
     fullName: 'Kevin Vuong',
-    avatar: 'https://giffiles.alphacoders.com/218/218663.gif',
-    phoneNumber: '+84901234567',
     roles: ['system-admin'],
+    phoneNumber: '+84901234567',
+    googleId: '118289335179566927292',
+    email: 'kevinvuong.work@gmail.com',
+    id: '5f3adb76-cc50-4f3c-ac18-77fae230e017',
+    avatar: 'https://giffiles.alphacoders.com/218/218663.gif',
+    password: '$2b$12$khxHM8K0XqQLQF.cuYvc0uZ59OYMlbAAlDbZCi9CaGXxqRT4B2Q36',
   },
   {
-    id: 'b067197d-74de-409e-8b9d-310637347c84',
-    email: 'hey.tacuong@gmail.com',
-    password: '$2b$12$khxHM8K0XqQLQF.cuYvc0uZ59OYMlbAAlDbZCi9CaGXxqRT4B2Q36',
     googleId: null,
+    roles: ['admin'],
     username: 'heytacuong',
     fullName: 'Hey TaCuong',
-    avatar: 'https://giffiles.alphacoders.com/155/15591.gif',
     phoneNumber: '+84902345678',
-    roles: ['admin'],
+    email: 'hey.tacuong@gmail.com',
+    id: 'b067197d-74de-409e-8b9d-310637347c84',
+    avatar: 'https://giffiles.alphacoders.com/155/15591.gif',
+    password: '$2b$12$khxHM8K0XqQLQF.cuYvc0uZ59OYMlbAAlDbZCi9CaGXxqRT4B2Q36',
   },
   {
-    id: 'd69478ca-a6fa-4b16-904e-43ce5c954f74',
-    email: 'tacuong.vuong@gmail.com',
-    password: '$2b$12$TwpwRF.Vrf7dTFeRE0WzkeMqXg0PiEExdT0UAY7HbYdsqh22iZEA2',
+    avatar: '',
     googleId: null,
+    roles: ['user'],
     username: 'tacuong',
     fullName: 'Ta Cuong',
-    avatar: '',
     phoneNumber: '+84903456789',
-    roles: ['user'],
+    email: 'tacuong.vuong@gmail.com',
+    id: 'd69478ca-a6fa-4b16-904e-43ce5c954f74',
+    password: '$2b$12$TwpwRF.Vrf7dTFeRE0WzkeMqXg0PiEExdT0UAY7HbYdsqh22iZEA2',
   },
 ] as const;
 
 interface SeedUserSpec {
   key: string;
   email: string;
-  username: string | null;
-  fullName: string;
-  phoneNumber: string | null;
-  avatar: string | null;
   roles: string[];
+  createdAt?: Date;
+  fullName: string;
   isActive?: boolean;
-  isEmailVerified?: boolean;
+  avatar: null | string;
   hasPassword?: boolean;
-  googleId?: string | null;
+  username: null | string;
+  googleId?: null | string;
+  isEmailVerified?: boolean;
+  phoneNumber: null | string;
   verificationToken?: { token: string; expiresAt: Date };
   passwordResetToken?: { token: string; expiresAt: Date };
-  createdAt?: Date;
 }
 
 function buildSeedUserSpecs(): SeedUserSpec[] {
@@ -382,427 +383,427 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
     // --- Power / Admin / Staff Users ---
     {
       key: 'u01',
-      email: 'minh.nguyen@mimkat.dev',
       username: 'minhnguyen',
       fullName: 'Nguyễn Đức Minh',
       phoneNumber: '+84912000101',
-      avatar: avatarUrl('minhnguyen'),
       roles: ['admin', 'auditor'],
+      avatar: avatarUrl('minhnguyen'),
+      email: 'minh.nguyen@mimkat.dev',
     },
     {
       key: 'u02',
-      email: 'linh.tran@mimkat.dev',
       username: 'linhtran',
       fullName: 'Trần Khánh Linh',
       phoneNumber: '+84912000102',
       avatar: avatarUrl('linhtran'),
+      email: 'linh.tran@mimkat.dev',
       roles: ['moderator', 'community-manager'],
     },
     {
       key: 'u03',
-      email: 'huy.le@mimkat.dev',
       username: 'huyle',
       fullName: 'Lê Quang Huy',
-      phoneNumber: '+84912000103',
       avatar: avatarUrl('huyle'),
+      email: 'huy.le@mimkat.dev',
+      phoneNumber: '+84912000103',
       roles: ['operations-lead', 'notification-broadcaster'],
     },
     {
       key: 'u04',
-      email: 'anh.pham@mimkat.dev',
       username: 'anhpham',
       fullName: 'Phạm Phương Anh',
       phoneNumber: '+84912000104',
       avatar: avatarUrl('anhpham'),
+      email: 'anh.pham@mimkat.dev',
       roles: ['support-agent', 'user'],
     },
     {
       key: 'u05',
-      email: 'tuan.hoang@mimkat.dev',
       username: 'tuanhoang',
       fullName: 'Hoàng Anh Tuấn',
       phoneNumber: '+84912000105',
       avatar: avatarUrl('tuanhoang'),
+      email: 'tuan.hoang@mimkat.dev',
       roles: ['qa-tester', 'group-host'],
     },
     {
       key: 'u06',
-      email: 'thao.vu@mimkat.dev',
       username: 'thaovu',
       fullName: 'Vũ Thu Thảo',
-      phoneNumber: '+84912000106',
       avatar: avatarUrl('thaovu'),
+      email: 'thao.vu@mimkat.dev',
+      phoneNumber: '+84912000106',
       roles: ['content-editor', 'notification-broadcaster'],
     },
     {
       key: 'u07',
-      email: 'nam.dang@mimkat.dev',
       username: 'namdang',
       fullName: 'Đặng Hải Nam',
       phoneNumber: '+84912000107',
       avatar: avatarUrl('namdang'),
+      email: 'nam.dang@mimkat.dev',
       roles: ['auditor', 'billing-viewer'],
     },
     {
       key: 'u08',
-      email: 'vy.bui@mimkat.dev',
       username: 'vybui',
       fullName: 'Bùi Thảo Vy',
-      phoneNumber: '+84912000108',
       avatar: avatarUrl('vybui'),
+      email: 'vy.bui@mimkat.dev',
+      phoneNumber: '+84912000108',
       roles: ['group-host', 'user'],
     },
 
     // --- Standard Active Verified Users ---
     {
       key: 'u09',
-      email: 'duy.do@mimkat.dev',
+      roles: ['user'],
       username: 'duydo',
       fullName: 'Đỗ Bảo Duy',
-      phoneNumber: '+84912000109',
       avatar: avatarUrl('duydo'),
-      roles: ['user'],
+      email: 'duy.do@mimkat.dev',
+      phoneNumber: '+84912000109',
     },
     {
       key: 'u10',
-      email: 'ngoc.ho@mimkat.dev',
+      roles: ['user'],
       username: 'ngocho',
       fullName: 'Hồ Minh Ngọc',
-      phoneNumber: '+84912000110',
       avatar: avatarUrl('ngocho'),
-      roles: ['user'],
+      email: 'ngoc.ho@mimkat.dev',
+      phoneNumber: '+84912000110',
     },
     {
       key: 'u11',
-      email: 'khoa.ngo@mimkat.dev',
+      roles: ['user'],
       username: 'khoango',
       fullName: 'Ngô Đăng Khoa',
       phoneNumber: '+84912000111',
       avatar: avatarUrl('khoango'),
-      roles: ['user'],
+      email: 'khoa.ngo@mimkat.dev',
     },
     {
       key: 'u12',
-      email: 'mai.duong@mimkat.dev',
+      roles: ['user'],
       username: 'maiduong',
       fullName: 'Dương Thanh Mai',
       phoneNumber: '+84912000112',
       avatar: avatarUrl('maiduong'),
-      roles: ['user'],
+      email: 'mai.duong@mimkat.dev',
     },
     {
       key: 'u13',
-      email: 'phuc.ly@mimkat.dev',
+      roles: ['user'],
       username: 'phucly',
       fullName: 'Lý Gia Phúc',
-      phoneNumber: '+84912000113',
       avatar: avatarUrl('phucly'),
-      roles: ['user'],
+      email: 'phuc.ly@mimkat.dev',
+      phoneNumber: '+84912000113',
     },
     {
       key: 'u14',
-      email: 'trang.vo@mimkat.dev',
+      roles: ['user'],
       username: 'trangvo',
       fullName: 'Võ Huyền Trang',
       phoneNumber: '+84912000114',
       avatar: avatarUrl('trangvo'),
-      roles: ['user'],
+      email: 'trang.vo@mimkat.dev',
     },
     {
       key: 'u15',
-      email: 'son.truong@mimkat.dev',
+      roles: ['user'],
       username: 'sontruong',
       fullName: 'Trương Thái Sơn',
       phoneNumber: '+84912000115',
       avatar: avatarUrl('sontruong'),
-      roles: ['user'],
+      email: 'son.truong@mimkat.dev',
     },
     {
       key: 'u16',
-      email: 'nhi.dinh@mimkat.dev',
+      roles: ['user'],
       username: 'nhidinh',
       fullName: 'Đinh Yến Nhi',
       phoneNumber: '+84912000116',
       avatar: avatarUrl('nhidinh'),
-      roles: ['user'],
+      email: 'nhi.dinh@mimkat.dev',
     },
     {
       key: 'u17',
-      email: 'kien.trinh@mimkat.dev',
-      username: 'kientrinh',
-      fullName: 'Trịnh Trung Kiên',
-      phoneNumber: '+84912000117',
       avatar: null,
       roles: ['user'],
+      username: 'kientrinh',
+      phoneNumber: '+84912000117',
+      fullName: 'Trịnh Trung Kiên',
+      email: 'kien.trinh@mimkat.dev',
     },
     {
       key: 'u18',
-      email: 'ha.chu@mimkat.dev',
+      roles: ['user'],
+      phoneNumber: null,
       username: 'hachu',
       fullName: 'Chu Thu Hà',
-      phoneNumber: null,
       avatar: avatarUrl('hachu'),
-      roles: ['user'],
+      email: 'ha.chu@mimkat.dev',
     },
     {
       key: 'u19',
-      email: 'long.phan@mimkat.dev',
+      roles: ['user'],
       username: 'longphan',
       fullName: 'Phan Thành Long',
       phoneNumber: '+84912000119',
       avatar: avatarUrl('longphan'),
-      roles: ['user'],
+      email: 'long.phan@mimkat.dev',
     },
     {
       key: 'u20',
-      email: 'chi.luong@mimkat.dev',
+      roles: ['user'],
       username: 'chiluong',
       fullName: 'Lương Kim Chi',
       phoneNumber: '+84912000120',
       avatar: avatarUrl('chiluong'),
-      roles: ['user'],
+      email: 'chi.luong@mimkat.dev',
     },
     {
       key: 'u21',
-      email: 'alex.chen@mimkat.dev',
+      roles: ['user'],
       username: 'alexchen',
       fullName: 'Alex Chen',
       phoneNumber: '+14155550121',
       avatar: avatarUrl('alexchen'),
-      roles: ['user'],
+      email: 'alex.chen@mimkat.dev',
     },
     {
       key: 'u22',
-      email: 'sarah.kim@mimkat.dev',
+      roles: ['user'],
       username: 'sarahkim',
       fullName: 'Sarah Kim',
       phoneNumber: '+82105550122',
       avatar: avatarUrl('sarahkim'),
-      roles: ['user'],
+      email: 'sarah.kim@mimkat.dev',
     },
     {
       key: 'u23',
-      email: 'kenji.sato@mimkat.dev',
+      roles: ['user'],
       username: 'kenjisato',
       fullName: 'Kenji Sato',
       phoneNumber: '+81905550123',
       avatar: avatarUrl('kenjisato'),
-      roles: ['user'],
+      email: 'kenji.sato@mimkat.dev',
     },
     {
       key: 'u24',
-      email: 'elena.rossi@mimkat.dev',
+      roles: ['user'],
       username: 'elenarossi',
       fullName: 'Elena Rossi',
       phoneNumber: '+393405550124',
       avatar: avatarUrl('elenarossi'),
-      roles: ['user'],
+      email: 'elena.rossi@mimkat.dev',
     },
 
     // --- Google OAuth-only Users (password: null) ---
     {
       key: 'u25',
-      email: 'google.only1@mimkat.dev',
-      username: 'googleonly1',
-      fullName: 'Lê Nhật Minh (Google)',
-      phoneNumber: null,
-      avatar: avatarUrl('googleonly1'),
-      hasPassword: false,
-      googleId: '100000000000000000101',
       roles: ['user'],
+      phoneNumber: null,
+      hasPassword: false,
+      username: 'googleonly1',
+      avatar: avatarUrl('googleonly1'),
+      email: 'google.only1@mimkat.dev',
+      fullName: 'Lê Nhật Minh (Google)',
+      googleId: '100000000000000000101',
     },
     {
       key: 'u26',
-      email: 'google.only2@mimkat.dev',
-      username: 'googleonly2',
-      fullName: 'Nguyễn Bảo Trâm (Google)',
-      phoneNumber: null,
-      avatar: avatarUrl('googleonly2'),
-      hasPassword: false,
-      googleId: '100000000000000000102',
       roles: ['user'],
+      phoneNumber: null,
+      hasPassword: false,
+      username: 'googleonly2',
+      avatar: avatarUrl('googleonly2'),
+      email: 'google.only2@mimkat.dev',
+      googleId: '100000000000000000102',
+      fullName: 'Nguyễn Bảo Trâm (Google)',
     },
     {
       key: 'u27',
-      email: 'google.only3@mimkat.dev',
       username: null,
-      fullName: 'Marcus Wright (Google)',
-      phoneNumber: null,
-      avatar: avatarUrl('marcuswright'),
-      hasPassword: false,
-      googleId: '100000000000000000103',
       roles: ['user'],
+      phoneNumber: null,
+      hasPassword: false,
+      email: 'google.only3@mimkat.dev',
+      avatar: avatarUrl('marcuswright'),
+      googleId: '100000000000000000103',
+      fullName: 'Marcus Wright (Google)',
     },
     {
       key: 'u28',
-      email: 'google.only4@mimkat.dev',
+      hasPassword: false,
       username: 'priyapatel',
-      fullName: 'Priya Patel (Google)',
+      roles: ['support-agent'],
       phoneNumber: '+6591234567',
       avatar: avatarUrl('priyapatel'),
-      hasPassword: false,
+      email: 'google.only4@mimkat.dev',
+      fullName: 'Priya Patel (Google)',
       googleId: '100000000000000000104',
-      roles: ['support-agent'],
     },
 
     // --- Hybrid Password + Google Users ---
     {
       key: 'u29',
-      email: 'hybrid.user1@mimkat.dev',
+      hasPassword: true,
       username: 'hybriduser1',
       fullName: 'Phạm Hoàng Quân',
       phoneNumber: '+84912000129',
-      avatar: avatarUrl('hybriduser1'),
-      hasPassword: true,
-      googleId: '100000000000000000201',
       roles: ['user', 'group-host'],
+      avatar: avatarUrl('hybriduser1'),
+      email: 'hybrid.user1@mimkat.dev',
+      googleId: '100000000000000000201',
     },
     {
       key: 'u30',
-      email: 'hybrid.user2@mimkat.dev',
-      username: 'hybriduser2',
+      hasPassword: true,
+      roles: ['moderator'],
       fullName: 'Vũ Ngọc Hân',
+      username: 'hybriduser2',
       phoneNumber: '+84912000130',
       avatar: avatarUrl('hybriduser2'),
-      hasPassword: true,
+      email: 'hybrid.user2@mimkat.dev',
       googleId: '100000000000000000202',
-      roles: ['moderator'],
     },
 
     // --- Chat Observer (read-only chat, no send/call) ---
     {
       key: 'u31',
-      email: 'observer1@mimkat.dev',
-      username: 'chatobserver1',
-      fullName: 'Trần Văn Giám Sát',
       phoneNumber: null,
-      avatar: avatarUrl('chatobserver1'),
       roles: ['chat-observer'],
+      username: 'chatobserver1',
+      email: 'observer1@mimkat.dev',
+      fullName: 'Trần Văn Giám Sát',
+      avatar: avatarUrl('chatobserver1'),
     },
     {
       key: 'u32',
-      email: 'observer2@mimkat.dev',
+      phoneNumber: null,
+      roles: ['chat-observer'],
       username: 'chatobserver2',
       fullName: 'Lê Thị Quan Sát',
-      phoneNumber: null,
+      email: 'observer2@mimkat.dev',
       avatar: avatarUrl('chatobserver2'),
-      roles: ['chat-observer'],
     },
 
     // --- Unverified Users (recent, valid verification token) ---
     {
       key: 'u33',
-      email: 'unverified.new1@mimkat.dev',
+      avatar: null,
+      roles: ['user'],
+      phoneNumber: null,
+      createdAt: daysAgo(1),
+      isEmailVerified: false,
       username: 'unverified1',
       fullName: 'Nguyễn Chưa Xác Thực 1',
-      phoneNumber: null,
-      avatar: null,
-      isEmailVerified: false,
-      verificationToken: { token: 'seed-verify-token-valid-1', expiresAt: hoursFromNow(24) },
-      createdAt: daysAgo(1),
-      roles: ['user'],
+      email: 'unverified.new1@mimkat.dev',
+      verificationToken: { expiresAt: hoursFromNow(24), token: 'seed-verify-token-valid-1' },
     },
     {
       key: 'u34',
-      email: 'unverified.new2@mimkat.dev',
+      avatar: null,
+      roles: ['user'],
+      phoneNumber: null,
+      createdAt: daysAgo(2),
+      isEmailVerified: false,
       username: 'unverified2',
       fullName: 'Trần Chưa Xác Thực 2',
-      phoneNumber: null,
-      avatar: null,
-      isEmailVerified: false,
-      verificationToken: { token: 'seed-verify-token-valid-2', expiresAt: hoursFromNow(12) },
-      createdAt: daysAgo(2),
-      roles: ['user'],
+      email: 'unverified.new2@mimkat.dev',
+      verificationToken: { expiresAt: hoursFromNow(12), token: 'seed-verify-token-valid-2' },
     },
 
     // --- Unverified Stale Users (>14 days old, expired token -> CleanupService test) ---
     {
       key: 'u35',
-      email: 'unverified.stale1@mimkat.dev',
+      avatar: null,
+      roles: ['user'],
+      phoneNumber: null,
+      createdAt: daysAgo(20),
+      isEmailVerified: false,
       username: 'unverifiedstale1',
       fullName: 'Tài Khoản Quá Hạn 1',
-      phoneNumber: null,
-      avatar: null,
-      isEmailVerified: false,
-      verificationToken: { token: 'seed-verify-token-expired-1', expiresAt: daysAgo(18) },
-      createdAt: daysAgo(20),
-      roles: ['user'],
+      email: 'unverified.stale1@mimkat.dev',
+      verificationToken: { expiresAt: daysAgo(18), token: 'seed-verify-token-expired-1' },
     },
     {
       key: 'u36',
-      email: 'unverified.stale2@mimkat.dev',
+      avatar: null,
+      roles: ['user'],
+      phoneNumber: null,
+      createdAt: daysAgo(27),
+      isEmailVerified: false,
       username: 'unverifiedstale2',
       fullName: 'Tài Khoản Quá Hạn 2',
-      phoneNumber: null,
-      avatar: null,
-      isEmailVerified: false,
-      verificationToken: { token: 'seed-verify-token-expired-2', expiresAt: daysAgo(25) },
-      createdAt: daysAgo(27),
-      roles: ['user'],
+      email: 'unverified.stale2@mimkat.dev',
+      verificationToken: { expiresAt: daysAgo(25), token: 'seed-verify-token-expired-2' },
     },
 
     // --- Users with Active & Expired Password Reset Tokens ---
     {
       key: 'u37',
-      email: 'reset.active@mimkat.dev',
-      username: 'resetactive',
-      fullName: 'Phạm Quên Mật Khẩu',
-      phoneNumber: '+84912000137',
-      avatar: avatarUrl('resetactive'),
-      passwordResetToken: { token: 'seed-reset-token-valid-1', expiresAt: hoursFromNow(2) },
       roles: ['user'],
+      username: 'resetactive',
+      phoneNumber: '+84912000137',
+      fullName: 'Phạm Quên Mật Khẩu',
+      avatar: avatarUrl('resetactive'),
+      email: 'reset.active@mimkat.dev',
+      passwordResetToken: { expiresAt: hoursFromNow(2), token: 'seed-reset-token-valid-1' },
     },
     {
       key: 'u38',
-      email: 'reset.expired@mimkat.dev',
-      username: 'resetexpired',
-      fullName: 'Đỗ Token Hết Hạn',
-      phoneNumber: '+84912000138',
-      avatar: avatarUrl('resetexpired'),
-      passwordResetToken: { token: 'seed-reset-token-expired-1', expiresAt: daysAgo(1) },
       roles: ['user'],
+      username: 'resetexpired',
+      phoneNumber: '+84912000138',
+      fullName: 'Đỗ Token Hết Hạn',
+      avatar: avatarUrl('resetexpired'),
+      email: 'reset.expired@mimkat.dev',
+      passwordResetToken: { expiresAt: daysAgo(1), token: 'seed-reset-token-expired-1' },
     },
 
     // --- Inactive / Suspended Users (isActive: false) ---
     {
       key: 'u39',
-      email: 'inactive.user1@mimkat.dev',
-      username: 'inactive1',
-      fullName: 'Tài Khoản Bị Khóa 1',
-      phoneNumber: null,
       avatar: null,
       isActive: false,
       roles: ['user'],
+      phoneNumber: null,
+      username: 'inactive1',
+      fullName: 'Tài Khoản Bị Khóa 1',
+      email: 'inactive.user1@mimkat.dev',
     },
     {
       key: 'u40',
-      email: 'inactive.user2@mimkat.dev',
-      username: 'inactive2',
-      fullName: 'Tài Khoản Bị Khóa 2',
-      phoneNumber: null,
       avatar: null,
       isActive: false,
+      phoneNumber: null,
       roles: ['moderator'],
+      username: 'inactive2',
+      fullName: 'Tài Khoản Bị Khóa 2',
+      email: 'inactive.user2@mimkat.dev',
     },
 
     // --- Active Verified Users with NO Roles / Guest Role (RBAC denial test) ---
     {
-      key: 'u41',
-      email: 'norole.user@mimkat.dev',
-      username: 'noroleuser',
-      fullName: 'Người Dùng Chưa Phân Quyền',
-      phoneNumber: null,
-      avatar: avatarUrl('noroleuser'),
       roles: [],
+      key: 'u41',
+      phoneNumber: null,
+      username: 'noroleuser',
+      avatar: avatarUrl('noroleuser'),
+      email: 'norole.user@mimkat.dev',
+      fullName: 'Người Dùng Chưa Phân Quyền',
     },
     {
       key: 'u42',
-      email: 'guest.user@mimkat.dev',
+      roles: ['guest'],
+      phoneNumber: null,
       username: 'guestuser',
       fullName: 'Khách Trải Nghiệm',
-      phoneNumber: null,
       avatar: avatarUrl('guestuser'),
-      roles: ['guest'],
+      email: 'guest.user@mimkat.dev',
     },
   ];
 }
@@ -813,80 +814,80 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
 
 const DEVICE_PRESETS = [
   {
-    deviceName: 'MacBook Pro (Chrome)',
     deviceType: 'web',
-    platform: PushPlatform.WEB,
-    userAgent:
-      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-    location: 'Thành phố Hà Nội, Việt Nam',
-    ipAddress: '14.232.164.21',
     latitude: 21.028511,
     longitude: 105.804817,
+    ipAddress: '14.232.164.21',
+    platform: PushPlatform.WEB,
+    deviceName: 'MacBook Pro (Chrome)',
+    location: 'Thành phố Hà Nội, Việt Nam',
+    userAgent:
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
   },
   {
-    deviceName: 'Windows 11 (Edge)',
     deviceType: 'web',
-    platform: PushPlatform.WEB,
-    userAgent:
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0',
-    location: 'Thành phố Hồ Chí Minh, Việt Nam',
-    ipAddress: '113.161.72.88',
     latitude: 10.823099,
     longitude: 106.629664,
+    ipAddress: '113.161.72.88',
+    platform: PushPlatform.WEB,
+    deviceName: 'Windows 11 (Edge)',
+    location: 'Thành phố Hồ Chí Minh, Việt Nam',
+    userAgent:
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0',
   },
   {
-    deviceName: 'iPhone 16 Pro',
+    latitude: 16.054407,
     deviceType: 'mobile',
+    longitude: 108.202167,
+    ipAddress: '117.5.142.33',
     platform: PushPlatform.IOS,
+    deviceName: 'iPhone 16 Pro',
+    location: 'Thành phố Đà Nẵng, Việt Nam',
     userAgent:
       'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',
-    location: 'Thành phố Đà Nẵng, Việt Nam',
-    ipAddress: '117.5.142.33',
-    latitude: 16.054407,
-    longitude: 108.202167,
   },
   {
-    deviceName: 'Samsung Galaxy S25 Ultra',
+    latitude: 20.844912,
     deviceType: 'mobile',
+    longitude: 106.688084,
+    ipAddress: '171.244.19.104',
     platform: PushPlatform.ANDROID,
+    deviceName: 'Samsung Galaxy S25 Ultra',
+    location: 'Thành phố Hải Phòng, Việt Nam',
     userAgent:
       'Mozilla/5.0 (Linux; Android 15; SM-S938B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
-    location: 'Thành phố Hải Phòng, Việt Nam',
-    ipAddress: '171.244.19.104',
-    latitude: 20.844912,
-    longitude: 106.688084,
   },
   {
-    deviceName: 'iPad Pro M4',
+    latitude: 1.352083,
     deviceType: 'tablet',
+    longitude: 103.819836,
+    deviceName: 'iPad Pro M4',
+    ipAddress: '103.28.248.15',
     platform: PushPlatform.IOS,
+    location: 'Singapore, Singapore',
     userAgent:
       'Mozilla/5.0 (iPad; CPU OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',
-    location: 'Singapore, Singapore',
-    ipAddress: '103.28.248.15',
-    latitude: 1.352083,
-    longitude: 103.819836,
   },
   {
-    deviceName: 'Ubuntu Linux (Firefox)',
+    latitude: 35.676192,
     deviceType: 'desktop',
-    platform: PushPlatform.WEB,
-    userAgent: 'Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:132.0) Gecko/20100101 Firefox/132.0',
+    longitude: 139.650311,
     location: 'Tokyo, Japan',
     ipAddress: '133.242.18.92',
-    latitude: 35.676192,
-    longitude: 139.650311,
+    platform: PushPlatform.WEB,
+    deviceName: 'Ubuntu Linux (Firefox)',
+    userAgent: 'Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:132.0) Gecko/20100101 Firefox/132.0',
   },
   {
-    deviceName: 'Pixel 9 Pro',
+    latitude: 37.774929,
     deviceType: 'mobile',
+    longitude: -122.419416,
+    deviceName: 'Pixel 9 Pro',
+    ipAddress: '34.82.114.66',
     platform: PushPlatform.ANDROID,
+    location: 'San Francisco, United States',
     userAgent:
       'Mozilla/5.0 (Linux; Android 15; Pixel 9 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
-    location: 'San Francisco, United States',
-    ipAddress: '34.82.114.66',
-    latitude: 37.774929,
-    longitude: -122.419416,
   },
 ];
 
@@ -920,73 +921,73 @@ const SAMPLE_CHAT_MESSAGES = [
 const NOTIFICATION_TEMPLATES = [
   {
     type: 'announcement',
-    title: 'Cập nhật phiên bản Mimkat 2.4',
-    body: 'Phiên bản mới bổ sung gọi video trực tiếp, quản lý nhiều phiên đăng nhập và cải thiện tốc độ tải tin nhắn.',
     url: '/notifications',
+    title: 'Cập nhật phiên bản Mimkat 2.4',
     metadata: { version: '2.4.0', category: 'release' },
+    body: 'Phiên bản mới bổ sung gọi video trực tiếp, quản lý nhiều phiên đăng nhập và cải thiện tốc độ tải tin nhắn.',
   },
   {
+    url: '/notifications',
     type: 'system.maintenance',
     title: 'Lịch bảo trì hệ thống định kỳ',
+    metadata: { severity: 'info', windowMinutes: 30 },
     body: 'Hệ thống sẽ bảo trì từ 02:00 đến 02:30 sáng Chủ Nhật để nâng cấp cơ sở dữ liệu PostgreSQL.',
-    url: '/notifications',
-    metadata: { windowMinutes: 30, severity: 'info' },
   },
   {
+    url: '/settings/sessions',
     type: 'security.new_login',
     title: 'Phát hiện đăng nhập từ thiết bị mới',
+    metadata: { city: 'Hanoi', deviceType: 'web' },
     body: 'Tài khoản của bạn vừa đăng nhập trên MacBook Pro (Chrome) tại Thành phố Hà Nội, Việt Nam.',
-    url: '/settings/sessions',
-    metadata: { deviceType: 'web', city: 'Hanoi' },
   },
   {
+    url: '/profile',
     type: 'role.assigned',
+    metadata: { source: 'rbac' },
     title: 'Cập nhật vai trò tài khoản',
     body: 'Quản trị viên đã cập nhật danh sách vai trò và quyền hạn truy cập cho tài khoản của bạn.',
-    url: '/profile',
-    metadata: { source: 'rbac' },
   },
   {
+    url: '/messages',
     type: 'chat.mention',
+    metadata: { mention: true },
     title: 'Bạn được nhắc đến trong nhóm chat',
     body: 'Nguyễn Đức Minh đã nhắc đến bạn trong cuộc hội thoại "Mimkat Core Engineering".',
-    url: '/messages',
-    metadata: { mention: true },
   },
   {
+    url: '/messages',
     type: 'chat.group_invite',
     title: 'Lời mời tham gia nhóm mới',
-    body: 'Bạn vừa được thêm vào nhóm "QA & Release Readiness".',
-    url: '/messages',
     metadata: { action: 'group_invite' },
+    body: 'Bạn vừa được thêm vào nhóm "QA & Release Readiness".',
   },
   {
+    url: '/messages',
     type: 'chat.missed_call',
     title: 'Cuộc gọi video nhỡ',
+    metadata: { missed: true, callType: 'video' },
     body: 'Bạn có một cuộc gọi video nhỡ từ Hey TaCuong.',
-    url: '/messages',
-    metadata: { callType: 'video', missed: true },
   },
   {
+    url: '/profile',
     type: 'account.welcome',
+    metadata: { onboarding: true },
     title: 'Chào mừng bạn đến với Mimkat!',
     body: 'Hãy hoàn thiện hồ sơ cá nhân và bật thông báo đẩy để không bỏ lỡ tin nhắn quan trọng.',
-    url: '/profile',
-    metadata: { onboarding: true },
   },
   {
+    url: '/admin/roles',
     type: 'release.update',
+    metadata: { feature: 'rbac' },
     title: 'Tính năng mới: Phân quyền RBAC linh hoạt',
     body: 'Giờ đây quản trị viên có thể tạo vai trò tùy chỉnh và gán chi tiết từng quyền cho từng nhóm người dùng.',
-    url: '/admin/roles',
-    metadata: { feature: 'rbac' },
   },
   {
+    url: null,
+    metadata: null,
     type: 'billing.reminder',
     title: 'Báo cáo hoạt động hàng tháng đã sẵn sàng',
     body: 'Xem tổng quan mức sử dụng hệ thống và thống kê tin nhắn trong tháng vừa qua.',
-    url: null,
-    metadata: null,
   },
 ] as const;
 
@@ -1017,9 +1018,9 @@ async function main() {
       roleIdByName.set(role.name, role.id);
       return {
         id: role.id,
+        isSystem: true,
         name: role.name,
         description: role.description,
-        isSystem: true,
       };
     });
 
@@ -1028,9 +1029,9 @@ async function main() {
       roleIdByName.set(role.name, id);
       return {
         id,
+        isSystem: false,
         name: role.name,
         description: role.description,
-        isSystem: false,
       };
     });
 
@@ -1043,8 +1044,8 @@ async function main() {
         permissionIdByCode.set(`${perm.resource}/${perm.action}`, perm.id);
         return {
           id: perm.id,
-          resource: perm.resource,
           action: perm.action,
+          resource: perm.resource,
           description: perm.description,
         };
       },
@@ -1056,14 +1057,14 @@ async function main() {
         permissionIdByCode.set(`${perm.resource}/${perm.action}`, id);
         return {
           id,
-          resource: perm.resource,
           action: perm.action,
+          resource: perm.resource,
           description: perm.description,
         };
       },
     );
 
-    await prisma.permission.createMany({ data: systemPermissionRows, skipDuplicates: true });
+    await prisma.permission.createMany({ skipDuplicates: true, data: systemPermissionRows });
     await prisma.permission.createMany({ data: customPermissionRows });
 
     const systemRoleNames = new Set<string>(SYSTEM_ROLES.map((r) => r.name));
@@ -1085,8 +1086,8 @@ async function main() {
     }
 
     await prisma.rolePermission.createMany({
-      data: systemRolePermissionPairs,
       skipDuplicates: true,
+      data: systemRolePermissionPairs,
     });
     await prisma.rolePermission.createMany({
       data: customRolePermissionPairs,
@@ -1104,15 +1105,15 @@ async function main() {
     for (const primary of PRIMARY_USERS) {
       userRows.push({
         id: primary.id,
-        email: primary.email,
-        password: primary.password,
-        googleId: primary.googleId,
-        username: primary.username,
-        fullName: primary.fullName,
-        avatar: primary.avatar,
-        phoneNumber: primary.phoneNumber,
         isActive: true,
+        email: primary.email,
         isEmailVerified: true,
+        avatar: primary.avatar,
+        fullName: primary.fullName,
+        googleId: primary.googleId,
+        password: primary.password,
+        username: primary.username,
+        phoneNumber: primary.phoneNumber,
       });
       userIdByEmail.set(primary.email, primary.id);
       activeVerifiedUserIds.push(primary.id);
@@ -1125,18 +1126,18 @@ async function main() {
     const userRoleRows: Prisma.UserRoleCreateManyInput[] = [
       {
         userId: kevinId,
-        roleId: roleIdByName.get('system-admin')!,
         assignedBy: kevinId,
+        roleId: roleIdByName.get('system-admin')!,
       },
       {
         userId: heyId,
-        roleId: roleIdByName.get('admin')!,
         assignedBy: kevinId,
+        roleId: roleIdByName.get('admin')!,
       },
       {
+        assignedBy: null,
         userId: taCuongId,
         roleId: roleIdByName.get('user')!,
-        assignedBy: null,
       },
     ];
 
@@ -1150,25 +1151,25 @@ async function main() {
       const hasPassword = spec.hasPassword ?? true;
 
       userRows.push({
-        id: userId,
-        email: spec.email,
-        password: hasPassword ? defaultPasswordHash : null,
-        googleId: spec.googleId ?? null,
-        username: spec.username,
-        fullName: spec.fullName,
-        phoneNumber: spec.phoneNumber,
-        avatar: spec.avatar,
         isActive,
+        id: userId,
         isEmailVerified,
+        email: spec.email,
+        avatar: spec.avatar,
+        fullName: spec.fullName,
+        username: spec.username,
+        phoneNumber: spec.phoneNumber,
+        googleId: spec.googleId ?? null,
+        password: hasPassword ? defaultPasswordHash : null,
+        createdAt: spec.createdAt ?? daysAgo(35 - (i % 30)),
+        verificationTokenExpiry: spec.verificationToken?.expiresAt ?? null,
+        passwordResetTokenExpiry: spec.passwordResetToken?.expiresAt ?? null,
         verificationTokenDigest: spec.verificationToken
           ? sha256Hex(spec.verificationToken.token)
           : null,
-        verificationTokenExpiry: spec.verificationToken?.expiresAt ?? null,
         passwordResetTokenDigest: spec.passwordResetToken
           ? sha256Hex(spec.passwordResetToken.token)
           : null,
-        passwordResetTokenExpiry: spec.passwordResetToken?.expiresAt ?? null,
-        createdAt: spec.createdAt ?? daysAgo(35 - (i % 30)),
       });
 
       userIdByEmail.set(spec.email, userId);
@@ -1180,10 +1181,10 @@ async function main() {
         const roleId = roleIdByName.get(roleName);
         if (!roleId) continue;
         userRoleRows.push({
-          userId,
           roleId,
-          assignedBy: roleName === 'user' ? null : i % 2 === 0 ? kevinId : heyId,
+          userId,
           assignedAt: daysAgo(25 - (i % 20)),
+          assignedBy: roleName === 'user' ? null : i % 2 === 0 ? kevinId : heyId,
         });
       }
     }
@@ -1206,13 +1207,13 @@ async function main() {
     interface SeedSessionPlan {
       id: string;
       userId: string;
-      presetIndex: number;
       expired: boolean;
-      absoluteExpired?: boolean;
-      createdDaysAgo: number;
-      lastUsedMinutesAgo: number;
       createFcm?: boolean;
+      presetIndex: number;
       fcmRevoked?: boolean;
+      createdDaysAgo: number;
+      absoluteExpired?: boolean;
+      lastUsedMinutesAgo: number;
       fcmNeverSucceeded?: boolean;
     }
 
@@ -1222,40 +1223,40 @@ async function main() {
     for (const [uIdx, uid] of [kevinId, heyId, taCuongId].entries()) {
       for (let s = 0; s < 5; s++) {
         sessionPlans.push({
-          id: seedUuid('session', `primary-${uIdx}-active-${s}`),
           userId: uid,
-          presetIndex: (uIdx + s) % DEVICE_PRESETS.length,
           expired: false,
-          createdDaysAgo: s * 3 + 1,
-          lastUsedMinutesAgo: s * 45 + 5,
           createFcm: s < 4,
           fcmRevoked: s === 3,
+          createdDaysAgo: s * 3 + 1,
           fcmNeverSucceeded: s === 2,
+          lastUsedMinutesAgo: s * 45 + 5,
+          presetIndex: (uIdx + s) % DEVICE_PRESETS.length,
+          id: seedUuid('session', `primary-${uIdx}-active-${s}`),
         });
       }
       sessionPlans.push({
-        id: seedUuid('session', `primary-${uIdx}-expired`),
         userId: uid,
-        presetIndex: (uIdx + 5) % DEVICE_PRESETS.length,
         expired: true,
-        absoluteExpired: uIdx === 0,
-        createdDaysAgo: 35,
-        lastUsedMinutesAgo: 15 * 24 * 60,
         createFcm: true, // Token tied to expired session -> tests buildActiveFcmTokenWhere
+        createdDaysAgo: 35,
+        absoluteExpired: uIdx === 0,
+        lastUsedMinutesAgo: 15 * 24 * 60,
+        presetIndex: (uIdx + 5) % DEVICE_PRESETS.length,
+        id: seedUuid('session', `primary-${uIdx}-expired`),
       });
     }
 
     // Power user (minh.nguyen): 11 active sessions (near MAX_CONCURRENT_SESSIONS = 12)
     for (let s = 0; s < 11; s++) {
       sessionPlans.push({
-        id: seedUuid('session', `minh-concurrent-${s}`),
-        userId: minhId,
-        presetIndex: s % DEVICE_PRESETS.length,
         expired: false,
-        createdDaysAgo: s + 1,
-        lastUsedMinutesAgo: s * 30 + 10,
+        userId: minhId,
         createFcm: s < 3,
         fcmRevoked: s === 2,
+        createdDaysAgo: s + 1,
+        lastUsedMinutesAgo: s * 30 + 10,
+        presetIndex: s % DEVICE_PRESETS.length,
+        id: seedUuid('session', `minh-concurrent-${s}`),
       });
     }
 
@@ -1265,39 +1266,39 @@ async function main() {
     );
     otherUsers.forEach((uid, idx) => {
       sessionPlans.push({
-        id: seedUuid('session', `other-${idx}-a`),
         userId: uid,
-        presetIndex: idx % DEVICE_PRESETS.length,
         expired: false,
-        createdDaysAgo: (idx % 12) + 1,
-        lastUsedMinutesAgo: (idx % 24) * 20 + 5,
         createFcm: idx < 22,
         fcmRevoked: idx % 7 === 0,
+        createdDaysAgo: (idx % 12) + 1,
         fcmNeverSucceeded: idx % 5 === 0,
+        lastUsedMinutesAgo: (idx % 24) * 20 + 5,
+        presetIndex: idx % DEVICE_PRESETS.length,
+        id: seedUuid('session', `other-${idx}-a`),
       });
 
       if (idx % 2 === 0) {
         sessionPlans.push({
-          id: seedUuid('session', `other-${idx}-b`),
           userId: uid,
-          presetIndex: (idx + 2) % DEVICE_PRESETS.length,
           expired: false,
+          createFcm: idx < 12,
           createdDaysAgo: (idx % 8) + 2,
           lastUsedMinutesAgo: (idx % 15) * 35 + 15,
-          createFcm: idx < 12,
+          id: seedUuid('session', `other-${idx}-b`),
+          presetIndex: (idx + 2) % DEVICE_PRESETS.length,
         });
       }
 
       if (idx % 4 === 0) {
         sessionPlans.push({
-          id: seedUuid('session', `other-${idx}-expired`),
           userId: uid,
-          presetIndex: (idx + 3) % DEVICE_PRESETS.length,
           expired: true,
-          absoluteExpired: idx % 8 === 0,
           createdDaysAgo: 32,
-          lastUsedMinutesAgo: 12 * 24 * 60,
           createFcm: idx < 8,
+          absoluteExpired: idx % 8 === 0,
+          lastUsedMinutesAgo: 12 * 24 * 60,
+          presetIndex: (idx + 3) % DEVICE_PRESETS.length,
+          id: seedUuid('session', `other-${idx}-expired`),
         });
       }
     });
@@ -1318,20 +1319,20 @@ async function main() {
         const absoluteExpiresAt = plan.absoluteExpired ? daysAgo(1) : daysFromNow(30);
 
         sessionRows.push({
+          createdAt,
+          expiresAt,
+          lastUsedAt,
           id: plan.id,
+          absoluteExpiresAt,
           userId: plan.userId,
+          latitude: preset.latitude,
+          location: preset.location,
+          ipAddress: preset.ipAddress,
+          longitude: preset.longitude,
+          refreshTokenHash: hashes[j],
+          userAgent: preset.userAgent,
           deviceName: preset.deviceName,
           deviceType: preset.deviceType,
-          userAgent: preset.userAgent,
-          ipAddress: preset.ipAddress,
-          location: preset.location,
-          latitude: preset.latitude,
-          longitude: preset.longitude,
-          createdAt,
-          lastUsedAt,
-          expiresAt,
-          absoluteExpiresAt,
-          refreshTokenHash: hashes[j],
         });
       });
     }
@@ -1342,7 +1343,7 @@ async function main() {
     // 4. FCM TOKENS (WEB, IOS, ANDROID - ACTIVE & REVOKED)
     // ----------------------------------------------------------
     const fcmRows: Prisma.FcmTokenCreateManyInput[] = [];
-    const fcmTokensByUser = new Map<string, { id: string; revoked: boolean; expired: boolean }[]>();
+    const fcmTokensByUser = new Map<string, { id: string; expired: boolean; revoked: boolean }[]>();
 
     for (const plan of sessionPlans) {
       if (!plan.createFcm) continue;
@@ -1353,25 +1354,25 @@ async function main() {
       const lastUsedAt = minutesAgo(plan.lastUsedMinutesAgo);
 
       fcmRows.push({
+        createdAt,
         id: fcmId,
-        userId: plan.userId,
+        lastUsedAt,
         sessionId: plan.id,
         token: tokenString,
+        userId: plan.userId,
         platform: preset.platform,
+        userAgent: preset.userAgent,
         deviceName: preset.deviceName,
         deviceType: preset.deviceType,
-        userAgent: preset.userAgent,
-        lastUsedAt,
+        revokedAt: plan.fcmRevoked ? daysAgo(1) : null,
         lastSuccessAt:
           plan.fcmNeverSucceeded || plan.fcmRevoked
             ? null
             : minutesAgo(plan.lastUsedMinutesAgo + 10),
-        revokedAt: plan.fcmRevoked ? daysAgo(1) : null,
-        createdAt,
       });
 
       const list = fcmTokensByUser.get(plan.userId) ?? [];
-      list.push({ id: fcmId, revoked: Boolean(plan.fcmRevoked), expired: plan.expired });
+      list.push({ id: fcmId, expired: plan.expired, revoked: Boolean(plan.fcmRevoked) });
       fcmTokensByUser.set(plan.userId, list);
     }
 
@@ -1387,22 +1388,22 @@ async function main() {
 
     // Helper to populate messages & members for a conversation
     function scheduleMessagesForConversation(params: {
-      conversationId: string;
       seedKey: string;
       memberIds: string[];
       messageCount: number;
       startDaysAgo: number;
       endMinutesAgo: number;
+      conversationId: string;
       unreadForUser?: Map<string, number>;
     }) {
       const {
-        conversationId,
         seedKey,
         memberIds,
         messageCount,
         startDaysAgo,
         endMinutesAgo,
         unreadForUser,
+        conversationId,
       } = params;
 
       const joinedAt = daysAgo(startDaysAgo + 1);
@@ -1410,7 +1411,7 @@ async function main() {
       const endMs = minutesAgo(endMinutesAgo).getTime();
       const spanMs = Math.max(1000, endMs - startMs);
 
-      let lastSenderId: string | null = null;
+      let lastSenderId: null | string = null;
       let latestCreatedAt = joinedAt;
 
       for (let m = 0; m < messageCount; m++) {
@@ -1422,11 +1423,11 @@ async function main() {
         const content = messageCount >= 40 && m % 12 === 0 ? `[#${m + 1}] ${baseText}` : baseText;
 
         messageRows.push({
-          id: seedUuid('chat-msg', `${seedKey}-${m}`),
-          conversationId,
-          senderId,
           content,
+          senderId,
           createdAt,
+          conversationId,
+          id: seedUuid('chat-msg', `${seedKey}-${m}`),
         });
 
         lastSenderId = senderId;
@@ -1441,9 +1442,9 @@ async function main() {
               ? 0
               : Math.min(messageCount, ((uid.charCodeAt(0) + messageCount) % 7) + 1);
         memberRows.push({
-          conversationId,
-          userId: uid,
           joinedAt,
+          userId: uid,
+          conversationId,
           unreadCount: unreadForUser?.get(uid) ?? defaultUnread,
         });
       }
@@ -1462,165 +1463,165 @@ async function main() {
     }[] = [
       // Heavy direct conversation (65 messages) for pagination testing
       {
-        key: 'dm-kevin-hey',
-        userA: kevinId,
         userB: heyId,
+        userA: kevinId,
+        endMinutesAgo: 3,
         messageCount: 65,
         startDaysAgo: 28,
-        endMinutesAgo: 3,
+        key: 'dm-kevin-hey',
       },
       {
-        key: 'dm-kevin-tacuong',
         userA: kevinId,
-        userB: taCuongId,
         messageCount: 32,
         startDaysAgo: 22,
+        userB: taCuongId,
         endMinutesAgo: 12,
+        key: 'dm-kevin-tacuong',
       },
       {
-        key: 'dm-kevin-minh',
-        userA: kevinId,
         userB: minhId,
+        userA: kevinId,
         messageCount: 24,
         startDaysAgo: 20,
         endMinutesAgo: 25,
+        key: 'dm-kevin-minh',
       },
       {
-        key: 'dm-kevin-linh',
-        userA: kevinId,
         userB: linhId,
+        userA: kevinId,
         messageCount: 18,
         startDaysAgo: 18,
         endMinutesAgo: 40,
+        key: 'dm-kevin-linh',
       },
       {
-        key: 'dm-kevin-huy',
-        userA: kevinId,
         userB: huyId,
+        userA: kevinId,
         messageCount: 15,
         startDaysAgo: 16,
         endMinutesAgo: 75,
+        key: 'dm-kevin-huy',
       },
       {
-        key: 'dm-kevin-anh',
-        userA: kevinId,
         userB: anhId,
+        userA: kevinId,
         messageCount: 12,
         startDaysAgo: 14,
         endMinutesAgo: 120,
+        key: 'dm-kevin-anh',
       },
       {
-        key: 'dm-kevin-tuan',
-        userA: kevinId,
         userB: tuanId,
+        userA: kevinId,
         messageCount: 10,
         startDaysAgo: 12,
         endMinutesAgo: 200,
+        key: 'dm-kevin-tuan',
       },
       {
-        key: 'dm-kevin-thao',
-        userA: kevinId,
         userB: thaoId,
+        userA: kevinId,
         messageCount: 9,
         startDaysAgo: 11,
         endMinutesAgo: 310,
+        key: 'dm-kevin-thao',
       },
       {
-        key: 'dm-kevin-nam',
-        userA: kevinId,
         userB: namId,
+        userA: kevinId,
         messageCount: 8,
         startDaysAgo: 10,
         endMinutesAgo: 420,
+        key: 'dm-kevin-nam',
       },
       {
-        key: 'dm-kevin-vy',
-        userA: kevinId,
         userB: vyId,
+        userA: kevinId,
         messageCount: 7,
         startDaysAgo: 9,
         endMinutesAgo: 560,
+        key: 'dm-kevin-vy',
       },
       {
-        key: 'dm-kevin-u09',
         userA: kevinId,
-        userB: allChatUsers[11],
         messageCount: 6,
         startDaysAgo: 8,
         endMinutesAgo: 700,
+        key: 'dm-kevin-u09',
+        userB: allChatUsers[11],
       },
       {
-        key: 'dm-kevin-u10',
         userA: kevinId,
-        userB: allChatUsers[12],
         messageCount: 5,
         startDaysAgo: 7,
         endMinutesAgo: 900,
+        key: 'dm-kevin-u10',
+        userB: allChatUsers[12],
       },
       {
-        key: 'dm-kevin-u11',
         userA: kevinId,
-        userB: allChatUsers[13],
         messageCount: 4,
         startDaysAgo: 6,
         endMinutesAgo: 1100,
+        key: 'dm-kevin-u11',
+        userB: allChatUsers[13],
       },
       // Empty direct conversation (0 messages edge case)
       {
-        key: 'dm-kevin-empty',
         userA: kevinId,
-        userB: allChatUsers[14],
         messageCount: 0,
         startDaysAgo: 2,
         endMinutesAgo: 1440,
+        key: 'dm-kevin-empty',
+        userB: allChatUsers[14],
       },
       // Direct chats for Hey TaCuong & Ta Cuong & other users
       {
-        key: 'dm-hey-tacuong',
         userA: heyId,
-        userB: taCuongId,
         messageCount: 22,
         startDaysAgo: 19,
+        userB: taCuongId,
         endMinutesAgo: 18,
+        key: 'dm-hey-tacuong',
       },
       {
-        key: 'dm-hey-minh',
         userA: heyId,
         userB: minhId,
         messageCount: 14,
         startDaysAgo: 15,
         endMinutesAgo: 95,
+        key: 'dm-hey-minh',
       },
       {
-        key: 'dm-hey-linh',
         userA: heyId,
         userB: linhId,
         messageCount: 11,
         startDaysAgo: 13,
         endMinutesAgo: 180,
+        key: 'dm-hey-linh',
       },
       {
-        key: 'dm-tacuong-anh',
-        userA: taCuongId,
         userB: anhId,
         messageCount: 10,
         startDaysAgo: 11,
+        userA: taCuongId,
         endMinutesAgo: 240,
+        key: 'dm-tacuong-anh',
       },
       {
-        key: 'dm-minh-tuan',
         userA: minhId,
         userB: tuanId,
         messageCount: 12,
         startDaysAgo: 10,
         endMinutesAgo: 300,
+        key: 'dm-minh-tuan',
       },
       {
-        key: 'dm-linh-vy',
-        userA: linhId,
         userB: vyId,
+        userA: linhId,
         messageCount: 9,
         startDaysAgo: 8,
+        key: 'dm-linh-vy',
         endMinutesAgo: 450,
       },
     ];
@@ -1634,40 +1635,43 @@ async function main() {
       const updatedAt = scheduleMessagesForConversation({
         conversationId,
         seedKey: pair.key,
-        memberIds: [pair.userA, pair.userB],
         messageCount: pair.messageCount,
         startDaysAgo: pair.startDaysAgo,
         endMinutesAgo: pair.endMinutesAgo,
+        memberIds: [pair.userA, pair.userB],
       });
 
       conversationRows.push({
-        id: conversationId,
-        type: ConversationType.DIRECT,
-        title: null,
-        privateKey,
-        createdById: pair.userA,
-        createdAt: daysAgo(pair.startDaysAgo + 1),
         updatedAt,
+        privateKey,
+        title: null,
+        id: conversationId,
+        createdById: pair.userA,
+        type: ConversationType.DIRECT,
+        createdAt: daysAgo(pair.startDaysAgo + 1),
       });
     }
 
     // 5b. 10 GROUP Conversations
     const groupSpecs = [
       {
-        id: 'd16968ce-c248-436d-8b3f-058478429c7a',
-        key: 'grp-dogs',
         title: 'Dogs',
-        createdById: kevinId,
-        memberIds: [kevinId, heyId, taCuongId, minhId, linhId],
+        key: 'grp-dogs',
+        endMinutesAgo: 8,
         messageCount: 25,
         startDaysAgo: 15,
-        endMinutesAgo: 8,
+        createdById: kevinId,
+        id: 'd16968ce-c248-436d-8b3f-058478429c7a',
+        memberIds: [kevinId, heyId, taCuongId, minhId, linhId],
       },
       {
-        id: seedUuid('conversation', 'grp-core-eng'),
+        endMinutesAgo: 2,
+        messageCount: 68, // Deep message pagination test
+        startDaysAgo: 29,
         key: 'grp-core-eng',
-        title: 'Mimkat Core Engineering',
         createdById: kevinId,
+        title: 'Mimkat Core Engineering',
+        id: seedUuid('conversation', 'grp-core-eng'),
         memberIds: [
           kevinId,
           heyId,
@@ -1682,15 +1686,15 @@ async function main() {
           vyId,
           allChatUsers[11],
         ],
-        messageCount: 68, // Deep message pagination test
-        startDaysAgo: 29,
-        endMinutesAgo: 2,
       },
       {
-        id: seedUuid('conversation', 'grp-product-design'),
+        messageCount: 36,
+        startDaysAgo: 24,
+        endMinutesAgo: 15,
+        createdById: heyId,
         key: 'grp-product-design',
         title: 'Product & Design Sync',
-        createdById: heyId,
+        id: seedUuid('conversation', 'grp-product-design'),
         memberIds: [
           kevinId,
           heyId,
@@ -1701,15 +1705,15 @@ async function main() {
           allChatUsers[12],
           allChatUsers[13],
         ],
-        messageCount: 36,
-        startDaysAgo: 24,
-        endMinutesAgo: 15,
       },
       {
-        id: seedUuid('conversation', 'grp-qa-release'),
+        messageCount: 42,
+        startDaysAgo: 21,
+        endMinutesAgo: 32,
+        createdById: tuanId,
         key: 'grp-qa-release',
         title: 'QA & Release Readiness',
-        createdById: tuanId,
+        id: seedUuid('conversation', 'grp-qa-release'),
         memberIds: [
           kevinId,
           heyId,
@@ -1722,77 +1726,74 @@ async function main() {
           allChatUsers[15],
           allChatUsers[16],
         ],
-        messageCount: 42,
-        startDaysAgo: 21,
-        endMinutesAgo: 32,
       },
       {
-        id: seedUuid('conversation', 'grp-hanoi-lunch'),
-        key: 'grp-hanoi-lunch',
-        title: 'Hà Nội Coffee & Lunch',
-        createdById: linhId,
-        memberIds: allChatUsers.slice(0, 15),
         messageCount: 30,
         startDaysAgo: 18,
         endMinutesAgo: 55,
+        createdById: linhId,
+        key: 'grp-hanoi-lunch',
+        title: 'Hà Nội Coffee & Lunch',
+        memberIds: allChatUsers.slice(0, 15),
+        id: seedUuid('conversation', 'grp-hanoi-lunch'),
       },
       {
-        id: seedUuid('conversation', 'grp-support'),
-        key: 'grp-support',
-        title: 'Customer Support Escalations',
-        createdById: heyId,
-        memberIds: [kevinId, heyId, anhId, huyId, allChatUsers[26], allChatUsers[27]],
         messageCount: 24,
         startDaysAgo: 16,
+        createdById: heyId,
         endMinutesAgo: 110,
+        key: 'grp-support',
+        title: 'Customer Support Escalations',
+        id: seedUuid('conversation', 'grp-support'),
+        memberIds: [kevinId, heyId, anhId, huyId, allChatUsers[26], allChatUsers[27]],
       },
       {
-        id: seedUuid('conversation', 'grp-security'),
-        key: 'grp-security',
-        title: 'Security & Incident Response',
-        createdById: kevinId,
-        memberIds: [kevinId, heyId, minhId, huyId, namId],
         messageCount: 20,
         startDaysAgo: 14,
         endMinutesAgo: 190,
+        key: 'grp-security',
+        createdById: kevinId,
+        title: 'Security & Incident Response',
+        id: seedUuid('conversation', 'grp-security'),
+        memberIds: [kevinId, heyId, minhId, huyId, namId],
       },
       {
-        id: seedUuid('conversation', 'grp-beta-testers'),
-        key: 'grp-beta-testers',
-        title: 'Mobile App Beta Testers',
-        createdById: vyId,
-        memberIds: allChatUsers.slice(0, 18),
         messageCount: 28,
         startDaysAgo: 12,
+        createdById: vyId,
         endMinutesAgo: 260,
+        key: 'grp-beta-testers',
+        title: 'Mobile App Beta Testers',
+        memberIds: allChatUsers.slice(0, 18),
+        id: seedUuid('conversation', 'grp-beta-testers'),
       },
       {
-        id: seedUuid('conversation', 'grp-community-hall'),
-        key: 'grp-community-hall',
-        title: 'Mimkat Community Hall',
-        createdById: kevinId,
-        memberIds: allChatUsers.slice(0, 30), // Large 30-member group
+        endMinutesAgo: 6,
         messageCount: 48,
         startDaysAgo: 27,
-        endMinutesAgo: 6,
+        createdById: kevinId,
+        key: 'grp-community-hall',
+        title: 'Mimkat Community Hall',
+        memberIds: allChatUsers.slice(0, 30), // Large 30-member group
+        id: seedUuid('conversation', 'grp-community-hall'),
       },
       {
-        id: seedUuid('conversation', 'grp-empty-planning'),
-        key: 'grp-empty-planning',
-        title: 'Empty Planning Room',
-        createdById: heyId,
-        memberIds: [kevinId, heyId, taCuongId, minhId],
         messageCount: 0, // Empty group edge case
         startDaysAgo: 3,
+        createdById: heyId,
         endMinutesAgo: 400,
+        key: 'grp-empty-planning',
+        title: 'Empty Planning Room',
+        memberIds: [kevinId, heyId, taCuongId, minhId],
+        id: seedUuid('conversation', 'grp-empty-planning'),
       },
     ];
 
     for (const grp of groupSpecs) {
       const uniqueMemberIds = [...new Set(grp.memberIds.filter(Boolean))];
       const updatedAt = scheduleMessagesForConversation({
-        conversationId: grp.id,
         seedKey: grp.key,
+        conversationId: grp.id,
         memberIds: uniqueMemberIds,
         messageCount: grp.messageCount,
         startDaysAgo: grp.startDaysAgo,
@@ -1800,13 +1801,13 @@ async function main() {
       });
 
       conversationRows.push({
-        id: grp.id,
-        type: ConversationType.GROUP,
-        title: grp.title,
-        privateKey: null,
-        createdById: grp.createdById,
-        createdAt: daysAgo(grp.startDaysAgo + 1),
         updatedAt,
+        id: grp.id,
+        privateKey: null,
+        title: grp.title,
+        createdById: grp.createdById,
+        type: ConversationType.GROUP,
+        createdAt: daysAgo(grp.startDaysAgo + 1),
       });
     }
 
@@ -1841,17 +1842,17 @@ async function main() {
             : tpl.url;
 
         notificationRows.push({
-          id: notifId,
-          userId,
-          actorId: finalActorId,
-          type: tpl.type,
-          title: `${tpl.title}${n >= NOTIFICATION_TEMPLATES.length ? ` #${n + 1}` : ''}`,
-          body: tpl.body,
           url,
-          metadata: tpl.metadata ? { ...tpl.metadata, seedIndex: n } : undefined,
           readAt,
-          dedupKey: n % 4 === 0 ? `seed-dedup:${tpl.type}:${n}` : null,
+          userId,
           createdAt,
+          id: notifId,
+          body: tpl.body,
+          type: tpl.type,
+          actorId: finalActorId,
+          dedupKey: n % 4 === 0 ? `seed-dedup:${tpl.type}:${n}` : null,
+          metadata: tpl.metadata ? { ...tpl.metadata, seedIndex: n } : undefined,
+          title: `${tpl.title}${n >= NOTIFICATION_TEMPLATES.length ? ` #${n + 1}` : ''}`,
         });
 
         // Create NotificationDelivery rows covering all 5 statuses
@@ -1862,9 +1863,9 @@ async function main() {
           let nextAttemptAt: Date | null = null;
           let acceptedAt: Date | null = null;
           let failedAt: Date | null = null;
-          let providerMessageId: string | null = null;
-          let errorCode: string | null = null;
-          let lastError: string | null = null;
+          let providerMessageId: null | string = null;
+          let errorCode: null | string = null;
+          let lastError: null | string = null;
 
           if (tokenInfo.revoked || n % 11 === 10) {
             status = NotificationDeliveryStatus.INVALID_TOKEN;
@@ -1894,18 +1895,18 @@ async function main() {
           }
 
           deliveryRows.push({
-            id: seedUuid('delivery', `${notifId}-${tokenInfo.id}`),
-            notificationId: notifId,
-            fcmTokenId: tokenInfo.id,
             status,
             attempts,
-            nextAttemptAt,
-            acceptedAt,
             failedAt,
-            providerMessageId,
+            createdAt,
             errorCode,
             lastError,
-            createdAt,
+            acceptedAt,
+            nextAttemptAt,
+            providerMessageId,
+            notificationId: notifId,
+            fcmTokenId: tokenInfo.id,
+            id: seedUuid('delivery', `${notifId}-${tokenInfo.id}`),
           });
         }
       }
@@ -1960,16 +1961,16 @@ async function main() {
       JSON.stringify(
         {
           roles: roleCount,
+          users: userCount,
+          fcmTokens: fcmCount,
+          chatMessages: msgCount,
+          sessions: sessionCount,
+          conversations: convCount,
+          userRoles: userRoleCount,
+          notifications: notifCount,
           permissions: permissionCount,
           rolePermissions: rolePermCount,
-          users: userCount,
-          userRoles: userRoleCount,
-          sessions: sessionCount,
-          fcmTokens: fcmCount,
-          conversations: convCount,
           conversationMembers: memberCount,
-          chatMessages: msgCount,
-          notifications: notifCount,
           notificationDeliveries: deliveryCount,
           defaultSeedPassword: DEFAULT_SEED_PASSWORD,
         },
