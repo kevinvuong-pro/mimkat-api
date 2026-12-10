@@ -1,5 +1,81 @@
 const HOOK_NAME_REGEX = /^use[A-Z0-9]/;
 
+const ORDER_SENSITIVE_HOOKS = new Set(['useEffect', 'useLayoutEffect', 'useInsertionEffect']);
+
+function getHookSortKey(stmt, sourceCode) {
+  const baseIndentLen = getIndentation(stmt, sourceCode).length;
+  const rawText = sourceCode.getText(stmt);
+  const lines = rawText.split(/\r?\n/);
+  let maxLineLength = 0;
+
+  for (let i = 0; i < lines.length; i++) {
+    let line = lines[i].trimEnd();
+    if (i === lines.length - 1 && line.endsWith(';')) {
+      line = line.slice(0, -1);
+    }
+    const visualLen = i === 0 ? line.length : Math.max(0, line.length - baseIndentLen);
+    if (visualLen > maxLineLength) {
+      maxLineLength = visualLen;
+    }
+  }
+
+  const normalized = rawText.replace(/;\s*$/, '');
+  return {
+    maxLineLength,
+    lower: normalized.toLowerCase(),
+    raw: normalized,
+  };
+}
+
+function compareHookSortKeys(a, b) {
+  if (a.maxLineLength !== b.maxLineLength) {
+    return a.maxLineLength - b.maxLineLength;
+  }
+  if (a.lower !== b.lower) {
+    return a.lower < b.lower ? -1 : 1;
+  }
+  if (a.raw !== b.raw) {
+    return a.raw < b.raw ? -1 : 1;
+  }
+  return 0;
+}
+
+function sortHookGroupSafely(group, sourceCode) {
+  const n = group.length;
+  const keys = group.map((item) => getHookSortKey(item.stmt, sourceCode));
+  const inDegree = new Array(n).fill(0);
+  const dependents = Array.from({ length: n }, () => []);
+
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      if (dependsOnStatements(group[j].stmt, [group[i].stmt])) {
+        dependents[i].push(j);
+        inDegree[j] += 1;
+      }
+    }
+  }
+
+  const available = [];
+  for (let i = 0; i < n; i++) {
+    if (inDegree[i] === 0) available.push(i);
+  }
+
+  const sortedIndices = [];
+  while (available.length > 0) {
+    available.sort((a, b) => compareHookSortKeys(keys[a], keys[b]) || a - b);
+    const next = available.shift();
+    sortedIndices.push(next);
+    for (const dep of dependents[next]) {
+      inDegree[dep] -= 1;
+      if (inDegree[dep] === 0) {
+        available.push(dep);
+      }
+    }
+  }
+
+  return sortedIndices;
+}
+
 const NON_HOISTABLE_TYPES = new Set([
   'ExpressionStatement',
   'IfStatement',
@@ -341,6 +417,58 @@ const reactHooksOrderRule = {
           }
         }
         lastSeenIndexByHook.set(current.hookName, i);
+      }
+
+      // 2.5. Sort hooks within each consecutive same-type group by longest-line length asc -> alpha asc
+      // Skip order-sensitive effect hooks and preserve any variable dependencies within a group
+      let groupStart = 0;
+      while (groupStart < topHooks.length) {
+        let groupEnd = groupStart + 1;
+        while (
+          groupEnd < topHooks.length &&
+          topHooks[groupEnd].hookName === topHooks[groupStart].hookName
+        ) {
+          groupEnd += 1;
+        }
+
+        const group = topHooks.slice(groupStart, groupEnd);
+        const hookName = group[0].hookName;
+        if (group.length > 1 && !ORDER_SENSITIVE_HOOKS.has(hookName)) {
+          const sortedIndices = sortHookGroupSafely(group, sourceCode);
+          const firstOutOfOrder = sortedIndices.findIndex((origIdx, pos) => origIdx !== pos);
+          if (firstOutOfOrder !== -1) {
+            const firstItem = group[0];
+            const lastItem = group[group.length - 1];
+            const prevOfFirst = firstItem.index > 0 ? stmts[firstItem.index - 1] : null;
+            const [rangeStart] = getStatementRangeWithLeadingComments(
+              firstItem.stmt,
+              sourceCode,
+              prevOfFirst,
+            );
+            const rangeEnd = getStatementEndWithTrailingComment(lastItem.stmt, sourceCode);
+
+            context.report({
+              node: group[firstOutOfOrder].stmt,
+              message: `Sort '${hookName}' hooks by line length ascending.`,
+              fix(fixer) {
+                const reorderedTexts = sortedIndices.map((origIdx) => {
+                  const item = group[origIdx];
+                  const prevOfItem = item.index > 0 ? stmts[item.index - 1] : null;
+                  const [s, e] = getStatementRangeWithLeadingComments(
+                    item.stmt,
+                    sourceCode,
+                    prevOfItem,
+                  );
+                  return sourceCode.text.slice(s, e);
+                });
+                return fixer.replaceTextRange([rangeStart, rangeEnd], reorderedTexts.join('\n'));
+              },
+            });
+            return;
+          }
+        }
+
+        groupStart = groupEnd;
       }
 
       // 3. Enforce spacing between consecutive hooks (0 blank lines if same type, 1 blank line if different)
