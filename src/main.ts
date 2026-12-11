@@ -5,6 +5,7 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import { Logger, HttpException, ValidationPipe, type ValidationError } from '@nestjs/common';
 
 import { AppModule } from '@/app.module';
+import { parseCorsOrigin } from '@/common/utils';
 import { ResponseInterceptor } from '@/common/interceptors';
 
 function parseTrustProxy(value?: string): number | string | boolean {
@@ -36,6 +37,7 @@ async function bootstrap() {
 
   // Enable CORS for Bearer token requests.
   app.enableCors({
+    origin: parseCorsOrigin(),
     methods: ['GET', 'PUT', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: [
       'Content-Type',
@@ -45,13 +47,6 @@ async function bootstrap() {
       'X-Device-Mobile',
       'X-Device-Platform',
     ],
-    origin: process.env.CORS_ORIGIN
-      ? process.env.CORS_ORIGIN.split(',')
-          .map((origin) => origin.trim())
-          .filter(Boolean)
-      : process.env.NODE_ENV === 'production'
-        ? false
-        : '*',
   });
 
   // Global validation pipe với whitelist để tránh mass assignment

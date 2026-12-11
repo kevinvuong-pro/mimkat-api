@@ -8,6 +8,7 @@ import { ConfigService } from '@nestjs/config';
 
 import { RbacService } from '@/rbac/rbac.service';
 import { PrismaService } from '@/prisma/prisma.service';
+import { buildAvatarUrl } from '@/common/utils/avatar.util';
 import { ConversationType } from '@/generated/prisma/client';
 import { CreateGroupConversationDto } from '@/chat/dto/create-group-conversation.dto';
 import { createPaginatedData, type PaginationParams } from '@/common/utils/pagination.util';
@@ -31,6 +32,45 @@ export class ChatService {
     private readonly prisma: PrismaService,
     private readonly rbacService: RbacService,
   ) {}
+
+  private resolveUserAvatar<T extends { avatar?: null | string }>(user: T): T {
+    if (!user?.avatar) return user;
+    const resolved = buildAvatarUrl(
+      user.avatar,
+      this.config.get<string>('AWS_ENDPOINT') ?? process.env.AWS_ENDPOINT,
+      this.config.get<string>('AWS_BUCKET_NAME') ?? process.env.AWS_BUCKET_NAME,
+    );
+    return resolved === user.avatar ? user : { ...user, avatar: resolved };
+  }
+
+  private resolveMessageAvatar<T extends { sender?: { avatar?: null | string } }>(message: T): T {
+    if (!message?.sender) return message;
+    const sender = this.resolveUserAvatar(message.sender);
+    return sender === message.sender ? message : { ...message, sender };
+  }
+
+  private resolveConversationAvatars<
+    T extends {
+      members?: Array<{ user: { avatar?: null | string } }>;
+      messages?: Array<{ sender: { avatar?: null | string } }>;
+    },
+  >(conversation: T): T {
+    if (!conversation) return conversation;
+    return {
+      ...conversation,
+      ...(Array.isArray(conversation.members)
+        ? {
+            members: conversation.members.map((member) => ({
+              ...member,
+              user: this.resolveUserAvatar(member.user),
+            })),
+          }
+        : {}),
+      ...(Array.isArray(conversation.messages)
+        ? { messages: conversation.messages.map((message) => this.resolveMessageAvatar(message)) }
+        : {}),
+    };
+  }
 
   async listConversations(
     userId: string,
@@ -86,7 +126,10 @@ export class ChatService {
 
     const conversationsWithUnread = conversations.map((conversation) => {
       const membership = conversation.members.find(({ userId: memberId }) => memberId === userId);
-      return { ...conversation, unreadCount: membership?.unreadCount ?? 0 };
+      return {
+        ...this.resolveConversationAvatars(conversation),
+        unreadCount: membership?.unreadCount ?? 0,
+      };
     });
     return createPaginatedData(conversationsWithUnread, total, page, limit);
   }
@@ -121,7 +164,12 @@ export class ChatService {
       this.prisma.user.count({ where }),
     ]);
 
-    return createPaginatedData(users, total, page, limit);
+    return createPaginatedData(
+      users.map((user) => this.resolveUserAvatar(user)),
+      total,
+      page,
+      limit,
+    );
   }
 
   getIceServers() {
@@ -164,7 +212,7 @@ export class ChatService {
       include: CONVERSATION_INCLUDE,
     });
     if (existing) {
-      return { created: false, conversation: existing };
+      return { created: false, conversation: this.resolveConversationAvatars(existing) };
     }
 
     try {
@@ -178,14 +226,16 @@ export class ChatService {
         },
       });
 
-      return { conversation, created: true };
+      return { created: true, conversation: this.resolveConversationAvatars(conversation) };
     } catch (error) {
       if ((error as { code?: string })?.code === 'P2002') {
         const concurrent = await this.prisma.conversation.findUnique({
           where: { privateKey },
           include: CONVERSATION_INCLUDE,
         });
-        if (concurrent) return { created: false, conversation: concurrent };
+        if (concurrent) {
+          return { created: false, conversation: this.resolveConversationAvatars(concurrent) };
+        }
       }
       throw error;
     }
@@ -196,7 +246,7 @@ export class ChatService {
     const memberIds = [...new Set([userId, ...(dto.memberIds ?? [])])];
     await this.assertActiveUsersExist(memberIds);
 
-    return this.prisma.conversation.create({
+    const conversation = await this.prisma.conversation.create({
       include: CONVERSATION_INCLUDE,
       data: {
         createdById: userId,
@@ -205,15 +255,17 @@ export class ChatService {
         members: { create: memberIds.map((id) => ({ userId: id })) },
       },
     });
+    return this.resolveConversationAvatars(conversation);
   }
 
   async updateGroupConversation(userId: string, conversationId: string, title: string) {
     await this.requireManagedGroup(userId, conversationId);
-    return this.prisma.conversation.update({
+    const updated = await this.prisma.conversation.update({
       data: { title: title.trim() },
       where: { id: conversationId },
       include: { members: { include: { user: { select: USER_SELECT } } } },
     });
+    return this.resolveConversationAvatars(updated);
   }
 
   async addMembers(userId: string, conversationId: string, memberIds: string[]) {
@@ -230,7 +282,7 @@ export class ChatService {
         data: addedMemberIds.map((memberId) => ({ conversationId, userId: memberId })),
       });
     }
-    const conversation = await this.getGroup(conversationId);
+    const conversation = this.resolveConversationAvatars(await this.getGroup(conversationId));
     return { conversation, addedMemberIds, existingMemberIds: [...existingMemberIds] };
   }
 
@@ -295,7 +347,12 @@ export class ChatService {
       }),
       this.prisma.chatMessage.count({ where }),
     ]);
-    return createPaginatedData(messages, total, page, limit);
+    return createPaginatedData(
+      messages.map((message) => this.resolveMessageAvatar(message)),
+      total,
+      page,
+      limit,
+    );
   }
 
   async sendMessage(userId: string, conversationId: string, content: string) {
@@ -329,7 +386,7 @@ export class ChatService {
         select: { userId: true, unreadCount: true },
       });
 
-      return { message, memberUnreadCounts };
+      return { memberUnreadCounts, message: this.resolveMessageAvatar(message) };
     });
   }
 
@@ -383,7 +440,10 @@ export class ChatService {
     if (!caller || !peer)
       throw new ForbiddenException('Video calls are only available in private chats');
 
-    return { peer, caller };
+    return {
+      peer: this.resolveUserAvatar(peer),
+      caller: this.resolveUserAvatar(caller),
+    };
   }
 
   private assertMemberInGroup(userId: string, members: { userId: string }[]) {

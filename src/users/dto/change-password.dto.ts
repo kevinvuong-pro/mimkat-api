@@ -1,18 +1,24 @@
 import { Matches, IsString, MaxLength, MinLength, IsNotEmpty, IsOptional } from 'class-validator';
 
+import {
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+  PASSWORD_COMPLEXITY_REGEX,
+  PASSWORD_VALIDATION_MESSAGES,
+} from '@/common/constants/password.constants';
+
 export class ChangePasswordDto {
   @IsString()
   @IsOptional()
-  @MaxLength(72, { message: 'Password must not exceed 72 characters' })
+  @MaxLength(PASSWORD_MAX_LENGTH, { message: PASSWORD_VALIDATION_MESSAGES.maxLength })
   currentPassword?: string;
 
   @IsString()
   @IsNotEmpty({ message: 'New password is required' })
-  @MinLength(8, { message: 'Password must be at least 8 characters long' })
-  @MaxLength(72, { message: 'Password must not exceed 72 characters' })
-  @Matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/, {
-    message:
-      'Password must contain at least one uppercase letter, one lowercase letter, and one number',
+  @MinLength(PASSWORD_MIN_LENGTH, { message: PASSWORD_VALIDATION_MESSAGES.minLength })
+  @MaxLength(PASSWORD_MAX_LENGTH, { message: PASSWORD_VALIDATION_MESSAGES.maxLength })
+  @Matches(PASSWORD_COMPLEXITY_REGEX, {
+    message: PASSWORD_VALIDATION_MESSAGES.complexity,
   })
   newPassword: string;
 }

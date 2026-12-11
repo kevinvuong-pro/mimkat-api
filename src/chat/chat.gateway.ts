@@ -16,6 +16,7 @@ import {
   SessionRevokedEvent,
   type SessionRevokedPayload,
 } from '@/common/events/session-events';
+import { parseCorsOrigin } from '@/common/utils';
 import { ChatService } from '@/chat/chat.service';
 import { RbacService } from '@/rbac/rbac.service';
 import { PrismaService } from '@/prisma/prisma.service';
@@ -74,13 +75,7 @@ const SOCKET_REQUIRED_PERMISSIONS = [
   transports: ['websocket', 'polling'],
   cors: {
     credentials: false,
-    origin: process.env.CORS_ORIGIN
-      ? process.env.CORS_ORIGIN.split(',')
-          .map((origin) => origin.trim())
-          .filter(Boolean)
-      : process.env.NODE_ENV === 'production'
-        ? false
-        : '*',
+    origin: parseCorsOrigin(),
   },
 })
 export class ChatGateway implements OnModuleInit, OnModuleDestroy {

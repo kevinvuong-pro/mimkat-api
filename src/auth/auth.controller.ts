@@ -17,6 +17,7 @@ import type { Request, Response } from 'express';
 import { LoginDto } from '@/auth/dto/login.dto';
 import { AuthService } from '@/auth/auth.service';
 import { RegisterDto } from '@/auth/dto/register.dto';
+import { GoogleAuthDto } from '@/auth/dto/google-auth.dto';
 import { RefreshTokenDto } from '@/auth/dto/refresh-token.dto';
 import { Public, CurrentUser, type UserPayload } from '@/common/decorators';
 import { GoogleAuthGuard, OAUTH_STATE_COOKIE } from '@/auth/guards/google-auth.guard';
@@ -123,7 +124,10 @@ export class AuthController {
     // After Google authentication, this callback is triggered
     const deviceInfo = DeviceUtil.extractDeviceInfo(req);
 
-    const result = await this.authService.googleLogin(req.user as any, deviceInfo);
+    const result = await this.authService.googleLogin(
+      req.user as unknown as GoogleAuthDto,
+      deviceInfo,
+    );
 
     const redirect = new URL(redirectUrl);
     redirect.hash = new URLSearchParams({

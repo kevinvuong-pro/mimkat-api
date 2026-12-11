@@ -9,10 +9,10 @@ import * as bcrypt from 'bcrypt';
 import { randomUUID } from 'crypto';
 import { ConfigService } from '@nestjs/config';
 
-import { createPaginatedData } from '@/common/utils';
 import { PrismaService } from '@/prisma/prisma.service';
 import { StorageService } from '@/storage/storage.service';
 import { UpdateProfileDto } from '@/users/dto/update-profile.dto';
+import { buildAvatarUrl, createPaginatedData } from '@/common/utils';
 import { SessionEvents, SessionRevokedEvent } from '@/common/events/session-events';
 import { ImageProcessingService } from '@/image-processing/image-processing.service';
 
@@ -32,13 +32,8 @@ export class UsersService {
     this.awsBucketName = this.configService.get<string>('AWS_BUCKET_NAME') || '';
   }
 
-  private buildAvatarUrl(avatarKey: null | string): null | string {
-    if (!avatarKey) return null;
-
-    // If avatar is already a full URL (legacy data from Google OAuth)
-    if (/^https?:\/\//.test(avatarKey)) return avatarKey;
-
-    return `${this.awsEndpoint}/${this.awsBucketName}/${avatarKey}`;
+  private resolveAvatarUrl(avatarKey: null | string): null | string {
+    return buildAvatarUrl(avatarKey, this.awsEndpoint, this.awsBucketName);
   }
 
   async getCurrentUser(userId: string) {
@@ -87,7 +82,7 @@ export class UsersService {
       phoneNumber: user.phoneNumber,
       hasGoogleAuth: !!user.googleId,
       isEmailVerified: user.isEmailVerified,
-      avatar: this.buildAvatarUrl(user.avatar),
+      avatar: this.resolveAvatarUrl(user.avatar),
       roles: user.roles.map(({ role }) => ({
         name: role.name,
         description: role.description,
@@ -439,7 +434,7 @@ export class UsersService {
       fullName: user.fullName,
       username: user.username,
       createdAt: user.createdAt,
-      avatar: this.buildAvatarUrl(user.avatar),
+      avatar: this.resolveAvatarUrl(user.avatar),
     };
   }
 }

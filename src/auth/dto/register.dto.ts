@@ -1,5 +1,11 @@
 import { IsEmail, IsString, MaxLength, MinLength, IsNotEmpty } from 'class-validator';
 
+import {
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+  PASSWORD_VALIDATION_MESSAGES,
+} from '@/common/constants/password.constants';
+
 export class RegisterDto {
   @IsNotEmpty({ message: 'Email is required' })
   @IsEmail({}, { message: 'Invalid email format' })
@@ -7,7 +13,7 @@ export class RegisterDto {
 
   @IsNotEmpty({ message: 'Password is required' })
   @IsString({ message: 'Password must be a string' })
-  @MaxLength(72, { message: 'Password must not exceed 72 characters' })
-  @MinLength(8, { message: 'Password must be at least 8 characters long' })
+  @MaxLength(PASSWORD_MAX_LENGTH, { message: PASSWORD_VALIDATION_MESSAGES.maxLength })
+  @MinLength(PASSWORD_MIN_LENGTH, { message: PASSWORD_VALIDATION_MESSAGES.minLength })
   password: string;
 }

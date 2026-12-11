@@ -24,11 +24,11 @@ describe('ChatGateway', () => {
   };
   const gateway = new ChatGateway(
     jwt as never,
+    chat as unknown as ChatService,
     config as never,
     prisma as unknown as PrismaService,
-    chat as unknown as ChatService,
-    presence as never,
     rbacService as unknown as RbacService,
+    presence as never,
   );
   const emit = jest.fn();
   const except = jest.fn().mockReturnValue({ emit });

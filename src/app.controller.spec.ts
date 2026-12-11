@@ -23,7 +23,7 @@ describe('AppController', () => {
 
     appController = app.get<AppController>(AppController);
     jest
-      .spyOn(appController as AppController & { checkRedis: () => Promise<void> }, 'checkRedis')
+      .spyOn(appController as unknown as { checkRedis: () => Promise<void> }, 'checkRedis')
       .mockResolvedValue(undefined);
   });
 

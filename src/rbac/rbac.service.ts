@@ -9,6 +9,7 @@ import { Prisma } from '@/generated/prisma/client';
 import { PrismaService } from '@/prisma/prisma.service';
 import { CreateRoleDto } from '@/rbac/dto/create-role.dto';
 import { UpdateRoleDto } from '@/rbac/dto/update-role.dto';
+import { buildAvatarUrl } from '@/common/utils/avatar.util';
 import { AssignUserRolesDto } from '@/rbac/dto/assign-user-roles.dto';
 import { CreatePermissionDto } from '@/rbac/dto/create-permission.dto';
 import { UpdatePermissionDto } from '@/rbac/dto/update-permission.dto';
@@ -186,7 +187,12 @@ export class RbacService {
       this.prisma.user.count({ where }),
     ]);
 
-    return createPaginatedData(users, total, page, limit);
+    const resolvedUsers = users.map((user) => ({
+      ...user,
+      avatar: buildAvatarUrl(user.avatar),
+    }));
+
+    return createPaginatedData(resolvedUsers, total, page, limit);
   }
 
   async createRole(actorId: string, dto: CreateRoleDto) {

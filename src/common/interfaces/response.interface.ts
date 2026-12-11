@@ -22,7 +22,7 @@ interface PaginationMeta {
   hasPreviousPage: boolean;
 }
 
-interface SuccessResponse<T = any> {
+interface SuccessResponse<T = unknown> {
   data?: T;
   path: string;
   message: string;
@@ -32,9 +32,9 @@ interface SuccessResponse<T = any> {
 }
 
 interface ValidationError {
-  value?: any;
   field: string;
   message: string;
+  value?: unknown;
   constraint?: string;
 }
 
