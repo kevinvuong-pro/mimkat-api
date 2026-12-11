@@ -26,7 +26,7 @@ API xác thực người dùng sử dụng Bearer tokens.
 
 ### 1. Register (Đăng ký)
 
-Tạo tài khoản người dùng mới với email và mật khẩu. Khi `REQUIRE_EMAIL_VERIFICATION_FEATURE=true` (mặc định), hệ thống gửi email xác thực và người dùng phải xác thực trước khi đăng nhập. Khi đặt biến này thành `false`, tài khoản được đánh dấu đã xác thực ngay và không gửi email xác thực.
+Tạo tài khoản người dùng mới với email và mật khẩu. Khi `ENABLE_SIGNUP_EMAIL_VERIFICATION=true` (mặc định), hệ thống gửi email xác thực và người dùng phải xác thực trước khi đăng nhập. Khi đặt biến này thành `false`, tài khoản được đánh dấu đã xác thực ngay và không gửi email xác thực.
 
 **Endpoint**: `POST /auth/register`
 
@@ -135,9 +135,9 @@ curl -X POST http://localhost:3000/auth/register \
 #### Notes
 
 - Mật khẩu được hash bằng bcrypt với salt rounds = 12
-- Khi `REQUIRE_EMAIL_VERIFICATION_FEATURE=true`, token xác thực email có hiệu lực 48 giờ
+- Khi `ENABLE_SIGNUP_EMAIL_VERIFICATION=true`, token xác thực email có hiệu lực 48 giờ
 - Khi yêu cầu xác thực được bật, email xác thực được gửi sau khi đăng ký (nếu enqueue thất bại, user vẫn được tạo)
-- Người dùng phải xác thực email trước khi đăng nhập nếu `REQUIRE_EMAIL_VERIFICATION_FEATURE=true`
+- Người dùng phải xác thực email trước khi đăng nhập nếu `ENABLE_SIGNUP_EMAIL_VERIFICATION=true`
 - Token xác thực được lưu dưới dạng SHA-256 digest (`verificationTokenDigest`) trong database để tra cứu an toàn
 
 ---

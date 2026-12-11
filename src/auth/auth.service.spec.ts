@@ -7,7 +7,7 @@ import { MailQueueService } from '@/mail/queue/mail-queue.service';
 
 describe('AuthService registration email verification', () => {
   let authService: AuthService;
-  const originalRequireEmailVerification = process.env.REQUIRE_EMAIL_VERIFICATION_FEATURE;
+  const originalRequireEmailVerification = process.env.ENABLE_SIGNUP_EMAIL_VERIFICATION;
   const prisma = {
     user: {
       create: jest.fn(),
@@ -37,14 +37,14 @@ describe('AuthService registration email verification', () => {
 
   afterEach(() => {
     if (originalRequireEmailVerification === undefined) {
-      delete process.env.REQUIRE_EMAIL_VERIFICATION_FEATURE;
+      delete process.env.ENABLE_SIGNUP_EMAIL_VERIFICATION;
     } else {
-      process.env.REQUIRE_EMAIL_VERIFICATION_FEATURE = originalRequireEmailVerification;
+      process.env.ENABLE_SIGNUP_EMAIL_VERIFICATION = originalRequireEmailVerification;
     }
   });
 
   it('requires email verification by default', async () => {
-    delete process.env.REQUIRE_EMAIL_VERIFICATION_FEATURE;
+    delete process.env.ENABLE_SIGNUP_EMAIL_VERIFICATION;
 
     await authService.register(
       { password: 'password123', email: 'user@example.com' },
@@ -70,7 +70,7 @@ describe('AuthService registration email verification', () => {
   });
 
   it('skips email verification when disabled', async () => {
-    process.env.REQUIRE_EMAIL_VERIFICATION_FEATURE = 'false';
+    process.env.ENABLE_SIGNUP_EMAIL_VERIFICATION = 'false';
 
     await authService.register(
       { password: 'password123', email: 'user@example.com' },

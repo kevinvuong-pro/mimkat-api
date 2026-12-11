@@ -211,12 +211,12 @@ Tùy chọn bật/tắt kết nối TLS trực tiếp (SMTPS) cho Nodemailer.
 # MAIL_SECURE=true
 ```
 
-### REQUIRE_EMAIL_VERIFICATION_FEATURE
+### ENABLE_SIGNUP_EMAIL_VERIFICATION
 
 Điều khiển việc tài khoản đăng ký bằng email và mật khẩu có cần xác thực email trước khi đăng nhập hay không.
 
 ```
-REQUIRE_EMAIL_VERIFICATION_FEATURE=true
+ENABLE_SIGNUP_EMAIL_VERIFICATION=true
 ```
 
 - `true` (mặc định): gửi email xác thực; người dùng phải xác thực trước khi đăng nhập.
@@ -666,7 +666,7 @@ MAIL_HOST="smtp.gmail.com"
 MAIL_FROM="noreply@mimkat.com"
 MAIL_USER="your-email@gmail.com"
 MAIL_PASSWORD="your-app-password"
-REQUIRE_EMAIL_VERIFICATION_FEATURE=true
+ENABLE_SIGNUP_EMAIL_VERIFICATION=true
 
 # Redis
 REDIS_URL="redis://localhost:6379"

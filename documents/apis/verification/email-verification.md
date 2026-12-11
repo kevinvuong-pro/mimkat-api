@@ -2,7 +2,7 @@
 
 ## Overview
 
-API xác thực email người dùng khi đăng ký tài khoản yêu cầu xác minh. Email xác thực được gửi tự động sau khi đăng ký nếu `REQUIRE_EMAIL_VERIFICATION_FEATURE=true` (mặc định), và có thể được gửi lại nếu cần. Khi đặt biến này thành `false`, tài khoản đăng ký bằng email và mật khẩu được đánh dấu đã xác thực ngay và không nhận email xác thực.
+API xác thực email người dùng khi đăng ký tài khoản yêu cầu xác minh. Email xác thực được gửi tự động sau khi đăng ký nếu `ENABLE_SIGNUP_EMAIL_VERIFICATION=true` (mặc định), và có thể được gửi lại nếu cần. Khi đặt biến này thành `false`, tài khoản đăng ký bằng email và mật khẩu được đánh dấu đã xác thực ngay và không nhận email xác thực.
 
 **Base URL**: `/verification`
 
@@ -316,7 +316,7 @@ The Team
 
 ### Use Case 3: Tried Login Without Verification
 
-1. `REQUIRE_EMAIL_VERIFICATION_FEATURE=true`: user đăng ký nhưng chưa xác thực email
+1. `ENABLE_SIGNUP_EMAIL_VERIFICATION=true`: user đăng ký nhưng chưa xác thực email
 2. User cố gắng login
 3. Backend check: `isEmailVerified = false`
 4. Return error "Please verify your email address before logging in"
@@ -391,7 +391,7 @@ The Team
 
 ## Related Endpoints
 
-- **POST /auth/register**: Tạo user; gửi verification email khi `REQUIRE_EMAIL_VERIFICATION_FEATURE=true`
+- **POST /auth/register**: Tạo user; gửi verification email khi `ENABLE_SIGNUP_EMAIL_VERIFICATION=true`
 - **POST /auth/login**: Check `isEmailVerified` trước khi cho phép login
 - **GET /users/me**: Return `isEmailVerified` status
 
@@ -399,8 +399,8 @@ The Team
 
 ## Notes
 
-- **Automatic Sending**: Verification email được gửi sau register khi `REQUIRE_EMAIL_VERIFICATION_FEATURE=true`
-- **Required for Login**: User phải verify email trước khi login khi `REQUIRE_EMAIL_VERIFICATION_FEATURE=true`
+- **Automatic Sending**: Verification email được gửi sau register khi `ENABLE_SIGNUP_EMAIL_VERIFICATION=true`
+- **Required for Login**: User phải verify email trước khi login khi `ENABLE_SIGNUP_EMAIL_VERIFICATION=true`
 - **Token Format**: 64 hex characters (32 bytes random)
 - **Token Storage**: Lưu SHA-256 digest (`verificationTokenDigest`) trong database
 - **Expiry**: 48 hours from creation

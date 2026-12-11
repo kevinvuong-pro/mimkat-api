@@ -194,7 +194,7 @@ export class AuthService {
     const email = normalizeEmail(registerDto.email);
     const { password } = registerDto;
     const requiresEmailVerification =
-      process.env.REQUIRE_EMAIL_VERIFICATION_FEATURE?.toLowerCase() !== 'false';
+      process.env.ENABLE_SIGNUP_EMAIL_VERIFICATION?.toLowerCase() !== 'false';
 
     // Check if email already exists
     const existingUser = await this.prisma.user.findUnique({
