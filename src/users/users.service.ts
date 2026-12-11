@@ -402,11 +402,6 @@ export class UsersService {
     }
   }
 
-  async logoutAllDevices(userId: string) {
-    await this.prisma.session.deleteMany({ where: { userId } });
-    SessionEvents.emit(SessionRevokedEvent, { userId });
-  }
-
   async logoutDevice(userId: string, sessionId: string) {
     const result = await this.prisma.session.deleteMany({
       where: {

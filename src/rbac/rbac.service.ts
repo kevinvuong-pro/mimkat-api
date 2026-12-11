@@ -177,6 +177,7 @@ export class RbacService {
         select: {
           id: true,
           email: true,
+          avatar: true,
           fullName: true,
           username: true,
           roles: { select: { role: { select: { id: true, name: true, isSystem: true } } } },

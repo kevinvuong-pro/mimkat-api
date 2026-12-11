@@ -125,12 +125,6 @@ export class UsersController {
     );
   }
 
-  @Delete('sessions')
-  @HttpCode(HttpStatus.OK)
-  async logoutAllDevices(@CurrentUser() user: UserPayload) {
-    await this.usersService.logoutAllDevices(user.id);
-  }
-
   @HttpCode(HttpStatus.OK)
   @Delete('sessions/:sessionId')
   logoutDevice(@CurrentUser() user: UserPayload, @Param('sessionId') sessionId: string) {
