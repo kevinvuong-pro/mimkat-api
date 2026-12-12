@@ -41,10 +41,12 @@ export class NotificationsController {
     @CurrentUser() user: UserPayload,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
+    @Query('unreadOnly') unreadOnly?: string,
   ) {
     return this.notificationsService.listNotifications(
       user.id,
       getPaginationParams(Number(page), Number(limit)),
+      unreadOnly === 'true',
     );
   }
 

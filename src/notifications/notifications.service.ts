@@ -269,8 +269,12 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     return { revoked: result.count > 0 };
   }
 
-  async listNotifications(userId: string, { page, skip, limit }: PaginationParams) {
-    const where = { userId };
+  async listNotifications(
+    userId: string,
+    { page, skip, limit }: PaginationParams,
+    unreadOnly = false,
+  ) {
+    const where: Prisma.NotificationWhereInput = unreadOnly ? { userId, readAt: null } : { userId };
     const [notifications, total] = await Promise.all([
       this.prisma.notification.findMany({
         skip,
