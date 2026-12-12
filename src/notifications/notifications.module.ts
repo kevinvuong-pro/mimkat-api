@@ -8,13 +8,12 @@ import {
   AdminNotificationsController,
 } from '@/notifications/notifications.controller';
 import { PrismaModule } from '@/prisma/prisma.module';
-import { RbacGuard } from '@/common/guards/rbac.guard';
 import { NotificationsService } from '@/notifications/notifications.service';
 import { FirebaseMessagingService } from '@/notifications/firebase-messaging.service';
 
 @Module({
   imports: [ChatModule, RbacModule, ConfigModule, PrismaModule],
   controllers: [NotificationsController, AdminNotificationsController],
-  providers: [RbacGuard, NotificationsService, FirebaseMessagingService],
+  providers: [NotificationsService, FirebaseMessagingService],
 })
 export class NotificationsModule {}

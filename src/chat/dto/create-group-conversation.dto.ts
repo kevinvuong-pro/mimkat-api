@@ -7,6 +7,7 @@ import {
   MinLength,
   IsOptional,
   ArrayUnique,
+  ArrayMaxSize,
 } from 'class-validator';
 
 export class CreateGroupConversationDto {
@@ -18,6 +19,7 @@ export class CreateGroupConversationDto {
 
   @IsArray()
   @IsOptional()
+  @ArrayMaxSize(100)
   @ArrayUnique()
   @IsUUID('4', { each: true })
   memberIds?: string[];

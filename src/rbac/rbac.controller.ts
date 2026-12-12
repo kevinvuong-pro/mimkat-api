@@ -9,6 +9,7 @@ import {
   Delete,
   UseGuards,
   Controller,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 
 import { RbacService } from '@/rbac/rbac.service';
@@ -33,7 +34,7 @@ export class RbacController {
     @Query('limit') limit?: string,
     @Query('search') search?: string,
   ) {
-    const pagination = getPaginationParams(Number(page), Number(limit));
+    const pagination = getPaginationParams(page, limit);
     return this.rbacService.listRoles(pagination, search);
   }
 
@@ -47,7 +48,7 @@ export class RbacController {
   @RequirePermission('roles', 'update')
   updateRole(
     @CurrentUser() user: UserPayload,
-    @Param('roleId') roleId: string,
+    @Param('roleId', new ParseUUIDPipe({ version: '4' })) roleId: string,
     @Body() dto: UpdateRoleDto,
   ) {
     return this.rbacService.updateRole(user.id, roleId, dto);
@@ -55,7 +56,10 @@ export class RbacController {
 
   @Delete('roles/:roleId')
   @RequirePermission('roles', 'delete')
-  deleteRole(@CurrentUser() user: UserPayload, @Param('roleId') roleId: string) {
+  deleteRole(
+    @CurrentUser() user: UserPayload,
+    @Param('roleId', new ParseUUIDPipe({ version: '4' })) roleId: string,
+  ) {
     return this.rbacService.deleteRole(user.id, roleId);
   }
 
@@ -67,7 +71,7 @@ export class RbacController {
     @Query('resource') resource?: string,
     @Query('search') search?: string,
   ) {
-    const pagination = getPaginationParams(Number(page), Number(limit));
+    const pagination = getPaginationParams(page, limit);
     return this.rbacService.listPermissions(pagination, { search, resource });
   }
 
@@ -87,7 +91,7 @@ export class RbacController {
   @RequirePermission('permissions', 'manage')
   updatePermission(
     @CurrentUser() user: UserPayload,
-    @Param('permissionId') permissionId: string,
+    @Param('permissionId', new ParseUUIDPipe({ version: '4' })) permissionId: string,
     @Body() dto: UpdatePermissionDto,
   ) {
     return this.rbacService.updatePermission(user.id, permissionId, dto);
@@ -95,7 +99,10 @@ export class RbacController {
 
   @Delete('permissions/:permissionId')
   @RequirePermission('permissions', 'manage')
-  deletePermission(@CurrentUser() user: UserPayload, @Param('permissionId') permissionId: string) {
+  deletePermission(
+    @CurrentUser() user: UserPayload,
+    @Param('permissionId', new ParseUUIDPipe({ version: '4' })) permissionId: string,
+  ) {
     return this.rbacService.deletePermission(user.id, permissionId);
   }
 
@@ -107,7 +114,7 @@ export class RbacController {
     @Query('limit') limit?: string,
     @Query('isActive') isActive?: string,
   ) {
-    const pagination = getPaginationParams(Number(page), Number(limit));
+    const pagination = getPaginationParams(page, limit);
     const activeFilter = isActive === 'true' ? true : isActive === 'false' ? false : undefined;
     return this.rbacService.listUsers(search, pagination, activeFilter);
   }
@@ -116,7 +123,7 @@ export class RbacController {
   @RequirePermission('users', 'assign_roles')
   assignUserRoles(
     @CurrentUser() user: UserPayload,
-    @Param('userId') userId: string,
+    @Param('userId', new ParseUUIDPipe({ version: '4' })) userId: string,
     @Body() dto: AssignUserRolesDto,
   ) {
     return this.rbacService.assignUserRoles(user.id, userId, dto);

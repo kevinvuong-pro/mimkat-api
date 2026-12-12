@@ -8,6 +8,7 @@ import {
   Delete,
   UseGuards,
   Controller,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 
 import { RbacGuard } from '@/common/guards/rbac.guard';
@@ -45,7 +46,7 @@ export class NotificationsController {
   ) {
     return this.notificationsService.listNotifications(
       user.id,
-      getPaginationParams(Number(page), Number(limit)),
+      getPaginationParams(page, limit),
       unreadOnly === 'true',
     );
   }
@@ -58,7 +59,10 @@ export class NotificationsController {
 
   @Patch(':notificationId/read')
   @RequirePermission('notifications', 'read')
-  markRead(@CurrentUser() user: UserPayload, @Param('notificationId') notificationId: string) {
+  markRead(
+    @CurrentUser() user: UserPayload,
+    @Param('notificationId', new ParseUUIDPipe({ version: '4' })) notificationId: string,
+  ) {
     return this.notificationsService.markNotificationRead(user.id, notificationId);
   }
 }

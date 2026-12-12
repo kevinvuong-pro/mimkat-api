@@ -242,7 +242,7 @@ describe('NotificationsService', () => {
           revokedAt: null,
           user: { isActive: true },
           session: expect.any(Object),
-          userId: { not: 'admin-id' },
+          userId: { in: ['user-a', 'user-b', 'user-no-token'] },
         }),
       }),
     );

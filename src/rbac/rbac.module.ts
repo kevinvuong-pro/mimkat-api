@@ -6,7 +6,7 @@ import { RbacGuard } from '@/common/guards/rbac.guard';
 import { RbacController } from '@/rbac/rbac.controller';
 
 @Module({
-  exports: [RbacService],
+  exports: [RbacService, RbacGuard],
   imports: [PrismaModule],
   controllers: [RbacController],
   providers: [RbacService, RbacGuard],

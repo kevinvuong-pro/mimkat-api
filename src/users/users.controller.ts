@@ -10,6 +10,7 @@ import {
   HttpStatus,
   UploadedFile,
   ParseFilePipe,
+  ParseUUIDPipe,
   UseInterceptors,
   FileTypeValidator,
 } from '@nestjs/common';
@@ -60,10 +61,7 @@ export class UsersController {
       new ParseFilePipe({
         validators: [
           new FileSizeByTypeValidator({
-            defaultMaxSize: 5 * 1024 * 1024, // 5MB for other image types
-            maxSizeByType: {
-              'image/gif': 5 * 1024 * 1024, // 5MB for GIF
-            },
+            defaultMaxSize: 5 * 1024 * 1024, // 5MB
           }),
           new FileTypeValidator({ fileType: /(jpg|jpeg|png|webp|gif)$/ }),
         ],
@@ -95,11 +93,7 @@ export class UsersController {
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ) {
-    const {
-      skip,
-      page: normalizedPage,
-      limit: normalizedLimit,
-    } = getPaginationParams(Number(page), Number(limit));
+    const { skip, page: normalizedPage, limit: normalizedLimit } = getPaginationParams(page, limit);
 
     return this.usersService.getActiveSessions(
       user.id,
@@ -127,7 +121,10 @@ export class UsersController {
 
   @HttpCode(HttpStatus.OK)
   @Delete('sessions/:sessionId')
-  logoutDevice(@CurrentUser() user: UserPayload, @Param('sessionId') sessionId: string) {
+  logoutDevice(
+    @CurrentUser() user: UserPayload,
+    @Param('sessionId', new ParseUUIDPipe({ version: '4' })) sessionId: string,
+  ) {
     return this.usersService.logoutDevice(user.id, sessionId);
   }
 

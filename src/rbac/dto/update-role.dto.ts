@@ -1,4 +1,5 @@
 import {
+  IsUUID,
   IsArray,
   IsString,
   MaxLength,
@@ -6,6 +7,7 @@ import {
   IsOptional,
   ValidateIf,
   ArrayUnique,
+  ArrayMaxSize,
 } from 'class-validator';
 
 export class UpdateRoleDto {
@@ -22,7 +24,8 @@ export class UpdateRoleDto {
 
   @ValidateIf((_, value) => value !== undefined)
   @IsArray()
+  @ArrayMaxSize(500)
   @ArrayUnique()
-  @IsString({ each: true })
+  @IsUUID('4', { each: true })
   permissionIds?: string[];
 }

@@ -9,7 +9,7 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import type { Server, Socket, Namespace } from 'socket.io';
-import { Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
+import { Logger, OnModuleInit, HttpException, OnModuleDestroy } from '@nestjs/common';
 
 import {
   SessionEvents,
@@ -49,6 +49,7 @@ interface PendingCall {
   peerId: string;
   callerId: string;
   expiresAt: number;
+  callerSocketId: string;
   conversationId: string;
   timeout: NodeJS.Timeout;
   description: { sdp: string; type: 'offer' };
@@ -58,6 +59,9 @@ interface PendingCall {
 
 const PENDING_CALL_TTL_MS = 60_000;
 const MAX_PENDING_CANDIDATES = 50;
+const SESSION_CACHE_TTL_MS = 10_000;
+const WS_RATE_LIMIT_WINDOW_MS = 10_000;
+const WS_RATE_LIMIT_MAX_PACKETS = 60;
 
 const userRoom = (userId: string) => `user:${userId}`;
 const sessionRoom = (sessionId: string) => `session:${sessionId}`;
@@ -82,16 +86,20 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(ChatGateway.name);
   private readonly socketTimers = new Map<string, SocketTimers>();
   private readonly pendingCalls = new Map<string, PendingCall>();
+  private readonly pendingCallsByPeer = new Map<string, Set<string>>();
+  private readonly sessionActiveCache = new Map<string, { active: boolean; expiresAt: number }>();
+  private readonly socketRateWindows = new Map<string, { count: number; resetAt: number }>();
   private readonly handleSessionRevoked = ({ userId, sessionIds }: SessionRevokedPayload) => {
-    if (!this.server) return;
     if (sessionIds?.length) {
       for (const sessionId of sessionIds) {
-        this.server.in(sessionRoom(sessionId)).disconnectSockets(true);
+        this.sessionActiveCache.delete(sessionId);
+        this.server?.in(sessionRoom(sessionId)).disconnectSockets(true);
       }
       return;
     }
     if (userId) {
-      this.server.in(userRoom(userId)).disconnectSockets(true);
+      this.sessionActiveCache.clear();
+      this.server?.in(userRoom(userId)).disconnectSockets(true);
     }
   };
 
@@ -122,6 +130,9 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
       clearTimeout(pending.timeout);
     }
     this.pendingCalls.clear();
+    this.pendingCallsByPeer.clear();
+    this.sessionActiveCache.clear();
+    this.socketRateWindows.clear();
   }
 
   afterInit(server: Server | Namespace) {
@@ -136,7 +147,11 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
             tokenExpiresAt: identity.exp * 1000,
           };
           client.use((_, packetNext) => {
-            void this.isSessionActive(client)
+            if (!this.consumeRateLimit(client.id)) {
+              packetNext(new Error('Too many requests'));
+              return;
+            }
+            void this.isSessionActive(client, client.data, true)
               .then((active) =>
                 packetNext(active ? undefined : new Error('Session is no longer active')),
               )
@@ -179,6 +194,8 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
   }
 
   handleDisconnect(client: ChatSocket) {
+    this.clearPendingCallsBySocket(client.id);
+    this.socketRateWindows.delete(client.id);
     if (client.data?.userId) {
       this.presence.remove(client.data.userId);
       if (!this.presence.isOnline(client.data.userId)) {
@@ -253,6 +270,22 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
     await this.notifyAuthorizedUsers(memberIds, 'conversation:deleted', { conversationId });
   }
 
+  async dispatchMessageSent(
+    senderId: string,
+    conversationId: string,
+    message: { id: string; createdAt: Date; conversationId: string },
+    memberUnreadCounts: { userId: string; unreadCount: number }[],
+  ) {
+    await this.publishMessageNew(message, memberUnreadCounts);
+    ChatEvents.emit(ChatMessageSentEvent, {
+      senderId,
+      conversationId,
+      messageId: message.id,
+      createdAt: message.createdAt,
+      memberIds: memberUnreadCounts.map(({ userId }) => userId),
+    });
+  }
+
   @SubscribeMessage('conversation:join')
   async joinConversation(
     @ConnectedSocket() client: ChatSocket,
@@ -260,7 +293,11 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
   ) {
     if (!payload?.conversationId) throw new WsException('Conversation ID is required');
     await this.assertPermission(client.data.userId, 'chat', 'read');
-    await this.chat.assertMember(client.data.userId, payload.conversationId);
+    try {
+      await this.chat.assertMember(client.data.userId, payload.conversationId);
+    } catch (error) {
+      throw this.toWsError(error);
+    }
     await client.join(conversationRoom(payload.conversationId));
     return { event: 'conversation:joined', data: { conversationId: payload.conversationId } };
   }
@@ -286,20 +323,23 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
     }
     if (payload.content.length > 4000) throw new WsException('Message is too long');
     await this.assertPermission(client.data.userId, 'chat', 'send');
-    const { message, memberUnreadCounts } = await this.chat.sendMessage(
+    let sent: Awaited<ReturnType<ChatService['sendMessage']>>;
+    try {
+      sent = await this.chat.sendMessage(
+        client.data.userId,
+        payload.conversationId,
+        payload.content,
+      );
+    } catch (error) {
+      throw this.toWsError(error);
+    }
+    await this.dispatchMessageSent(
       client.data.userId,
       payload.conversationId,
-      payload.content,
+      sent.message,
+      sent.memberUnreadCounts,
     );
-    await this.publishMessageNew(message, memberUnreadCounts);
-    ChatEvents.emit(ChatMessageSentEvent, {
-      messageId: message.id,
-      createdAt: message.createdAt,
-      senderId: client.data.userId,
-      conversationId: payload.conversationId,
-      memberIds: memberUnreadCounts.map(({ userId }) => userId),
-    });
-    return { data: message, event: 'message:sent' };
+    return { data: sent.message, event: 'message:sent' };
   }
 
   @SubscribeMessage('call:signal')
@@ -311,10 +351,16 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
       throw new WsException('Invalid call signal');
     }
     await this.assertPermission(client.data.userId, 'chat', 'call');
-    const { peer, caller } = await this.chat.getDirectCallParticipants(
-      client.data.userId,
-      payload.conversationId,
-    );
+    let participants: Awaited<ReturnType<ChatService['getDirectCallParticipants']>>;
+    try {
+      participants = await this.chat.getDirectCallParticipants(
+        client.data.userId,
+        payload.conversationId,
+      );
+    } catch (error) {
+      throw this.toWsError(error);
+    }
+    const { peer, caller } = participants;
     await this.assertPermission(peer.id, 'chat', 'call');
     if (payload.kind === 'offer' || payload.kind === 'answer') {
       if (
@@ -331,13 +377,30 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
     ) {
       throw new WsException('Invalid ICE candidate');
     }
-    if (payload.kind === 'offer' && payload.description?.type === 'offer') {
+
+    const sanitizedDescription =
+      (payload.kind === 'offer' || payload.kind === 'answer') && payload.description
+        ? { type: payload.description.type, sdp: payload.description.sdp }
+        : undefined;
+    const sanitizedCandidate =
+      payload.kind === 'ice-candidate' && payload.candidate
+        ? {
+            candidate: payload.candidate.candidate,
+            ...(payload.candidate.sdpMid !== undefined ? { sdpMid: payload.candidate.sdpMid } : {}),
+            ...(payload.candidate.sdpMLineIndex !== undefined
+              ? { sdpMLineIndex: payload.candidate.sdpMLineIndex }
+              : {}),
+          }
+        : undefined;
+
+    if (payload.kind === 'offer' && sanitizedDescription?.type === 'offer') {
       this.storePendingCall({
         caller,
         peerId: peer.id,
+        callerSocketId: client.id,
         callerId: client.data.userId,
         conversationId: payload.conversationId,
-        description: { type: 'offer', sdp: payload.description.sdp },
+        description: { type: 'offer', sdp: sanitizedDescription.sdp },
       });
       ChatEvents.emit(ChatCallOfferEvent, {
         peerId: peer.id,
@@ -346,8 +409,8 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
         conversationId: payload.conversationId,
         callerName: caller.fullName || caller.username || 'User',
       });
-    } else if (payload.kind === 'ice-candidate' && payload.candidate) {
-      this.bufferPendingCandidate(payload.conversationId, client.data.userId, payload.candidate);
+    } else if (payload.kind === 'ice-candidate' && sanitizedCandidate) {
+      this.bufferPendingCandidate(payload.conversationId, client.data.userId, sanitizedCandidate);
     } else if (payload.kind === 'answer' || payload.kind === 'end') {
       this.clearPendingCall(payload.conversationId);
     }
@@ -356,7 +419,10 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
       .to(userRoom(peer.id))
       .except(userRoom(client.data.userId))
       .emit('call:signal', {
-        ...payload,
+        kind: payload.kind,
+        conversationId: payload.conversationId,
+        ...(sanitizedDescription ? { description: sanitizedDescription } : {}),
+        ...(sanitizedCandidate ? { candidate: sanitizedCandidate } : {}),
         sender: caller,
         senderId: client.data.userId,
       });
@@ -366,14 +432,18 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
   @SubscribeMessage('call:sync-pending')
   async syncPendingCalls(@ConnectedSocket() client: ChatSocket) {
     await this.assertPermission(client.data.userId, 'chat', 'call');
+    const peerConversationIds = this.pendingCallsByPeer.get(client.data.userId);
+    if (!peerConversationIds?.size) {
+      return { data: { count: 0 }, event: 'call:pending:synced' };
+    }
     const now = Date.now();
     let synced = 0;
-    for (const [conversationId, pending] of this.pendingCalls.entries()) {
-      if (pending.expiresAt <= now) {
+    for (const conversationId of [...peerConversationIds]) {
+      const pending = this.pendingCalls.get(conversationId);
+      if (!pending || pending.expiresAt <= now) {
         this.clearPendingCall(conversationId);
         continue;
       }
-      if (pending.peerId !== client.data.userId) continue;
       client.emit('call:signal', {
         kind: 'offer',
         sender: pending.caller,
@@ -398,6 +468,7 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
   private storePendingCall(input: {
     peerId: string;
     callerId: string;
+    callerSocketId: string;
     conversationId: string;
     description: { sdp: string; type: 'offer' };
     caller: { id: string; fullName: null | string; username: null | string };
@@ -414,6 +485,9 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
       candidates: [],
       expiresAt: Date.now() + PENDING_CALL_TTL_MS,
     });
+    const peerSet = this.pendingCallsByPeer.get(input.peerId) ?? new Set<string>();
+    peerSet.add(input.conversationId);
+    this.pendingCallsByPeer.set(input.peerId, peerSet);
   }
 
   private bufferPendingCandidate(
@@ -438,6 +512,19 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
     if (!pending) return;
     clearTimeout(pending.timeout);
     this.pendingCalls.delete(conversationId);
+    const peerSet = this.pendingCallsByPeer.get(pending.peerId);
+    if (peerSet) {
+      peerSet.delete(conversationId);
+      if (peerSet.size === 0) this.pendingCallsByPeer.delete(pending.peerId);
+    }
+  }
+
+  private clearPendingCallsBySocket(socketId: string) {
+    for (const [conversationId, pending] of this.pendingCalls.entries()) {
+      if (pending.callerSocketId === socketId) {
+        this.clearPendingCall(conversationId);
+      }
+    }
   }
 
   private clearPendingCallsByCaller(callerId: string) {
@@ -446,6 +533,26 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
         this.clearPendingCall(conversationId);
       }
     }
+  }
+
+  private toWsError(error: unknown): WsException {
+    if (error instanceof WsException) return error;
+    if (error instanceof HttpException) return new WsException(error.message);
+    return new WsException('Operation failed');
+  }
+
+  private consumeRateLimit(socketId: string): boolean {
+    const now = Date.now();
+    const current = this.socketRateWindows.get(socketId);
+    if (!current || current.resetAt <= now) {
+      this.socketRateWindows.set(socketId, { count: 1, resetAt: now + WS_RATE_LIMIT_WINDOW_MS });
+      return true;
+    }
+    if (current.count >= WS_RATE_LIMIT_MAX_PACKETS) {
+      return false;
+    }
+    current.count += 1;
+    return true;
   }
 
   private async authenticate(client: ChatSocket): Promise<SocketIdentity> {
@@ -478,13 +585,26 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
   private async isSessionActive(
     client: ChatSocket,
     identity: SocketIdentity | ChatSocket['data'] = client.data,
+    useCache = false,
   ): Promise<boolean> {
     const userId = 'sub' in identity ? identity.sub : identity.userId;
     const sessionId = identity.sessionId;
     const tokenExpiresAt = 'exp' in identity ? identity.exp * 1000 : identity.tokenExpiresAt;
     if (!sessionId) return false;
-    const now = new Date();
-    if (tokenExpiresAt <= now.getTime()) return false;
+    const nowMs = Date.now();
+    if (tokenExpiresAt <= nowMs) {
+      this.sessionActiveCache.delete(sessionId);
+      return false;
+    }
+
+    if (useCache) {
+      const cached = this.sessionActiveCache.get(sessionId);
+      if (cached && cached.expiresAt > nowMs) {
+        return cached.active;
+      }
+    }
+
+    const now = new Date(nowMs);
     const session = await this.prisma.session.findFirst({
       select: { id: true },
       where: {
@@ -496,8 +616,14 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
       },
     });
 
-    if (!session) return false;
+    const active =
+      Boolean(session) &&
+      (await this.rbacService.hasAnyPermission(userId, SOCKET_REQUIRED_PERMISSIONS));
+    this.sessionActiveCache.set(sessionId, {
+      active,
+      expiresAt: Math.min(tokenExpiresAt, nowMs + SESSION_CACHE_TTL_MS),
+    });
 
-    return this.rbacService.hasAnyPermission(userId, SOCKET_REQUIRED_PERMISSIONS);
+    return active;
   }
 }

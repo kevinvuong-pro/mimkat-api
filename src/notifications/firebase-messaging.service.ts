@@ -1,5 +1,5 @@
 import { ConfigService } from '@nestjs/config';
-import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { Logger, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { cert, getApps, type App, initializeApp } from 'firebase-admin/app';
 import { getMessaging, type Message, type Messaging } from 'firebase-admin/messaging';
 
@@ -12,11 +12,28 @@ interface FirebaseServiceAccount {
 @Injectable()
 export class FirebaseMessagingService {
   private app?: App;
+  private loggedPartialConfigWarning = false;
+  private readonly logger = new Logger(FirebaseMessagingService.name);
 
   constructor(private readonly configService: ConfigService) {}
 
   isConfigured(): boolean {
-    return Boolean(this.getServiceAccount());
+    const projectId = this.configService.get<string>('FIREBASE_PROJECT_ID');
+    const privateKey = this.configService.get<string>('FIREBASE_PRIVATE_KEY');
+    const clientEmail = this.configService.get<string>('FIREBASE_CLIENT_EMAIL');
+
+    if (!projectId && !clientEmail && !privateKey) return false;
+    if (!projectId || !clientEmail || !privateKey) {
+      if (!this.loggedPartialConfigWarning) {
+        this.loggedPartialConfigWarning = true;
+        this.logger.warn(
+          'Firebase Cloud Messaging is partially configured; FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, and FIREBASE_PRIVATE_KEY must all be set.',
+        );
+      }
+      return false;
+    }
+
+    return true;
   }
 
   send(message: Message): Promise<string> {
