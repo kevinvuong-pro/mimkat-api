@@ -1,4 +1,4 @@
-import { ArgumentsHost, HttpException, HttpStatus, Logger } from '@nestjs/common';
+import { Logger, HttpStatus, ArgumentsHost, HttpException } from '@nestjs/common';
 
 import { HttpExceptionFilter, sanitizeUrlForLogging } from '@/common/filters/http-exception.filter';
 
@@ -27,8 +27,8 @@ describe('HttpExceptionFilter', () => {
     const host = {
       getType: () => 'http',
       switchToHttp: () => ({
-        getRequest: () => ({ method: 'GET', url: '/verification/email?token=top-secret' }),
         getResponse: () => ({ status }),
+        getRequest: () => ({ method: 'GET', url: '/verification/email?token=top-secret' }),
       }),
     } as unknown as ArgumentsHost;
 
@@ -56,8 +56,8 @@ describe('HttpExceptionFilter', () => {
     const host = {
       getType: () => 'http',
       switchToHttp: () => ({
-        getRequest: () => ({ method: 'POST', url: '/auth/login' }),
         getResponse: () => ({ status }),
+        getRequest: () => ({ method: 'POST', url: '/auth/login' }),
       }),
     } as unknown as ArgumentsHost;
 

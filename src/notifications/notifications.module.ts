@@ -12,8 +12,8 @@ import { NotificationsService } from '@/notifications/notifications.service';
 import { FirebaseMessagingService } from '@/notifications/firebase-messaging.service';
 
 @Module({
+  providers: [NotificationsService, FirebaseMessagingService],
   imports: [ChatModule, RbacModule, ConfigModule, PrismaModule],
   controllers: [NotificationsController, AdminNotificationsController],
-  providers: [NotificationsService, FirebaseMessagingService],
 })
 export class NotificationsModule {}

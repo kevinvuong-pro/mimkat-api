@@ -268,8 +268,8 @@ export class ChatService {
     await this.requireManagedGroup(userId, conversationId);
     const updated = await this.prisma.conversation.update({
       data: { title: title.trim() },
-      where: { id: conversationId },
       include: CONVERSATION_INCLUDE,
+      where: { id: conversationId },
     });
     return this.resolveConversationAvatars(updated);
   }
@@ -300,8 +300,8 @@ export class ChatService {
 
     const remainingMemberIds = await this.prisma.$transaction(async (tx) => {
       const members = await tx.conversationMember.findMany({
-        where: { conversationId },
         select: { userId: true },
+        where: { conversationId },
       });
       if (!members.some((member) => member.userId === memberId)) {
         throw new NotFoundException('Member not found in this group');
@@ -474,8 +474,8 @@ export class ChatService {
 
   private async getGroup(conversationId: string) {
     const conversation = await this.prisma.conversation.findFirst({
-      where: { id: conversationId, type: ConversationType.GROUP },
       include: CONVERSATION_INCLUDE,
+      where: { id: conversationId, type: ConversationType.GROUP },
     });
 
     if (!conversation) throw new NotFoundException('Group conversation not found');

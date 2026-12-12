@@ -122,8 +122,8 @@ describe('ChatService', () => {
       where: { OR: Array<Record<string, unknown>> };
     };
     expect(findManyArg.where.OR).toEqual([
-      { fullName: { contains: 'alice@example.com', mode: 'insensitive' } },
-      { username: { contains: 'alice@example.com', mode: 'insensitive' } },
+      { fullName: { mode: 'insensitive', contains: 'alice@example.com' } },
+      { username: { mode: 'insensitive', contains: 'alice@example.com' } },
     ]);
   });
 });

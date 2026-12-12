@@ -6,19 +6,19 @@ import { VerificationService } from '@/verification/verification.service';
 
 describe('VerificationService', () => {
   const prisma = {
-    user: {
-      update: jest.fn(),
-      updateMany: jest.fn(),
-      findUnique: jest.fn(),
-    },
+    $transaction: jest.fn(),
     session: {
       deleteMany: jest.fn(),
     },
-    $transaction: jest.fn(),
+    user: {
+      update: jest.fn(),
+      findUnique: jest.fn(),
+      updateMany: jest.fn(),
+    },
   };
   const mailQueueService = {
-    enqueuePasswordResetEmail: jest.fn(),
     enqueueVerificationEmail: jest.fn(),
+    enqueuePasswordResetEmail: jest.fn(),
   };
   let service: VerificationService;
 

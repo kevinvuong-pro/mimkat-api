@@ -380,7 +380,7 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
 
     const sanitizedDescription =
       (payload.kind === 'offer' || payload.kind === 'answer') && payload.description
-        ? { type: payload.description.type, sdp: payload.description.sdp }
+        ? { sdp: payload.description.sdp, type: payload.description.type }
         : undefined;
     const sanitizedCandidate =
       payload.kind === 'ice-candidate' && payload.candidate

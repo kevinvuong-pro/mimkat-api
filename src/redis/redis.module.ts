@@ -4,7 +4,7 @@ import { RedisService } from '@/redis/redis.service';
 
 @Global()
 @Module({
-  providers: [RedisService],
   exports: [RedisService],
+  providers: [RedisService],
 })
 export class RedisModule {}

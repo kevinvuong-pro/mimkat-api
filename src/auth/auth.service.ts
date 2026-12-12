@@ -123,8 +123,8 @@ export class AuthService {
           id: string;
           userId: string;
           expiresAt: Date;
-          refreshTokenHash: string;
           absoluteExpiresAt: Date;
+          refreshTokenHash: string;
           user: { isActive: boolean };
         };
       }

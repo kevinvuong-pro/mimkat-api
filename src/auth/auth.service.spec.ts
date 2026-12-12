@@ -17,9 +17,9 @@ describe('AuthService', () => {
       findUnique: jest.fn(),
     },
     session: {
+      deleteMany: jest.fn(),
       findUnique: jest.fn(),
       updateMany: jest.fn(),
-      deleteMany: jest.fn(),
     },
   };
   const jwtService = {
@@ -39,7 +39,7 @@ describe('AuthService', () => {
       providers: [
         AuthService,
         { useValue: prisma, provide: PrismaService },
-        { useValue: jwtService, provide: JwtService },
+        { provide: JwtService, useValue: jwtService },
         { provide: MailQueueService, useValue: mailQueueService },
       ],
     }).compile();
@@ -103,10 +103,10 @@ describe('AuthService', () => {
     prisma.session.findUnique.mockResolvedValue({
       id: 'session-1',
       userId: 'user-1',
+      user: { isActive: true },
       refreshTokenHash: currentHash,
       expiresAt: new Date(Date.now() + 60_000),
       absoluteExpiresAt: new Date(Date.now() + 120_000),
-      user: { isActive: true },
     });
     prisma.session.deleteMany.mockResolvedValue({ count: 1 });
 

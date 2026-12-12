@@ -1,6 +1,6 @@
 import { ConfigService } from '@nestjs/config';
-import { Logger, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { cert, getApps, type App, initializeApp } from 'firebase-admin/app';
+import { Logger, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { getMessaging, type Message, type Messaging } from 'firebase-admin/messaging';
 
 interface FirebaseServiceAccount {

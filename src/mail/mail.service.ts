@@ -9,7 +9,7 @@ export class MailService implements OnModuleDestroy {
   private readonly logger = new Logger(MailService.name);
 
   constructor(private readonly configService: ConfigService) {
-    const rawPort = this.configService.get<string | number>('MAIL_PORT');
+    const rawPort = this.configService.get<number | string>('MAIL_PORT');
     const parsedPort = rawPort !== undefined && rawPort !== '' ? Number(rawPort) : 587;
     const port = Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : 587;
     const secureEnv = this.configService.get<string>('MAIL_SECURE');

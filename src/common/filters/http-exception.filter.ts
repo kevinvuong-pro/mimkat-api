@@ -102,8 +102,8 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const errorResponse: ErrorResponse = {
       error,
       message,
-      success: false,
       path: safeUrl,
+      success: false,
       statusCode: status,
       timestamp: new Date().toISOString(),
     };

@@ -11,7 +11,7 @@ import { PresenceService } from '@/chat/presence.service';
 @Module({
   controllers: [ChatController],
   exports: [ChatService, ChatGateway, PresenceService],
-  imports: [RbacModule, ConfigModule, JwtModule.register({})],
   providers: [ChatGateway, ChatService, PresenceService],
+  imports: [RbacModule, ConfigModule, JwtModule.register({})],
 })
 export class ChatModule {}

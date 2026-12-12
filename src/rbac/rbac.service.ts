@@ -234,8 +234,8 @@ export class RbacService {
           id: true,
           email: true,
           avatar: true,
-          isActive: true,
           fullName: true,
+          isActive: true,
           username: true,
           roles: { select: { role: { select: { id: true, name: true, isSystem: true } } } },
         },
@@ -434,8 +434,8 @@ export class RbacService {
       'assign_roles',
       async (transaction, actorGrants) => {
         const userExists = await transaction.user.findUnique({
-          select: { id: true, isActive: true },
           where: { id: userId },
+          select: { id: true, isActive: true },
         });
         if (!userExists) throw new NotFoundException('User not found');
 

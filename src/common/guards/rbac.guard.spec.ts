@@ -33,7 +33,7 @@ describe('RbacGuard', () => {
   });
 
   it('rejects unauthenticated requests when permission is required', async () => {
-    reflector.getAllAndOverride.mockReturnValue({ resource: 'roles', action: 'read' });
+    reflector.getAllAndOverride.mockReturnValue({ action: 'read', resource: 'roles' });
 
     await expect(guard.canActivate(createContext(undefined))).rejects.toBeInstanceOf(
       ForbiddenException,
@@ -41,7 +41,7 @@ describe('RbacGuard', () => {
   });
 
   it('allows access when user has required permission and denies otherwise', async () => {
-    reflector.getAllAndOverride.mockReturnValue({ resource: 'roles', action: 'read' });
+    reflector.getAllAndOverride.mockReturnValue({ action: 'read', resource: 'roles' });
     rbacService.hasPermission.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
 
     await expect(guard.canActivate(createContext({ id: 'user-1' }))).resolves.toBe(true);
