@@ -23,10 +23,13 @@ describe('FirebaseMessagingService', () => {
     expect(service.isConfigured()).toBe(true);
   });
 
-  it('rejects a partial service-account configuration', () => {
+  it('reports not configured and rejects send on partial service-account configuration', async () => {
     values.FIREBASE_PROJECT_ID = 'mimkat-project';
 
-    expect(() => service.isConfigured()).toThrow(
+    expect(service.isConfigured()).toBe(false);
+    await expect(
+      Promise.resolve().then(() => service.send({ token: 'device-token' })),
+    ).rejects.toThrow(
       'FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, and FIREBASE_PRIVATE_KEY must all be configured',
     );
   });

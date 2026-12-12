@@ -2,6 +2,8 @@
 
 Tài liệu này hướng dẫn cách lấy các biến môi trường cần thiết cho dự án mimkat-api.
 
+> **Startup Validation (`src/config/env.validation.ts`):** Ngoại trừ khi `NODE_ENV=test`, ứng dụng sẽ kiểm tra ngay lúc khởi động và fail-fast nếu thiếu bất kỳ biến bắt buộc nào trong nhóm: `DATABASE_URL`, `JWT_SECRET`, `JWT_REFRESH_SECRET`, `REDIS_URL`.
+
 ## 1. Google OAuth
 
 ### GOOGLE_CLIENT_ID và GOOGLE_CLIENT_SECRET
@@ -661,7 +663,8 @@ GOOGLE_CALLBACK_URL="http://localhost:3000/auth/google/callback"
 
 # Email
 MAIL_PORT=587
-MAIL_SECURE=
+# Optional: omit to auto-detect (true for port 465, false otherwise)
+# MAIL_SECURE=true
 MAIL_HOST="smtp.gmail.com"
 MAIL_FROM="noreply@mimkat.com"
 MAIL_USER="your-email@gmail.com"

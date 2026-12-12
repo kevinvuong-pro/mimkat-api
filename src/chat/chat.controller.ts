@@ -8,6 +8,7 @@ import {
   Delete,
   UseGuards,
   Controller,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 
 import { ChatGateway } from '@/chat/chat.gateway';
@@ -16,7 +17,6 @@ import { RbacGuard } from '@/common/guards/rbac.guard';
 import { ConversationType } from '@/generated/prisma/client';
 import { getPaginationParams } from '@/common/utils/pagination.util';
 import { SendChatMessageDto } from '@/chat/dto/send-chat-message.dto';
-import { ChatEvents, ChatMessageSentEvent } from '@/common/events/chat-events';
 import { AddConversationMembersDto } from '@/chat/dto/add-conversation-members.dto';
 import { CreateGroupConversationDto } from '@/chat/dto/create-group-conversation.dto';
 import { UpdateGroupConversationDto } from '@/chat/dto/update-group-conversation.dto';
@@ -42,11 +42,10 @@ export class ChatController {
   ) {
     const conversationType =
       type === ConversationType.GROUP || type === ConversationType.DIRECT ? type : undefined;
-    return this.chatService.listConversations(
-      user.id,
-      getPaginationParams(Number(page), Number(limit)),
-      { search, type: conversationType },
-    );
+    return this.chatService.listConversations(user.id, getPaginationParams(page, limit), {
+      search,
+      type: conversationType,
+    });
   }
 
   @Get('users')
@@ -57,11 +56,7 @@ export class ChatController {
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ) {
-    return this.chatService.searchUsers(
-      user.id,
-      search,
-      getPaginationParams(Number(page), Number(limit)),
-    );
+    return this.chatService.searchUsers(user.id, search, getPaginationParams(page, limit));
   }
 
   @Get('ice-servers')
@@ -106,7 +101,7 @@ export class ChatController {
   @RequirePermission('chat', 'manage_groups')
   async updateGroupConversation(
     @CurrentUser() user: UserPayload,
-    @Param('conversationId') conversationId: string,
+    @Param('conversationId', new ParseUUIDPipe({ version: '4' })) conversationId: string,
     @Body() dto: UpdateGroupConversationDto,
   ) {
     const conversation = await this.chatService.updateGroupConversation(
@@ -125,7 +120,7 @@ export class ChatController {
   @RequirePermission('chat', 'manage_groups')
   async addMembers(
     @CurrentUser() user: UserPayload,
-    @Param('conversationId') conversationId: string,
+    @Param('conversationId', new ParseUUIDPipe({ version: '4' })) conversationId: string,
     @Body() dto: AddConversationMembersDto,
   ) {
     const { conversation, addedMemberIds, existingMemberIds } = await this.chatService.addMembers(
@@ -146,8 +141,8 @@ export class ChatController {
   @RequirePermission('chat', 'manage_groups')
   async removeMember(
     @CurrentUser() user: UserPayload,
-    @Param('conversationId') conversationId: string,
-    @Param('memberId') memberId: string,
+    @Param('conversationId', new ParseUUIDPipe({ version: '4' })) conversationId: string,
+    @Param('memberId', new ParseUUIDPipe({ version: '4' })) memberId: string,
   ) {
     const { remainingMemberIds, ...result } = await this.chatService.removeMember(
       user.id,
@@ -165,7 +160,7 @@ export class ChatController {
   @RequirePermission('chat', 'manage_groups')
   async deleteGroupConversation(
     @CurrentUser() user: UserPayload,
-    @Param('conversationId') conversationId: string,
+    @Param('conversationId', new ParseUUIDPipe({ version: '4' })) conversationId: string,
   ) {
     const { memberIds, ...result } = await this.chatService.deleteGroupConversation(
       user.id,
@@ -179,22 +174,18 @@ export class ChatController {
   @RequirePermission('chat', 'read')
   listMessages(
     @CurrentUser() user: UserPayload,
-    @Param('conversationId') conversationId: string,
+    @Param('conversationId', new ParseUUIDPipe({ version: '4' })) conversationId: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ) {
-    return this.chatService.listMessages(
-      user.id,
-      conversationId,
-      getPaginationParams(Number(page), Number(limit)),
-    );
+    return this.chatService.listMessages(user.id, conversationId, getPaginationParams(page, limit));
   }
 
   @Post('conversations/:conversationId/messages')
   @RequirePermission('chat', 'send')
   async sendMessage(
     @CurrentUser() user: UserPayload,
-    @Param('conversationId') conversationId: string,
+    @Param('conversationId', new ParseUUIDPipe({ version: '4' })) conversationId: string,
     @Body() dto: SendChatMessageDto,
   ) {
     const { message, memberUnreadCounts } = await this.chatService.sendMessage(
@@ -202,14 +193,12 @@ export class ChatController {
       conversationId,
       dto.content,
     );
-    await this.chatGateway.publishMessageNew(message, memberUnreadCounts);
-    ChatEvents.emit(ChatMessageSentEvent, {
+    await this.chatGateway.dispatchMessageSent(
+      user.id,
       conversationId,
-      senderId: user.id,
-      messageId: message.id,
-      createdAt: message.createdAt,
-      memberIds: memberUnreadCounts.map(({ userId }) => userId),
-    });
+      message,
+      memberUnreadCounts,
+    );
     return message;
   }
 
@@ -217,7 +206,7 @@ export class ChatController {
   @RequirePermission('chat', 'read')
   async markConversationRead(
     @CurrentUser() user: UserPayload,
-    @Param('conversationId') conversationId: string,
+    @Param('conversationId', new ParseUUIDPipe({ version: '4' })) conversationId: string,
   ) {
     return this.chatService.markConversationRead(user.id, conversationId);
   }

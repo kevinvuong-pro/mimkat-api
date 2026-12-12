@@ -405,7 +405,7 @@ export class UsersService {
       },
     });
 
-    if (result.count === 0) throw new BadRequestException('Session not found');
+    if (result.count === 0) throw new NotFoundException('Session not found');
 
     SessionEvents.emit(SessionRevokedEvent, { sessionIds: [sessionId] });
   }

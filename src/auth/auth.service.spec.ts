@@ -1,11 +1,14 @@
+import * as bcrypt from 'bcrypt';
 import { JwtService } from '@nestjs/jwt';
 import { Test, TestingModule } from '@nestjs/testing';
+import { UnauthorizedException } from '@nestjs/common';
 
+import { sha256Hex } from '@/common/utils';
 import { AuthService } from '@/auth/auth.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { MailQueueService } from '@/mail/queue/mail-queue.service';
 
-describe('AuthService registration email verification', () => {
+describe('AuthService', () => {
   let authService: AuthService;
   const originalRequireEmailVerification = process.env.ENABLE_SIGNUP_EMAIL_VERIFICATION;
   const prisma = {
@@ -13,6 +16,15 @@ describe('AuthService registration email verification', () => {
       create: jest.fn(),
       findUnique: jest.fn(),
     },
+    session: {
+      deleteMany: jest.fn(),
+      findUnique: jest.fn(),
+      updateMany: jest.fn(),
+    },
+  };
+  const jwtService = {
+    signAsync: jest.fn(),
+    verifyAsync: jest.fn(),
   };
   const mailQueueService = {
     enqueueVerificationEmail: jest.fn(),
@@ -27,7 +39,7 @@ describe('AuthService registration email verification', () => {
       providers: [
         AuthService,
         { useValue: prisma, provide: PrismaService },
-        { useValue: {}, provide: JwtService },
+        { provide: JwtService, useValue: jwtService },
         { provide: MailQueueService, useValue: mailQueueService },
       ],
     }).compile();
@@ -83,5 +95,32 @@ describe('AuthService registration email verification', () => {
     expect(createdUserData).not.toHaveProperty('verificationTokenDigest');
     expect(createdUserData).not.toHaveProperty('verificationTokenExpiry');
     expect(mailQueueService.enqueueVerificationEmail).not.toHaveBeenCalled();
+  });
+
+  it('revokes session when a rotated refresh token is replayed sequentially', async () => {
+    const currentHash = await bcrypt.hash(sha256Hex('newer-refresh-token'), 4);
+    jwtService.verifyAsync.mockResolvedValue({ sub: 'user-1', sessionId: 'session-1' });
+    prisma.session.findUnique.mockResolvedValue({
+      id: 'session-1',
+      userId: 'user-1',
+      user: { isActive: true },
+      refreshTokenHash: currentHash,
+      expiresAt: new Date(Date.now() + 60_000),
+      absoluteExpiresAt: new Date(Date.now() + 120_000),
+    });
+    prisma.session.deleteMany.mockResolvedValue({ count: 1 });
+
+    await expect(authService.refreshTokens('old-replayed-refresh-token')).rejects.toThrow(
+      new UnauthorizedException('Refresh token reuse detected'),
+    );
+    expect(prisma.session.deleteMany).toHaveBeenCalledWith({ where: { id: 'session-1' } });
+  });
+
+  it('revokes current session on logout even when refreshToken is omitted', async () => {
+    prisma.session.deleteMany.mockResolvedValue({ count: 1 });
+
+    await authService.logout('user-1', 'session-1');
+
+    expect(prisma.session.deleteMany).toHaveBeenCalledWith({ where: { id: 'session-1' } });
   });
 });

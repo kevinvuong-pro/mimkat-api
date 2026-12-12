@@ -14,13 +14,26 @@ API xác thực email người dùng khi đăng ký tài khoản yêu cầu xác
 
 Xác thực email của người dùng thông qua token được gửi qua email. Token được hash và lưu trữ an toàn trong database.
 
-**Endpoint**: `GET /verification/email`
+**Primary Endpoint**: `POST /verification/email` (khuyến nghị — tránh lộ token trên URL/log)
+**Legacy Alias**: `GET /verification/email?token=...` (giữ tương thích ngược; `HttpExceptionFilter` tự động redact `token` trong log/error path)
 
 **Authentication**: Không yêu cầu (Public)
 
-**Rate Limit**: Global default — 100 requests / phút
+**Rate Limit**: 15 requests / 15 phút (áp dụng cho cả `POST` và `GET`)
 
-#### Query Parameters
+#### Request Body (`POST /verification/email`)
+
+```json
+{
+  "token": "a1b2c3d4e5f6..."
+}
+```
+
+| Field | Type   | Required | Description                            |
+| ----- | ------ | -------- | -------------------------------------- |
+| token | string | Yes      | Token xác thực (64 ký tự hex) từ email |
+
+#### Query Parameters (Legacy `GET /verification/email`)
 
 | Parameter | Type   | Required | Description                            |
 | --------- | ------ | -------- | -------------------------------------- |
@@ -34,7 +47,7 @@ Xác thực email của người dùng thông qua token được gửi qua email
 {
   "success": true,
   "statusCode": 200,
-  "message": "Data retrieved successfully",
+  "message": "Resource created successfully",
   "data": null,
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/verification/email"
@@ -56,16 +69,12 @@ Xác thực email của người dùng thông qua token được gửi qua email
 }
 ```
 
-#### URL Example
-
-```
-http://localhost:3000/verification/email?token=a1b2c3d4e5f6...
-```
-
 #### cURL Example
 
 ```bash
-curl -X GET "http://localhost:3000/verification/email?token=YOUR_VERIFICATION_TOKEN"
+curl -X POST "http://localhost:3000/verification/email" \
+  -H "Content-Type: application/json" \
+  -d '{"token": "YOUR_VERIFICATION_TOKEN"}'
 ```
 
 #### Notes
@@ -73,8 +82,8 @@ curl -X GET "http://localhost:3000/verification/email?token=YOUR_VERIFICATION_TO
 - Token được tạo bằng `crypto.randomBytes(32).toString('hex')` (64 ký tự hex)
 - SHA-256 digest của token được lưu trong database để tra cứu
 - Token có hiệu lực 48 giờ (2880 phút)
+- Chỉ áp dụng cho tài khoản đang hoạt động (`isActive = true`) và chưa xác thực (`isEmailVerified = false`)
 - Sau khi xác thực thành công, `isEmailVerified = true` và digest cùng thời hạn token bị xóa
-- Email đã xác thực không thể xác thực lại (check `isEmailVerified = false` trong query)
 - **Security**: Chỉ SHA-256 digest của token được lưu; token ngẫu nhiên có entropy cao và được so khớp qua digest.
 
 ### Business Logic

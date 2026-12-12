@@ -2,7 +2,7 @@ import { FileValidator } from '@nestjs/common';
 
 export interface FileSizeByTypeValidatorOptions {
   defaultMaxSize: number;
-  maxSizeByType: {
+  maxSizeByType?: {
     [mimeType: string]: number;
   };
 }
@@ -30,7 +30,7 @@ export class FileSizeByTypeValidator extends FileValidator<FileSizeByTypeValidat
     const { maxSizeByType, defaultMaxSize } = this.validationOptions;
 
     // Check if there's a specific limit for this MIME type
-    if (maxSizeByType[file.mimetype]) return maxSizeByType[file.mimetype];
+    if (maxSizeByType?.[file.mimetype]) return maxSizeByType[file.mimetype];
 
     // Return default max size
     return defaultMaxSize;

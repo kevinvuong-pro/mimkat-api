@@ -4,7 +4,6 @@ import { INestApplication } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 
 import { AppModule } from '@/app.module';
-import { HttpExceptionFilter } from '@/common/filters';
 import { PrismaService } from '@/prisma/prisma.service';
 import { ResponseInterceptor } from '@/common/interceptors';
 
@@ -17,7 +16,6 @@ describe('AppController (e2e)', () => {
     }).compile();
 
     app = moduleFixture.createNestApplication();
-    app.useGlobalFilters(new HttpExceptionFilter());
     app.useGlobalInterceptors(new ResponseInterceptor());
     await app.init();
   });

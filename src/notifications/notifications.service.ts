@@ -29,6 +29,7 @@ const MAX_BATCHES_PER_RUN = 20;
 const MAX_DELIVERY_ATTEMPTS = 5;
 const DELIVERY_BATCH_SIZE = 100;
 const DELIVERY_CONCURRENCY = 10;
+const BROADCAST_CHUNK_SIZE = 500;
 const INVALID_FCM_TOKEN_ERROR_CODES = new Set([
   'messaging/registration-token-not-registered',
   'messaging/invalid-registration-token',
@@ -87,7 +88,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     ]);
     if (!message || !recipientIds.length) return;
 
-    const senderName = message.sender.fullName || message.sender.username || 'Nguoi dung';
+    const senderName = message.sender.fullName || message.sender.username || 'User';
     const preview =
       message.content.length > 200 ? message.content.slice(0, 200) + '...' : message.content;
 
@@ -192,18 +193,21 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   ) {
     const invalidTokenIds: string[] = [];
 
-    await Promise.allSettled(
-      tokens.map(async ({ token, userId, id: tokenId }) => {
-        try {
-          await this.firebaseMessaging.send(buildMessage(token));
-        } catch (error) {
-          if (this.isInvalidFcmTokenError(this.getErrorCode(error))) {
-            invalidTokenIds.push(tokenId);
+    for (let i = 0; i < tokens.length; i += DELIVERY_CONCURRENCY) {
+      const chunk = tokens.slice(i, i + DELIVERY_CONCURRENCY);
+      await Promise.allSettled(
+        chunk.map(async ({ token, userId, id: tokenId }) => {
+          try {
+            await this.firebaseMessaging.send(buildMessage(token));
+          } catch (error) {
+            if (this.isInvalidFcmTokenError(this.getErrorCode(error))) {
+              invalidTokenIds.push(tokenId);
+            }
+            this.logger.warn(`${logPrefix}${userId}: ${this.getErrorMessage(error, token)}`);
           }
-          this.logger.warn(logPrefix + userId, error);
-        }
-      }),
-    );
+        }),
+      );
+    }
 
     if (invalidTokenIds.length) {
       await this.prisma.fcmToken
@@ -211,7 +215,9 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
           data: { revokedAt: new Date() },
           where: { id: { in: invalidTokenIds } },
         })
-        .catch(() => undefined);
+        .catch((error: unknown) => {
+          this.logger.error('Failed to revoke invalid FCM tokens', error);
+        });
     }
   }
 
@@ -331,11 +337,6 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException('At least one recipient is required');
     }
 
-    const tokens = await this.prisma.fcmToken.findMany({
-      select: { id: true, userId: true },
-      where: this.buildActiveFcmTokenWhere(sendToAll ? { not: actorId } : { in: userIds }),
-    });
-
     let recipients: { id: string }[];
 
     if (sendToAll) {
@@ -355,74 +356,84 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
 
     if (!recipients.length) return { created: 0 };
 
-    const allowedRecipientIds = new Set(
-      await this.rbacService.filterUserIdsWithPermission(
-        recipients.map(({ id }) => id),
+    let totalCreated = 0;
+
+    for (let i = 0; i < recipients.length; i += BROADCAST_CHUNK_SIZE) {
+      const chunkIds = recipients.slice(i, i + BROADCAST_CHUNK_SIZE).map(({ id }) => id);
+      const allowedChunkIds = await this.rbacService.filterUserIdsWithPermission(
+        chunkIds,
         'notifications',
         'read',
-      ),
-    );
-    recipients = recipients.filter(({ id }) => allowedRecipientIds.has(id));
-
-    if (!recipients.length) return { created: 0 };
-
-    const tokensByUser = new Map<string, { id: string }[]>();
-    for (const token of tokens) {
-      const userTokens = tokensByUser.get(token.userId) ?? [];
-      userTokens.push({ id: token.id });
-      tokensByUser.set(token.userId, userTokens);
-    }
-
-    const records = await this.prisma.$transaction(async (transaction) => {
-      const notifications = await transaction.notification.createManyAndReturn({
-        select: {
-          id: true,
-          url: true,
-          body: true,
-          type: true,
-          title: true,
-          userId: true,
-          createdAt: true,
-        },
-        data: recipients.map(({ id: userId }) => ({
-          userId,
-          actorId,
-          url: dto.url,
-          body: dto.body,
-          type: dto.type,
-          title: dto.title,
-          metadata: dto.metadata,
-        })),
-      });
-      const deliveries = notifications.flatMap(({ userId, id: notificationId }) =>
-        (tokensByUser.get(userId) ?? []).map(({ id: fcmTokenId }) => ({
-          fcmTokenId,
-          notificationId,
-        })),
       );
-      if (deliveries.length) {
-        await transaction.notificationDelivery.createMany({ data: deliveries });
+      if (!allowedChunkIds.length) continue;
+
+      const tokens = await this.prisma.fcmToken.findMany({
+        select: { id: true, userId: true },
+        where: this.buildActiveFcmTokenWhere({ in: allowedChunkIds }),
+      });
+
+      const tokensByUser = new Map<string, { id: string }[]>();
+      for (const token of tokens) {
+        const userTokens = tokensByUser.get(token.userId) ?? [];
+        userTokens.push({ id: token.id });
+        tokensByUser.set(token.userId, userTokens);
       }
 
-      return notifications;
-    });
+      const records = await this.prisma.$transaction(async (transaction) => {
+        const notifications = await transaction.notification.createManyAndReturn({
+          select: {
+            id: true,
+            url: true,
+            body: true,
+            type: true,
+            title: true,
+            userId: true,
+            createdAt: true,
+          },
+          data: allowedChunkIds.map((userId) => ({
+            userId,
+            actorId,
+            url: dto.url,
+            body: dto.body,
+            type: dto.type,
+            title: dto.title,
+            metadata: dto.metadata,
+          })),
+        });
+        const deliveries = notifications.flatMap(({ userId, id: notificationId }) =>
+          (tokensByUser.get(userId) ?? []).map(({ id: fcmTokenId }) => ({
+            fcmTokenId,
+            notificationId,
+          })),
+        );
+        if (deliveries.length) {
+          await transaction.notificationDelivery.createMany({ data: deliveries });
+        }
 
-    // Thong bao realtime toi moi nguoi nhan (da kiem tra quyen notifications/read o tren)
-    for (const notification of records) {
-      this.chatGateway.notifyUser(notification.userId, 'notification:new', {
-        id: notification.id,
-        url: notification.url,
-        body: notification.body,
-        type: notification.type,
-        title: notification.title,
-        createdAt: notification.createdAt,
+        return notifications;
+      });
+
+      totalCreated += records.length;
+
+      for (const notification of records) {
+        this.chatGateway.notifyUser(notification.userId, 'notification:new', {
+          id: notification.id,
+          url: notification.url,
+          body: notification.body,
+          type: notification.type,
+          title: notification.title,
+          createdAt: notification.createdAt,
+        });
+      }
+    }
+
+    if (totalCreated > 0) {
+      void this.processDueDeliveries().catch((error: unknown) => {
+        this.logger.error('Failed to start notification delivery processing', error);
       });
     }
 
-    void this.processDueDeliveries().catch((error: unknown) => {
-      this.logger.error('Failed to start notification delivery processing', error);
-    });
-    return { created: records.length };
+    return { created: totalCreated };
   }
 
   @Cron(CronExpression.EVERY_MINUTE)

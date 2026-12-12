@@ -6,9 +6,9 @@ import {
   MAIL_QUEUE_NAME,
   SEND_VERIFICATION_EMAIL_JOB,
   SEND_PASSWORD_RESET_EMAIL_JOB,
-} from './mail-queue.constants';
+} from '@/mail/queue/mail-queue.constants';
 import { MailService } from '@/mail/mail.service';
-import { type MailJobData } from './mail-queue.types';
+import { type MailJobData } from '@/mail/queue/mail-queue.types';
 
 @Injectable()
 @Processor(MAIL_QUEUE_NAME)

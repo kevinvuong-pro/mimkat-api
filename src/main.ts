@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import helmet from 'helmet';
 import compression from 'compression';
 import { NestFactory } from '@nestjs/core';

@@ -15,6 +15,7 @@ export class ImageProcessingService {
   private readonly MAX_PIXELS = 4096 * 4096;
   private readonly logger = new Logger(ImageProcessingService.name);
   private readonly ALLOWED_MIMETYPES = ['image/gif', 'image/png', 'image/jpeg', 'image/webp'];
+  private readonly ALLOWED_FORMATS = new Set(['gif', 'png', 'jpeg', 'webp']);
 
   async processImage(file: Express.Multer.File): Promise<ProcessedImage> {
     // Validate mimetype
@@ -28,6 +29,12 @@ export class ImageProcessingService {
         animated: true,
         limitInputPixels: this.MAX_PIXELS,
       }).metadata();
+
+      if (!metadata.format || !this.ALLOWED_FORMATS.has(metadata.format)) {
+        throw new BadRequestException(
+          'Invalid file type. Only JPG, PNG, WebP, and GIF are allowed.',
+        );
+      }
 
       const pages = metadata.pages ?? 1;
       const frameWidth = metadata.width;
@@ -59,7 +66,7 @@ export class ImageProcessingService {
       let sharpInstance = sharp(file.buffer, {
         animated: true,
         limitInputPixels: this.MAX_PIXELS,
-      });
+      }).rotate();
 
       if (frameWidth > this.MAX_DIMENSION || frameHeight > this.MAX_DIMENSION) {
         sharpInstance = sharpInstance.resize(this.MAX_DIMENSION, this.MAX_DIMENSION, {

@@ -99,7 +99,6 @@ export class ChatService {
                         OR: [
                           { fullName: { contains: query, mode: 'insensitive' as const } },
                           { username: { contains: query, mode: 'insensitive' as const } },
-                          { email: { contains: query, mode: 'insensitive' as const } },
                         ],
                       },
                     },
@@ -156,7 +155,6 @@ export class ChatService {
             OR: [
               { fullName: { contains: query, mode: 'insensitive' as const } },
               { username: { contains: query, mode: 'insensitive' as const } },
-              { email: { contains: query, mode: 'insensitive' as const } },
             ],
           }
         : {}),
@@ -270,8 +268,8 @@ export class ChatService {
     await this.requireManagedGroup(userId, conversationId);
     const updated = await this.prisma.conversation.update({
       data: { title: title.trim() },
+      include: CONVERSATION_INCLUDE,
       where: { id: conversationId },
-      include: { members: { include: { user: { select: USER_SELECT } } } },
     });
     return this.resolveConversationAvatars(updated);
   }
@@ -295,19 +293,28 @@ export class ChatService {
   }
 
   async removeMember(userId: string, conversationId: string, memberId: string) {
-    const group = await this.requireManagedGroup(userId, conversationId);
+    await this.requireManagedGroup(userId, conversationId);
     if (memberId === userId) {
       throw new BadRequestException('You cannot remove yourself from the group');
     }
-    if (group.members.length <= 1) {
-      throw new BadRequestException('Cannot remove the last member of a group');
-    }
-    await this.prisma.conversationMember.deleteMany({
-      where: { conversationId, userId: memberId },
+
+    const remainingMemberIds = await this.prisma.$transaction(async (tx) => {
+      const members = await tx.conversationMember.findMany({
+        select: { userId: true },
+        where: { conversationId },
+      });
+      if (!members.some((member) => member.userId === memberId)) {
+        throw new NotFoundException('Member not found in this group');
+      }
+      if (members.length <= 1) {
+        throw new BadRequestException('Cannot remove the last member of a group');
+      }
+      await tx.conversationMember.deleteMany({
+        where: { conversationId, userId: memberId },
+      });
+      return members.map(({ userId: id }) => id).filter((id) => id !== memberId);
     });
-    const remainingMemberIds = group.members
-      .map(({ userId: id }) => id)
-      .filter((id) => id !== memberId);
+
     return { memberId, removed: true, conversationId, remainingMemberIds };
   }
 
@@ -364,11 +371,16 @@ export class ChatService {
   }
 
   async sendMessage(userId: string, conversationId: string, content: string) {
-    await this.assertMember(userId, conversationId);
     const text = content.trim();
     if (!text) throw new BadRequestException('Message cannot be empty');
 
     return this.prisma.$transaction(async (tx) => {
+      const membership = await tx.conversationMember.findUnique({
+        select: { conversationId: true },
+        where: { conversationId_userId: { userId, conversationId } },
+      });
+      if (!membership) throw new ForbiddenException('You are not a member of this conversation');
+
       const message = await tx.chatMessage.create({
         include: { sender: { select: USER_SELECT } },
         data: { content: text, conversationId, senderId: userId },
@@ -462,8 +474,8 @@ export class ChatService {
 
   private async getGroup(conversationId: string) {
     const conversation = await this.prisma.conversation.findFirst({
+      include: CONVERSATION_INCLUDE,
       where: { id: conversationId, type: ConversationType.GROUP },
-      include: { members: { include: { user: { select: USER_SELECT } } } },
     });
 
     if (!conversation) throw new NotFoundException('Group conversation not found');

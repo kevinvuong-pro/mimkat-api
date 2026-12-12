@@ -43,15 +43,15 @@ Tạo tài khoản người dùng mới với email và mật khẩu. Khi `ENABL
 }
 ```
 
-| Field    | Type   | Required | Validation         | Description          |
-| -------- | ------ | -------- | ------------------ | -------------------- |
-| email    | string | Yes      | Valid email format | Email của người dùng |
-| password | string | Yes      | 8–72 characters    | Mật khẩu             |
+| Field    | Type   | Required | Validation                                                    | Description          |
+| -------- | ------ | -------- | ------------------------------------------------------------- | -------------------- |
+| email    | string | Yes      | Valid email format                                            | Email của người dùng |
+| password | string | Yes      | 8–72 characters, ≥1 uppercase, ≥1 lowercase, ≥1 number        | Mật khẩu             |
 
 **Password Requirements:**
 
 - Tối thiểu 8 ký tự, tối đa 72 ký tự
-- Không yêu cầu chữ hoa, chữ thường, hoặc số (validation đơn giản cho đăng ký)
+- Phải chứa ít nhất 1 chữ hoa (`A-Z`), 1 chữ thường (`a-z`) và 1 chữ số (`0-9`) (đồng bộ với `ChangePasswordDto` và `ResetPasswordDto`)
 
 #### Response
 
@@ -310,7 +310,7 @@ curl -X POST http://localhost:3000/auth/login \
 Authorization: Bearer {accessToken}
 ```
 
-#### Request Body
+#### Request Body (Optional)
 
 ```json
 {
@@ -318,9 +318,9 @@ Authorization: Bearer {accessToken}
 }
 ```
 
-| Field        | Type   | Required | Description                     |
-| ------------ | ------ | -------- | ------------------------------- |
-| refreshToken | string | Yes      | Refresh token đang lưu ở client |
+| Field        | Type   | Required | Description                                                                                      |
+| ------------ | ------ | -------- | ------------------------------------------------------------------------------------------------ |
+| refreshToken | string | No       | Refresh token đang lưu ở client. Nếu không truyền hoặc không hợp lệ, API sẽ tự thu hồi phiên JWT hiện tại (`user.sessionId`). |
 
 #### Response
 
@@ -338,32 +338,6 @@ Authorization: Bearer {accessToken}
 ```
 
 **Error Responses**
-
-- **400 Bad Request**: Refresh token không được cung cấp
-
-```json
-{
-  "success": false,
-  "statusCode": 400,
-  "message": "Refresh token not provided",
-  "error": "Bad Request",
-  "timestamp": "2025-11-12T10:00:00.000Z",
-  "path": "/auth/logout"
-}
-```
-
-- **400 Bad Request**: Refresh token không hợp lệ
-
-```json
-{
-  "success": false,
-  "statusCode": 400,
-  "message": "Invalid refresh token",
-  "error": "Bad Request",
-  "timestamp": "2025-11-12T10:00:00.000Z",
-  "path": "/auth/logout"
-}
-```
 
 - **401 Unauthorized**: Access token không hợp lệ hoặc hết hạn
 
@@ -627,10 +601,10 @@ curl -X POST http://localhost:3000/auth/refresh \
 | ------------------- | ----------------------------------- |
 | POST /auth/register | 5 requests / 15 phút                |
 | POST /auth/login    | 10 requests / 15 phút               |
-| POST /auth/refresh  | Global default: 100 requests/minute |
+| POST /auth/refresh  | 30 requests / phút                  |
 | POST /auth/logout   | Global default: 100 requests/minute |
 
-**Note**: The global default is 100 requests per 60 seconds. Register and login override it with their endpoint-specific 15-minute limits.
+**Note**: The global default is 100 requests per 60 seconds. Register, login, and refresh override it with stricter endpoint-specific limits.
 
 ### CORS Configuration
 

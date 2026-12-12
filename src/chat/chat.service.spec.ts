@@ -111,4 +111,19 @@ describe('ChatService', () => {
       service.getDirectCallParticipants('outsider-id', 'direct-id'),
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
+
+  it('does not search against user email in searchUsers to prevent email enumeration', async () => {
+    prisma.user.findMany.mockResolvedValue([]);
+    prisma.user.count.mockResolvedValue(0);
+
+    await service.searchUsers('user-1', 'alice@example.com', { page: 1, skip: 0, limit: 20 });
+
+    const findManyArg = prisma.user.findMany.mock.calls[0][0] as {
+      where: { OR: Array<Record<string, unknown>> };
+    };
+    expect(findManyArg.where.OR).toEqual([
+      { fullName: { mode: 'insensitive', contains: 'alice@example.com' } },
+      { username: { mode: 'insensitive', contains: 'alice@example.com' } },
+    ]);
+  });
 });

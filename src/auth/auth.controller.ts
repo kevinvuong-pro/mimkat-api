@@ -49,15 +49,14 @@ export class AuthController {
 
   @Post('logout')
   @HttpCode(HttpStatus.OK)
-  async logout(@CurrentUser() user: UserPayload, @Body() refreshTokenDto: RefreshTokenDto) {
-    const refreshToken = refreshTokenDto.refreshToken;
-
-    await this.authService.logout(user.id, refreshToken);
+  async logout(@CurrentUser() user: UserPayload, @Body() refreshTokenDto?: RefreshTokenDto) {
+    await this.authService.logout(user.id, user.sessionId, refreshTokenDto?.refreshToken);
   }
 
   @Public()
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 30, ttl: 60000 } }) // 30 requests per minute
   async refreshTokens(@Req() req: Request, @Body() refreshTokenDto: RefreshTokenDto) {
     const deviceInfo = DeviceUtil.extractDeviceInfo(req);
 
@@ -83,7 +82,14 @@ export class AuthController {
       .split(';')
       .map((part) => part.trim())
       .find((part) => part.startsWith(`${OAUTH_STATE_COOKIE}=`));
-    const cookieNonce = cookieMatch ? decodeURIComponent(cookieMatch.split('=')[1] ?? '') : '';
+    let cookieNonce = '';
+    if (cookieMatch) {
+      try {
+        cookieNonce = decodeURIComponent(cookieMatch.split('=')[1] ?? '');
+      } catch {
+        cookieNonce = '';
+      }
+    }
 
     res.clearCookie(OAUTH_STATE_COOKIE, {
       httpOnly: true,

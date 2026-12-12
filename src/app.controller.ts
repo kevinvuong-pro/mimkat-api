@@ -1,20 +1,16 @@
-import Redis from 'ioredis';
-import { ConfigService } from '@nestjs/config';
 import { SkipThrottle } from '@nestjs/throttler';
-import { Get, Controller, OnModuleDestroy, ServiceUnavailableException } from '@nestjs/common';
+import { Get, Controller, ServiceUnavailableException } from '@nestjs/common';
 
 import { AppService } from '@/app.service';
 import { Public } from '@/common/decorators';
+import { RedisService } from '@/redis/redis.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { StorageService } from '@/storage/storage.service';
 
 @Controller()
-export class AppController implements OnModuleDestroy {
-  private redis?: Redis;
-  private redisConnection?: Promise<void>;
-
+export class AppController {
   constructor(
-    private readonly config: ConfigService,
+    private readonly redis: RedisService,
     private readonly prisma: PrismaService,
     private readonly appService: AppService,
     private readonly storage: StorageService,
@@ -36,7 +32,7 @@ export class AppController implements OnModuleDestroy {
     const checks = await Promise.allSettled([
       this.prisma.$queryRaw`SELECT 1`,
       this.storage.healthCheck(),
-      this.checkRedis(),
+      this.redis.ping(),
     ]);
     const dependencies = {
       redis: checks[2].status === 'fulfilled',
@@ -52,38 +48,5 @@ export class AppController implements OnModuleDestroy {
     }
 
     return { dependencies, status: 'ok' };
-  }
-
-  private async checkRedis(): Promise<void> {
-    if (!this.redis || this.redis.status === 'end' || this.redis.status === 'close') {
-      this.redis?.disconnect();
-      this.redis = new Redis(this.config.getOrThrow<string>('REDIS_URL'), {
-        lazyConnect: true,
-        connectTimeout: 2000,
-        maxRetriesPerRequest: 1,
-        retryStrategy: () => null,
-      });
-      this.redis.on('error', () => undefined);
-      this.redisConnection = undefined;
-    }
-
-    if (this.redis.status === 'wait') {
-      this.redisConnection ??= this.redis.connect();
-
-      try {
-        await this.redisConnection;
-      } catch (error) {
-        this.redisConnection = undefined;
-        this.redis.disconnect();
-        throw error;
-      }
-    }
-
-    await this.redis.ping();
-  }
-
-  onModuleDestroy(): void {
-    this.redisConnection = undefined;
-    this.redis?.disconnect();
   }
 }

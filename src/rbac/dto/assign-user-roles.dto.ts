@@ -1,8 +1,9 @@
-import { IsArray, IsString, ArrayUnique } from 'class-validator';
+import { IsUUID, IsArray, ArrayUnique, ArrayMaxSize } from 'class-validator';
 
 export class AssignUserRolesDto {
   @IsArray()
+  @ArrayMaxSize(100)
   @ArrayUnique()
-  @IsString({ each: true })
+  @IsUUID('4', { each: true })
   roleIds!: string[];
 }

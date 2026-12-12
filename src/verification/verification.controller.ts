@@ -4,6 +4,7 @@ import { Get, Req, Body, Post, Query, HttpCode, Controller, HttpStatus } from '@
 
 import { Public } from '@/common/decorators';
 import { extractFrontendUrl } from '@/common/utils';
+import { VerifyEmailDto } from '@/verification/dto/verify-email.dto';
 import { ResetPasswordDto } from '@/verification/dto/reset-password.dto';
 import { VerificationService } from '@/verification/verification.service';
 import { ForgotPasswordDto } from '@/verification/dto/forgot-password.dto';
@@ -14,8 +15,17 @@ export class VerificationController {
   constructor(private readonly verificationService: VerificationService) {}
 
   @Public()
+  @Post('email')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 15, ttl: 900000 } }) // 15 requests per 15 minutes
+  async verifyEmailPost(@Body() verifyEmailDto: VerifyEmailDto) {
+    return this.verificationService.verifyEmail(verifyEmailDto.token);
+  }
+
+  @Public()
   @Get('email')
   @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 15, ttl: 900000 } }) // 15 requests per 15 minutes
   async verifyEmail(@Query('token') token: string) {
     return this.verificationService.verifyEmail(token);
   }

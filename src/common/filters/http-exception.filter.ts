@@ -13,10 +13,37 @@ import { ErrorResponse, ValidationError } from '@/common/interfaces';
 type HttpExceptionResponse = { error?: string; message?: string | ValidationError[] };
 
 const CDP_PROBE_PATHS = new Set(['/json', '/json/list', '/json/version', '/json/protocol']);
+const SENSITIVE_QUERY_KEYS = new Set([
+  'token',
+  'code',
+  'password',
+  'accesstoken',
+  'refreshtoken',
+  'access_token',
+  'refresh_token',
+]);
 
 function isCdpProbePath(url: string): boolean {
   const path = url.split('?')[0];
   return CDP_PROBE_PATHS.has(path);
+}
+
+export function sanitizeUrlForLogging(url: string): string {
+  const queryIndex = url.indexOf('?');
+  if (queryIndex === -1) return url;
+
+  const path = url.slice(0, queryIndex);
+  const params = new URLSearchParams(url.slice(queryIndex + 1));
+  let redacted = false;
+
+  for (const key of params.keys()) {
+    if (SENSITIVE_QUERY_KEYS.has(key.toLowerCase())) {
+      params.set(key, '[REDACTED]');
+      redacted = true;
+    }
+  }
+
+  return redacted ? `${path}?${params.toString()}` : url;
 }
 
 @Catch()
@@ -60,20 +87,23 @@ export class HttpExceptionFilter implements ExceptionFilter {
       }
     }
 
+    const safeUrl = sanitizeUrlForLogging(request.url);
     const skipLog = status === HttpStatus.NOT_FOUND && isCdpProbePath(request.url);
 
     if (!skipLog) {
-      this.logger.error(
-        `${request.method} ${request.url} - ${status} - ${message}`,
-        exception instanceof Error ? exception.stack : undefined,
-      );
+      const logLine = `${request.method} ${safeUrl} - ${status} - ${message}`;
+      if (status >= HttpStatus.INTERNAL_SERVER_ERROR) {
+        this.logger.error(logLine, exception instanceof Error ? exception.stack : undefined);
+      } else {
+        this.logger.warn(logLine);
+      }
     }
 
     const errorResponse: ErrorResponse = {
       error,
       message,
+      path: safeUrl,
       success: false,
-      path: request.url,
       statusCode: status,
       timestamp: new Date().toISOString(),
     };

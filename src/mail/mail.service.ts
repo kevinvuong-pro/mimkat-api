@@ -9,9 +9,13 @@ export class MailService implements OnModuleDestroy {
   private readonly logger = new Logger(MailService.name);
 
   constructor(private readonly configService: ConfigService) {
-    const port = Number(this.configService.get<number>('MAIL_PORT'));
+    const rawPort = this.configService.get<number | string>('MAIL_PORT');
+    const parsedPort = rawPort !== undefined && rawPort !== '' ? Number(rawPort) : 587;
+    const port = Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : 587;
     const secureEnv = this.configService.get<string>('MAIL_SECURE');
     const secure = secureEnv !== undefined ? secureEnv === 'true' : port === 465;
+    const mailUser = this.configService.get<string>('MAIL_USER');
+    const mailPassword = this.configService.get<string>('MAIL_PASSWORD');
 
     this.transporter = nodemailer.createTransport({
       // Use TLS/SSL: true for port 465 (implicit TLS), false for port 587/25 (STARTTLS)
@@ -21,10 +25,14 @@ export class MailService implements OnModuleDestroy {
       greetingTimeout: 10_000,
       connectionTimeout: 10_000,
       host: this.configService.get<string>('MAIL_HOST'),
-      auth: {
-        user: this.configService.get<string>('MAIL_USER'),
-        pass: this.configService.get<string>('MAIL_PASSWORD'),
-      },
+      ...(mailUser || mailPassword
+        ? {
+            auth: {
+              user: mailUser,
+              pass: mailPassword,
+            },
+          }
+        : {}),
     });
   }
 

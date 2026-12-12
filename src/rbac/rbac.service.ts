@@ -235,6 +235,7 @@ export class RbacService {
           email: true,
           avatar: true,
           fullName: true,
+          isActive: true,
           username: true,
           roles: { select: { role: { select: { id: true, name: true, isSystem: true } } } },
         },
@@ -433,8 +434,8 @@ export class RbacService {
       'assign_roles',
       async (transaction, actorGrants) => {
         const userExists = await transaction.user.findUnique({
-          select: { id: true },
           where: { id: userId },
+          select: { id: true, isActive: true },
         });
         if (!userExists) throw new NotFoundException('User not found');
 
@@ -473,7 +474,11 @@ export class RbacService {
           select: { id: true },
           where: { name: SYSTEM_ADMIN_ROLE_NAME },
         });
-        if (systemAdminRole && !dto.roleIds.includes(systemAdminRole.id)) {
+        if (
+          systemAdminRole &&
+          userExists.isActive !== false &&
+          !dto.roleIds.includes(systemAdminRole.id)
+        ) {
           const currentlySystemAdmin = await transaction.userRole.findUnique({
             select: { userId: true },
             where: { userId_roleId: { userId, roleId: systemAdminRole.id } },

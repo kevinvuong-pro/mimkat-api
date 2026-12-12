@@ -26,8 +26,11 @@ npx prisma generate
 ## Access rules
 
 - Every REST and Socket.IO connection requires a valid access JWT and an active
-  database session. Session status and JWT expiry are checked on incoming socket
-  packets.
+  database session. Incoming socket packets are validated against a 10-second
+  per-session active cache (`SESSION_CACHE_TTL_MS = 10_000`, invalidated
+  immediately on `SessionRevokedEvent`) alongside full DB re-validation on
+  handshake and every 30 seconds, plus per-socket rate limiting (60 packets per
+  10-second window).
 - Access is controlled via RBAC (`RbacGuard` / `@RequirePermission`):
   - `chat/read`: list conversations and messages, search active users, mark
     conversations read, get unread summary, join/leave rooms, and receive
@@ -77,9 +80,11 @@ chronological display.
 
 Connect to `${NEXT_PUBLIC_API_URL}/chat` with the access token in the Socket.IO
 `auth.token` field. WebSocket transport is preferred, with HTTP long-polling
-fallback for networks that do not support WebSockets. The gateway revalidates
-the user session per event and scopes all rooms to authorized conversation
-membership.
+fallback for networks that do not support WebSockets. The gateway validates the
+user session per event (using a 10s cache invalidated immediately on session
+revocation), enforces per-socket rate limiting (`60` packets / `10s`, rejecting
+excess packets with `Too many requests`), and scopes all rooms to authorized
+conversation membership.
 
 | Client event         | Payload                                               | Server event                      |
 | -------------------- | ----------------------------------------------------- | --------------------------------- |

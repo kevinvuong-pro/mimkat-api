@@ -6,23 +6,20 @@ import {
   type MailJobData,
   type SendVerificationEmailJobData,
   type SendPasswordResetEmailJobData,
-} from './mail-queue.types';
+} from '@/mail/queue/mail-queue.types';
 import {
   MAIL_QUEUE_NAME,
   SEND_VERIFICATION_EMAIL_JOB,
   SEND_PASSWORD_RESET_EMAIL_JOB,
-} from './mail-queue.constants';
+} from '@/mail/queue/mail-queue.constants';
 
 const DEFAULT_MAIL_JOB_OPTIONS = {
   attempts: 5,
+  removeOnFail: true,
   removeOnComplete: true,
   backoff: {
     delay: 3000,
     type: 'exponential',
-  },
-  removeOnFail: {
-    count: 100,
-    age: 24 * 60 * 60,
   },
 } as const;
 

@@ -1,4 +1,13 @@
-import { IsArray, IsString, MaxLength, MinLength, IsOptional, ArrayUnique } from 'class-validator';
+import {
+  IsUUID,
+  IsArray,
+  IsString,
+  MaxLength,
+  MinLength,
+  IsOptional,
+  ArrayUnique,
+  ArrayMaxSize,
+} from 'class-validator';
 
 export class CreateRoleDto {
   @IsString()
@@ -12,7 +21,8 @@ export class CreateRoleDto {
   description?: string;
 
   @IsArray()
+  @ArrayMaxSize(500)
   @ArrayUnique()
-  @IsString({ each: true })
+  @IsUUID('4', { each: true })
   permissionIds!: string[];
 }
