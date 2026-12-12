@@ -391,7 +391,7 @@ curl -X PUT http://localhost:3000/users/password \
 - **GET /users/me**: Get user profile (includes `hasPassword` flag)
 - **POST /verification/forgot-password**: Reset password via email (alternative to change password)
 - **GET /users/sessions**: View active sessions
-- **DELETE /users/sessions**: Logout all devices (similar effect to password change)
+- **DELETE /users/sessions/:sessionId**: Logout a specific device session
 
 ---
 

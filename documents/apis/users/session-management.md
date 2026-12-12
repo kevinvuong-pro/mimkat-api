@@ -205,63 +205,7 @@ curl -X GET "http://localhost:3000/users/sessions?page=2&limit=5" \
 
 ---
 
-### 2. Logout All Devices (Đăng xuất tất cả thiết bị)
-
-Đăng xuất khỏi tất cả các thiết bị bằng cách xóa tất cả sessions. User cần đăng nhập lại trên tất cả thiết bị.
-
-**Endpoint**: `DELETE /users/sessions`
-
-**Authentication**: Required (`Authorization: Bearer <access_token>`)
-
-**Rate Limit**: Global default — 100 requests / phút
-
-#### Headers
-
-```
-Authorization: Bearer {accessToken}
-```
-
-#### Response
-
-**Success (200 OK)**
-
-```json
-{
-  "success": true,
-  "statusCode": 200,
-  "message": "Resource deleted successfully",
-  "data": null,
-  "timestamp": "2025-11-12T10:00:00.000Z",
-  "path": "/users/sessions"
-}
-```
-
-#### cURL Example
-
-**Using Authorization header:**
-
-```bash
-curl -X DELETE http://localhost:3000/users/sessions \
-  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
-```
-
-#### Notes
-
-- Xóa **TẤT CẢ** sessions của user (gọi `prisma.session.deleteMany({ where: { userId } })`)
-- Xóa session hiện tại trên server để force logout ngay lập tức
-- Bao gồm cả thiết bị hiện tại đang gọi API
-- User cần đăng nhập lại trên tất cả thiết bị
-- Access tokens của các session đã xóa không còn dùng được vì API kiểm tra session khi xác thực JWT
-- Response data luôn là `null`
-- Hữu ích khi:
-  - Nghi ngờ tài khoản bị xâm nhập
-  - Muốn đăng xuất khỏi tất cả thiết bị cũ
-  - Đổi mật khẩu và muốn force re-login (tương tự behavior của PUT /users/password)
-  - Phát hiện activity đáng ngờ
-
----
-
-### 3. Logout Specific Device (Đăng xuất thiết bị cụ thể)
+### 2. Logout Specific Device (Đăng xuất thiết bị cụ thể)
 
 Đăng xuất khỏi một thiết bị cụ thể bằng session ID.
 
@@ -352,14 +296,16 @@ hoặc
 }
 ```
 
-- **400 Bad Request**: Session không tồn tại hoặc không thuộc về user
+- **400 Bad Request**: `sessionId` không đúng định dạng UUIDv4 (validate qua `ParseUUIDPipe({ version: '4' })`)
+
+- **404 Not Found**: Session không tồn tại hoặc không thuộc về user
 
 ```json
 {
   "success": false,
-  "statusCode": 400,
+  "statusCode": 404,
   "message": "Session not found",
-  "error": "Bad Request",
+  "error": "Not Found",
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/users/sessions/:sessionId"
 }

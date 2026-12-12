@@ -35,6 +35,7 @@ private readonly ALLOWED_MIMETYPES = [
   'image/jpeg',
   'image/webp',
 ];
+private readonly ALLOWED_FORMATS = new Set(['gif', 'png', 'jpeg', 'webp']);
 ```
 
 ### Interface: ProcessedImage
@@ -76,14 +77,14 @@ Xử lý và tối ưu hóa ảnh upload.
 
 ### Validation Rules
 
-#### 1. MIME Type Validation
+#### 1. MIME Type & Decoded Format Validation
 
-Chỉ chấp nhận:
+Kiểm tra cả client-supplied `file.mimetype` **và** `metadata.format` thực tế sau khi Sharp decode (chặn giả mạo `Content-Type` bằng file SVG/TIFF). Chỉ chấp nhận:
 
-- `image/gif` (GIF)
-- `image/png` (PNG)
-- `image/jpeg` (JPG, JPEG)
-- `image/webp` (WebP)
+- `image/gif` (`gif`)
+- `image/png` (`png`)
+- `image/jpeg` (`jpeg`)
+- `image/webp` (`webp`)
 
 **Error:** `BadRequestException` - "Invalid file type. Only JPG, PNG, WebP, and GIF are allowed."
 
@@ -127,11 +128,11 @@ const frameWidth = metadata.width;
 const frameHeight = metadata.pageHeight ?? metadata.height;
 const pages = metadata.pages ?? 1;
 
-// Create Sharp instance with animated support for processing
-const sharpInstance = sharp(file.buffer, {
+// Create Sharp instance with animated support and auto EXIF orientation rotation
+let sharpInstance = sharp(file.buffer, {
   animated: true,
   limitInputPixels: this.MAX_PIXELS,
-});
+}).rotate();
 ```
 
 **Lưu ý khi đọc metadata với `animated: true`:**
@@ -165,6 +166,7 @@ return {
 **Behavior:**
 
 - Convert **TẤT CẢ** JPG, PNG, WebP, GIF → WebP
+- Tự động chuẩn hóa hướng xoay ảnh theo EXIF (`.rotate()`)
 - **Preserve animation** cho GIF animated (Sharp tự động giữ animation khi có `animated: true`)
 - Resize nếu vượt quá MAX_DIMENSION (1024px)
 - Maintain aspect ratio (không làm méo ảnh)

@@ -226,8 +226,10 @@ npm run build          # Build for production
 npm run start:prod     # Run production build
 
 # Code Quality
-npm run format         # Format code with Prettier
-npm run lint           # Lint code with ESLint
+npm run format            # Format code with Prettier
+npm run format:beauty     # Run custom ESLint formatter across the repo
+npm run format:beauty:file # Run custom ESLint formatter on specific file(s)
+npm run lint              # Lint code with ESLint
 
 # Testing
 npm run test           # Run unit tests
@@ -239,6 +241,7 @@ npm run test:e2e       # Run end-to-end tests
 # Database
 npm run prisma:generate  # Generate Prisma Client
 npm run prisma:migrate   # Run migrations
+npm run prisma:seed      # Seed initial RBAC roles, permissions, and dev users
 npm run prisma:reset     # Reset database and re-apply migrations
 npx prisma studio        # Open Prisma Studio (database GUI)
 
@@ -282,9 +285,12 @@ mimkat-api/
 │   │   ├── interfaces/    # Storage interfaces
 │   │   └── providers/     # Storage providers
 │   ├── image-processing/  # Image optimization
+│   ├── config/            # Startup environment validation
 │   ├── prisma/            # Prisma service
+│   ├── redis/             # Shared Redis client & health check
 │   ├── tasks/             # Background tasks
 │   ├── common/            # Shared utilities
+│   │   ├── constants/     # Shared constants (password policy)
 │   │   ├── decorators/    # Custom decorators
 │   │   ├── events/        # Internal event buses (chat, session)
 │   │   ├── filters/       # Exception filters
@@ -357,7 +363,11 @@ unexpected server errors:
 ```
 
 Stack traces and internal exception details are logged server-side only and
-are never returned to clients.
+are never returned to clients. `HttpExceptionFilter` logs `4xx` responses at
+`warn` level without stack traces, logs `5xx` responses at `error` level with
+stack traces, and redacts sensitive query parameters (`token`, `code`,
+`password`, `accessToken`, `refreshToken`) from both server logs and the
+response `path`.
 
 ## Role-based access control
 
