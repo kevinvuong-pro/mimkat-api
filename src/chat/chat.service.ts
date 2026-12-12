@@ -77,6 +77,10 @@ export class ChatService {
     { page, skip, limit }: PaginationParams,
     filters?: { search?: string; type?: ConversationType },
   ) {
+    if (filters?.search !== undefined && !filters.search.trim()) {
+      return createPaginatedData([], 0, page, limit);
+    }
+
     const query = filters?.search?.trim();
     const where = {
       members: { some: { userId } },
@@ -139,6 +143,10 @@ export class ChatService {
     search: string | undefined,
     { page, skip, limit }: PaginationParams,
   ) {
+    if (search !== undefined && !search.trim()) {
+      return createPaginatedData([], 0, page, limit);
+    }
+
     const query = search?.trim();
     const where = {
       isActive: true,

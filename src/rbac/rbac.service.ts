@@ -121,10 +121,25 @@ export class RbacService {
     return users.map(({ id }) => id);
   }
 
-  async listRoles({ page, skip, limit }: PaginationParams) {
+  async listRoles({ page, skip, limit }: PaginationParams, search?: string) {
+    if (search !== undefined && !search.trim()) {
+      return createPaginatedData([], 0, page, limit);
+    }
+
+    const query = search?.trim();
+    const where: Prisma.RoleWhereInput = query
+      ? {
+          OR: [
+            { name: { contains: query, mode: 'insensitive' } },
+            { description: { contains: query, mode: 'insensitive' } },
+          ],
+        }
+      : {};
+
     const [roles, total] = await Promise.all([
       this.prisma.role.findMany({
         skip,
+        where,
         take: limit,
         orderBy: [{ name: 'asc' }, { id: 'asc' }],
         include: {
@@ -132,23 +147,59 @@ export class RbacService {
           permissions: { include: { permission: true }, orderBy: { permissionId: 'asc' } },
         },
       }),
-      this.prisma.role.count(),
+      this.prisma.role.count({ where }),
     ]);
 
     return createPaginatedData(roles, total, page, limit);
   }
 
-  async listPermissions({ page, skip, limit }: PaginationParams) {
+  async listPermissions(
+    { page, skip, limit }: PaginationParams,
+    filters?: { search?: string; resource?: string },
+  ) {
+    if (filters?.search !== undefined && !filters.search.trim()) {
+      return createPaginatedData([], 0, page, limit);
+    }
+
+    const resource = filters?.resource?.trim();
+    const query = filters?.search?.trim();
+    const where: Prisma.PermissionWhereInput = {
+      ...(resource ? { resource } : {}),
+      ...(query
+        ? {
+            OR: [
+              { resource: { contains: query, mode: 'insensitive' } },
+              { action: { contains: query, mode: 'insensitive' } },
+              { description: { contains: query, mode: 'insensitive' } },
+            ],
+          }
+        : {}),
+    };
+
     const [permissions, total] = await Promise.all([
       this.prisma.permission.findMany({
         skip,
+        where,
         take: limit,
         orderBy: [{ resource: 'asc' }, { action: 'asc' }, { id: 'asc' }],
       }),
-      this.prisma.permission.count(),
+      this.prisma.permission.count({ where }),
     ]);
 
     return createPaginatedData(permissions, total, page, limit);
+  }
+
+  async listPermissionResources() {
+    const groups = await this.prisma.permission.groupBy({
+      by: ['resource'],
+      _count: { _all: true },
+      orderBy: { resource: 'asc' },
+    });
+
+    return groups.map((group) => ({
+      count: group._count._all,
+      resource: group.resource,
+    }));
   }
 
   async listUsers(
@@ -156,6 +207,10 @@ export class RbacService {
     { page, skip, limit }: PaginationParams,
     isActive?: boolean,
   ) {
+    if (search !== undefined && !search.trim()) {
+      return createPaginatedData([], 0, page, limit);
+    }
+
     const query = search?.trim();
     const where = {
       ...(isActive !== undefined ? { isActive } : {}),

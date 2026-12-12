@@ -28,9 +28,13 @@ export class RbacController {
 
   @Get('roles')
   @RequirePermission('roles', 'read')
-  listRoles(@Query('page') page?: string, @Query('limit') limit?: string) {
+  listRoles(
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('search') search?: string,
+  ) {
     const pagination = getPaginationParams(Number(page), Number(limit));
-    return this.rbacService.listRoles(pagination);
+    return this.rbacService.listRoles(pagination, search);
   }
 
   @Post('roles')
@@ -57,9 +61,20 @@ export class RbacController {
 
   @Get('permissions')
   @RequirePermission('permissions', 'read')
-  listPermissions(@Query('page') page?: string, @Query('limit') limit?: string) {
+  listPermissions(
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('resource') resource?: string,
+    @Query('search') search?: string,
+  ) {
     const pagination = getPaginationParams(Number(page), Number(limit));
-    return this.rbacService.listPermissions(pagination);
+    return this.rbacService.listPermissions(pagination, { search, resource });
+  }
+
+  @Get('permissions/resources')
+  @RequirePermission('permissions', 'read')
+  listPermissionResources() {
+    return this.rbacService.listPermissionResources();
   }
 
   @Post('permissions')
