@@ -43,10 +43,10 @@ Tạo tài khoản người dùng mới với email và mật khẩu. Khi `ENABL
 }
 ```
 
-| Field    | Type   | Required | Validation                                                    | Description          |
-| -------- | ------ | -------- | ------------------------------------------------------------- | -------------------- |
-| email    | string | Yes      | Valid email format                                            | Email của người dùng |
-| password | string | Yes      | 8–72 characters, ≥1 uppercase, ≥1 lowercase, ≥1 number        | Mật khẩu             |
+| Field    | Type   | Required | Validation                                             | Description          |
+| -------- | ------ | -------- | ------------------------------------------------------ | -------------------- |
+| email    | string | Yes      | Valid email format                                     | Email của người dùng |
+| password | string | Yes      | 8–72 characters, ≥1 uppercase, ≥1 lowercase, ≥1 number | Mật khẩu             |
 
 **Password Requirements:**
 
@@ -318,8 +318,8 @@ Authorization: Bearer {accessToken}
 }
 ```
 
-| Field        | Type   | Required | Description                                                                                      |
-| ------------ | ------ | -------- | ------------------------------------------------------------------------------------------------ |
+| Field        | Type   | Required | Description                                                                                                                   |
+| ------------ | ------ | -------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | refreshToken | string | No       | Refresh token đang lưu ở client. Nếu không truyền hoặc không hợp lệ, API sẽ tự thu hồi phiên JWT hiện tại (`user.sessionId`). |
 
 #### Response
