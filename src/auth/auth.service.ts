@@ -48,7 +48,7 @@ export class AuthService {
   }
 
   private async revokeSession(sessionId: string): Promise<void> {
-    await this.prisma.session.delete({ where: { id: sessionId } });
+    await this.prisma.session.deleteMany({ where: { id: sessionId } });
     SessionEvents.emit(SessionRevokedEvent, { sessionIds: [sessionId] });
   }
 
@@ -114,7 +114,21 @@ export class AuthService {
     return tokens;
   }
 
-  private async findSessionByRefreshToken(refreshToken: string) {
+  private async resolveRefreshTokenSession(refreshToken: string): Promise<
+    | { status: 'invalid' }
+    | { status: 'reuse'; sessionId: string }
+    | {
+        status: 'valid';
+        session: {
+          id: string;
+          userId: string;
+          expiresAt: Date;
+          refreshTokenHash: string;
+          absoluteExpiresAt: Date;
+          user: { isActive: boolean };
+        };
+      }
+  > {
     let payload: { sub: string; sessionId: string };
 
     try {
@@ -123,7 +137,7 @@ export class AuthService {
         { secret: process.env.JWT_REFRESH_SECRET },
       );
     } catch {
-      return null;
+      return { status: 'invalid' };
     }
 
     const session = await this.prisma.session.findUnique({
@@ -139,12 +153,16 @@ export class AuthService {
     });
 
     if (!session || session.userId !== payload.sub || !session.user?.isActive) {
-      return null;
+      return { status: 'invalid' };
     }
 
     const isMatch = await bcrypt.compare(sha256Hex(refreshToken), session.refreshTokenHash);
 
-    return isMatch ? session : null;
+    if (!isMatch) {
+      return { status: 'reuse', sessionId: session.id };
+    }
+
+    return { session, status: 'valid' };
   }
 
   private async enforceSessionLimit(userId: string): Promise<void> {
@@ -293,16 +311,25 @@ export class AuthService {
     return this.createSessionWithTokens(user.id, deviceInfo);
   }
 
-  async logout(userId: string, refreshToken?: string) {
-    if (!refreshToken) throw new BadRequestException('Refresh token not provided');
+  async logout(userId: string, sessionId?: string, refreshToken?: string) {
+    if (refreshToken) {
+      const resolved = await this.resolveRefreshTokenSession(refreshToken);
 
-    const matchingSession = await this.findSessionByRefreshToken(refreshToken);
+      if (resolved.status === 'valid' && resolved.session.userId === userId) {
+        await this.revokeSession(resolved.session.id);
+        return;
+      }
 
-    if (!matchingSession || matchingSession.userId !== userId) {
-      throw new BadRequestException('Invalid refresh token');
+      if (!sessionId) {
+        throw new BadRequestException('Invalid refresh token');
+      }
     }
 
-    await this.revokeSession(matchingSession.id);
+    if (!sessionId) {
+      throw new BadRequestException('Refresh token not provided');
+    }
+
+    await this.revokeSession(sessionId);
   }
 
   async refreshTokens(refreshToken?: string, deviceInfo?: DeviceInfo) {
@@ -310,9 +337,18 @@ export class AuthService {
 
     const now = new Date();
 
-    const tokenRecord = await this.findSessionByRefreshToken(refreshToken);
+    const resolved = await this.resolveRefreshTokenSession(refreshToken);
 
-    if (!tokenRecord) throw new UnauthorizedException('Invalid refresh token');
+    if (resolved.status === 'reuse') {
+      await this.revokeSession(resolved.sessionId);
+      throw new UnauthorizedException('Refresh token reuse detected');
+    }
+
+    if (resolved.status !== 'valid') {
+      throw new UnauthorizedException('Invalid refresh token');
+    }
+
+    const tokenRecord = resolved.session;
 
     // Check if token has expired
     if (tokenRecord.expiresAt < now) {
@@ -391,17 +427,27 @@ export class AuthService {
 
     // If user doesn't exist at all, create new user with Google
     if (!user) {
-      user = await this.prisma.user.create({
-        data: {
-          password: null,
-          isEmailVerified: true, // Google accounts are pre-verified
-          email: normalizedEmail,
-          fullName: googleFullName,
-          avatar: googleUser.avatar,
-          googleId: googleUser.googleId,
-          roles: { create: { role: { connect: { name: 'user' } } } },
-        },
-      });
+      try {
+        user = await this.prisma.user.create({
+          data: {
+            password: null,
+            isEmailVerified: true, // Google accounts are pre-verified
+            email: normalizedEmail,
+            fullName: googleFullName,
+            avatar: googleUser.avatar,
+            googleId: googleUser.googleId,
+            roles: { create: { role: { connect: { name: 'user' } } } },
+          },
+        });
+      } catch (error) {
+        if ((error as { code?: string })?.code !== 'P2002') {
+          throw error;
+        }
+        user = await this.prisma.user.findFirst({
+          where: { OR: [{ googleId: googleUser.googleId }, { email: normalizedEmail }] },
+        });
+        if (!user) throw error;
+      }
     }
 
     // Check if user is active

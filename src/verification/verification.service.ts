@@ -43,6 +43,7 @@ export class VerificationService {
         verificationTokenExpiry: null,
       },
       where: {
+        isActive: true,
         isEmailVerified: false,
         verificationTokenDigest: tokenDigest,
         verificationTokenExpiry: { gte: now },
