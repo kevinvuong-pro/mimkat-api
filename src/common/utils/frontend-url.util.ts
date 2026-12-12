@@ -3,12 +3,16 @@ import type { Request } from 'express';
 function getAllowedFrontendOrigins(): string[] {
   const configuredOrigins = (process.env.CORS_ORIGIN || '')
     .split(',')
-    .map((origin) => origin.trim())
+    .map((origin) => origin.trim().replace(/\/+$/, ''))
     .filter(Boolean)
     .filter((origin) => origin !== '*');
 
-  return configuredOrigins.length > 0
-    ? configuredOrigins
+  if (configuredOrigins.length > 0) {
+    return configuredOrigins;
+  }
+
+  return process.env.NODE_ENV === 'production'
+    ? []
     : ['http://localhost:3001', 'http://localhost:3002'];
 }
 

@@ -1,9 +1,9 @@
-import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
 import { ServiceUnavailableException } from '@nestjs/common';
 
 import { AppService } from '@/app.service';
 import { AppController } from '@/app.controller';
+import { RedisService } from '@/redis/redis.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { StorageService } from '@/storage/storage.service';
 
@@ -17,14 +17,11 @@ describe('AppController', () => {
         AppService,
         { provide: PrismaService, useValue: { $queryRaw: jest.fn() } },
         { provide: StorageService, useValue: { healthCheck: jest.fn() } },
-        { provide: ConfigService, useValue: { getOrThrow: jest.fn() } },
+        { provide: RedisService, useValue: { ping: jest.fn().mockResolvedValue(undefined) } },
       ],
     }).compile();
 
     appController = app.get<AppController>(AppController);
-    jest
-      .spyOn(appController as unknown as { checkRedis: () => Promise<void> }, 'checkRedis')
-      .mockResolvedValue(undefined);
   });
 
   describe('root', () => {

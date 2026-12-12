@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { BullModule } from '@nestjs/bullmq';
+import { ScheduleModule } from '@nestjs/schedule';
 import { APP_GUARD, APP_FILTER } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
@@ -9,10 +10,12 @@ import { AuthModule } from '@/auth/auth.module';
 import { ChatModule } from '@/chat/chat.module';
 import { RbacModule } from '@/rbac/rbac.module';
 import { AppController } from '@/app.controller';
+import { RedisModule } from '@/redis/redis.module';
 import { TasksModule } from '@/tasks/tasks.module';
 import { UsersModule } from '@/users/users.module';
 import { PrismaModule } from '@/prisma/prisma.module';
 import { HttpExceptionFilter } from '@/common/filters';
+import { validateEnv } from '@/config/env.validation';
 import { StorageModule } from '@/storage/storage.module';
 import { JwtAuthGuard } from '@/auth/guards/jwt-auth.guard';
 import { VerificationModule } from '@/verification/verification.module';
@@ -37,6 +40,12 @@ import { ImageProcessingModule } from '@/image-processing/image-processing.modul
     },
   ],
   imports: [
+    ConfigModule.forRoot({
+      isGlobal: true,
+      validate: validateEnv,
+    }),
+    ScheduleModule.forRoot(),
+    RedisModule,
     AuthModule,
     ChatModule,
     RbacModule,
@@ -53,7 +62,6 @@ import { ImageProcessingModule } from '@/image-processing/image-processing.modul
         ttl: 60000, // 60 seconds
       },
     ]),
-    ConfigModule.forRoot({ isGlobal: true }),
     BullModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],

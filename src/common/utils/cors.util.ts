@@ -5,7 +5,7 @@ export function parseCorsOrigin(
   if (rawOrigin) {
     return rawOrigin
       .split(',')
-      .map((origin) => origin.trim())
+      .map((origin) => origin.trim().replace(/\/+$/, ''))
       .filter(Boolean);
   }
 
