@@ -399,96 +399,106 @@ export class AuthService {
     const normalizedEmail = normalizeEmail(googleUser.email);
     const googleFullName = `${googleUser.firstName || ''} ${googleUser.lastName || ''}`.trim();
 
-    // 1. Deterministic lookup by Google ID first so email changes never cause cross-account collision
     let user = await this.prisma.user.findUnique({
       where: { googleId: googleUser.googleId },
     });
 
-    // 2. If not linked by Google ID yet, check if an account exists with the same verified email
     if (!user) {
       const existingByEmail = await this.prisma.user.findUnique({
         where: { email: normalizedEmail },
       });
-
-      if (existingByEmail) {
-        if (existingByEmail.googleId && existingByEmail.googleId !== googleUser.googleId) {
-          throw new ConflictException('Email is already linked to a different Google account');
-        }
-
-        const wasUnverified = !existingByEmail.isEmailVerified;
-        // Link Google account to existing user.
-        // If the existing account was never email-verified, wipe its password, verification/reset
-        // tokens, and sessions to prevent pre-account takeover by whoever pre-registered the email.
-        try {
-          user = await this.prisma.user.update({
-            where: { id: existingByEmail.id },
-            data: {
-              isEmailVerified: true,
-              googleId: googleUser.googleId,
-              avatar: existingByEmail.avatar || googleUser.avatar,
-              fullName: existingByEmail.fullName || googleFullName || null,
-              ...(wasUnverified
-                ? {
-                    password: null,
-                    verificationTokenDigest: null,
-                    verificationTokenExpiry: null,
-                    passwordResetTokenDigest: null,
-                    passwordResetTokenExpiry: null,
-                  }
-                : {}),
-            },
-          });
-        } catch (error) {
-          if ((error as { code?: string })?.code === 'P2002') {
-            user = await this.prisma.user.findUnique({
-              where: { googleId: googleUser.googleId },
-            });
-            if (!user) {
-              throw new ConflictException('Google account is already linked to another user');
-            }
-          } else {
-            throw error;
-          }
-        }
-
-        if (wasUnverified && user.id === existingByEmail.id) {
-          await this.revokeUserSessions(user.id);
-        }
-      }
+      user = existingByEmail
+        ? await this.linkExistingGoogleUser(existingByEmail, googleUser, googleFullName)
+        : await this.createGoogleUser(normalizedEmail, googleUser, googleFullName);
     }
 
-    // 3. If user doesn't exist at all, create new user with Google
-    if (!user) {
-      try {
-        user = await this.prisma.user.create({
-          data: {
-            password: null,
-            isEmailVerified: true,
-            email: normalizedEmail,
-            avatar: googleUser.avatar,
-            googleId: googleUser.googleId,
-            fullName: googleFullName || null,
-            roles: { create: { role: { connect: { name: 'user' } } } },
-          },
-        });
-      } catch (error) {
-        if ((error as { code?: string })?.code !== 'P2002') {
-          throw error;
-        }
-        user =
-          (await this.prisma.user.findUnique({ where: { googleId: googleUser.googleId } })) ??
-          (await this.prisma.user.findUnique({ where: { email: normalizedEmail } }));
-        if (!user) throw error;
-        if (user.googleId !== googleUser.googleId) {
-          throw new ConflictException('Email is already linked to a different Google account');
-        }
-      }
-    }
-
-    // Check if user is active
     if (!user.isActive) throw new UnauthorizedException('Account has been disabled');
 
-    // Enforce session limit and create session atomically
     return this.createSessionWithTokens(user.id, deviceInfo);
+  }
+
+  private async linkExistingGoogleUser(
+    existingByEmail: {
+      id: string;
+      avatar: null | string;
+      fullName: null | string;
+      googleId: null | string;
+      isEmailVerified: boolean;
+    },
+    googleUser: GoogleAuthDto,
+    googleFullName: string,
+  ) {
+    if (existingByEmail.googleId && existingByEmail.googleId !== googleUser.googleId) {
+      throw new ConflictException('Email is already linked to a different Google account');
+    }
+
+    const wasUnverified = !existingByEmail.isEmailVerified;
+    let user;
+    try {
+      user = await this.prisma.user.update({
+        where: { id: existingByEmail.id },
+        data: {
+          isEmailVerified: true,
+          googleId: googleUser.googleId,
+          avatar: existingByEmail.avatar || googleUser.avatar,
+          fullName: existingByEmail.fullName || googleFullName || null,
+          ...(wasUnverified
+            ? {
+                password: null,
+                verificationTokenDigest: null,
+                verificationTokenExpiry: null,
+                passwordResetTokenDigest: null,
+                passwordResetTokenExpiry: null,
+              }
+            : {}),
+        },
+      });
+    } catch (error) {
+      if ((error as { code?: string })?.code !== 'P2002') throw error;
+      user = await this.prisma.user.findUnique({
+        where: { googleId: googleUser.googleId },
+      });
+      if (!user) {
+        throw new ConflictException('Google account is already linked to another user');
+      }
+    }
+
+    if (wasUnverified && user.id === existingByEmail.id) {
+      await this.revokeUserSessions(user.id);
+    }
+
+    return user;
+  }
+
+  private async createGoogleUser(
+    normalizedEmail: string,
+    googleUser: GoogleAuthDto,
+    googleFullName: string,
+  ) {
+    try {
+      return await this.prisma.user.create({
+        data: {
+          password: null,
+          isEmailVerified: true,
+          email: normalizedEmail,
+          avatar: googleUser.avatar,
+          googleId: googleUser.googleId,
+          fullName: googleFullName || null,
+          roles: { create: { role: { connect: { name: 'user' } } } },
+        },
+      });
+    } catch (error) {
+      if ((error as { code?: string })?.code !== 'P2002') {
+        throw error;
+      }
+      const user =
+        (await this.prisma.user.findUnique({ where: { googleId: googleUser.googleId } })) ??
+        (await this.prisma.user.findUnique({ where: { email: normalizedEmail } }));
+      if (!user) throw error;
+      if (user.googleId !== googleUser.googleId) {
+        throw new ConflictException('Email is already linked to a different Google account');
+      }
+      return user;
+    }
   }
 }

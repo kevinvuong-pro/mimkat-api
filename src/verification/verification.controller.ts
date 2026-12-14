@@ -26,8 +26,8 @@ export class VerificationController {
   @Get('email')
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: 15, ttl: 900000 } }) // 15 requests per 15 minutes
-  async verifyEmail(@Query('token') token: string) {
-    return this.verificationService.verifyEmail(token);
+  async verifyEmail(@Query() query: VerifyEmailDto) {
+    return this.verificationService.verifyEmail(query.token);
   }
 
   @Public()

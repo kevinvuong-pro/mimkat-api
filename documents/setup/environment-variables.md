@@ -3,6 +3,7 @@
 Tài liệu này hướng dẫn cách lấy các biến môi trường cần thiết cho dự án mimkat-api.
 
 > **Startup Validation (`src/config/env.validation.ts`):** Ngoại trừ khi `NODE_ENV=test`, ứng dụng sẽ fail-fast ngay lúc khởi động nếu:
+>
 > - Thiếu biến bắt buộc: `DATABASE_URL`, `JWT_SECRET`, `JWT_REFRESH_SECRET`, `REDIS_URL`
 > - `JWT_SECRET` hoặc `JWT_REFRESH_SECRET` ngắn hơn 32 ký tự (sau `.trim()`) hoặc trùng nhau
 > - `PORT` không phải số nguyên hợp lệ (`1..65535`)

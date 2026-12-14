@@ -7,19 +7,17 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { Logger, Injectable, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 
-import { IStorageService } from '@/storage/interfaces/storage.interface';
-
 const HEALTH_CACHE_TTL_MS = 15_000;
 const HEALTH_CHECK_TIMEOUT_MS = 3_000;
 
 @Injectable()
-export class S3Service implements IStorageService, OnModuleInit, OnModuleDestroy {
+export class S3Service implements OnModuleInit, OnModuleDestroy {
   private region: string;
-  private s3Client: S3Client;
-  private bucketName: string;
   private lastHealthyAt = 0;
-  private inFlightHealthCheck: null | Promise<void> = null;
+  private bucketName: string;
+  private s3Client: S3Client;
   private readonly logger = new Logger(S3Service.name);
+  private inFlightHealthCheck: null | Promise<void> = null;
 
   constructor(private configService: ConfigService) {
     const region = this.configService.get<string>('AWS_REGION');

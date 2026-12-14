@@ -2,9 +2,9 @@ import { IsUUID, IsArray, ArrayUnique, ArrayMaxSize, ArrayMinSize } from 'class-
 
 export class AddConversationMembersDto {
   @IsArray()
+  @ArrayUnique()
   @ArrayMinSize(1)
   @ArrayMaxSize(100)
-  @ArrayUnique()
   @IsUUID('4', { each: true })
   memberIds: string[];
 }

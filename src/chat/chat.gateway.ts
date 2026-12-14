@@ -21,6 +21,7 @@ import { ChatService } from '@/chat/chat.service';
 import { RbacService } from '@/rbac/rbac.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { PresenceService } from '@/chat/presence.service';
+import { parseCallSignal, type CallSignalPayload } from '@/chat/chat-signal.util';
 import { ChatEvents, ChatCallOfferEvent, ChatMessageSentEvent } from '@/common/events/chat-events';
 
 interface SocketIdentity {
@@ -38,13 +39,6 @@ interface SocketTimers {
   sessionCheck: NodeJS.Timeout;
 }
 
-interface CallSignal {
-  conversationId: string;
-  kind: 'end' | 'offer' | 'answer' | 'ice-candidate';
-  description?: { sdp: string; type: 'offer' | 'answer' };
-  candidate?: { candidate: string; sdpMid?: null | string; sdpMLineIndex?: null | number };
-}
-
 interface PendingCall {
   peerId: string;
   callerId: string;
@@ -60,6 +54,7 @@ interface PendingCall {
 const PENDING_CALL_TTL_MS = 60_000;
 const MAX_PENDING_CANDIDATES = 50;
 const SESSION_CACHE_TTL_MS = 10_000;
+const MAX_SESSION_CACHE_ENTRIES = 5_000;
 const WS_RATE_LIMIT_WINDOW_MS = 10_000;
 const WS_RATE_LIMIT_MAX_PACKETS = 60;
 
@@ -92,11 +87,13 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
     string,
     { userId: string; active: boolean; expiresAt: number }
   >();
+  private readonly sessionCheckInFlight = new Map<string, Promise<boolean>>();
   private readonly socketRateWindows = new Map<string, { count: number; resetAt: number }>();
   private readonly handleSessionRevoked = ({ userId, sessionIds }: SessionRevokedPayload) => {
     if (sessionIds?.length) {
       for (const sessionId of sessionIds) {
         this.sessionActiveCache.delete(sessionId);
+        this.sessionCheckInFlight.delete(sessionId);
         this.server?.in(sessionRoom(sessionId)).disconnectSockets(true);
       }
       return;
@@ -105,6 +102,7 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
       for (const [sessionId, cached] of this.sessionActiveCache.entries()) {
         if (cached.userId === userId) {
           this.sessionActiveCache.delete(sessionId);
+          this.sessionCheckInFlight.delete(sessionId);
         }
       }
       this.server?.in(userRoom(userId)).disconnectSockets(true);
@@ -140,6 +138,7 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
     this.pendingCalls.clear();
     this.pendingCallsByPeer.clear();
     this.sessionActiveCache.clear();
+    this.sessionCheckInFlight.clear();
     this.socketRateWindows.clear();
   }
 
@@ -359,17 +358,11 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
   }
 
   @SubscribeMessage('call:signal')
-  async relayCallSignal(@ConnectedSocket() client: ChatSocket, @MessageBody() payload: CallSignal) {
-    if (
-      !payload ||
-      typeof payload.conversationId !== 'string' ||
-      !payload.conversationId.trim() ||
-      payload.conversationId.length > 64 ||
-      !['offer', 'answer', 'ice-candidate', 'end'].includes(payload.kind)
-    ) {
-      throw new WsException('Invalid call signal');
-    }
-    const conversationId = payload.conversationId.trim();
+  async relayCallSignal(
+    @ConnectedSocket() client: ChatSocket,
+    @MessageBody() payload: CallSignalPayload,
+  ) {
+    const { kind, candidate, description, conversationId } = parseCallSignal(payload);
     await this.assertPermission(client.data.userId, 'chat', 'call');
     let participants: Awaited<ReturnType<ChatService['getDirectCallParticipants']>>;
     try {
@@ -379,66 +372,15 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
     }
     const { peer, caller } = participants;
     await this.assertPermission(peer.id, 'chat', 'call');
-    if (payload.kind === 'offer' || payload.kind === 'answer') {
-      if (
-        !payload.description ||
-        typeof payload.description !== 'object' ||
-        typeof payload.description.sdp !== 'string' ||
-        !payload.description.sdp ||
-        payload.description.sdp.length > 100_000 ||
-        payload.description.type !== payload.kind
-      ) {
-        throw new WsException('Invalid session description');
-      }
-    }
-    if (payload.kind === 'ice-candidate') {
-      const cand = payload.candidate;
-      const validSdpMid =
-        cand?.sdpMid === undefined ||
-        cand.sdpMid === null ||
-        (typeof cand.sdpMid === 'string' && cand.sdpMid.length <= 64);
-      const validSdpMLineIndex =
-        cand?.sdpMLineIndex === undefined ||
-        cand.sdpMLineIndex === null ||
-        (typeof cand.sdpMLineIndex === 'number' &&
-          Number.isInteger(cand.sdpMLineIndex) &&
-          cand.sdpMLineIndex >= 0 &&
-          cand.sdpMLineIndex <= 64);
-      if (
-        !cand ||
-        typeof cand !== 'object' ||
-        typeof cand.candidate !== 'string' ||
-        cand.candidate.length > 4096 ||
-        !validSdpMid ||
-        !validSdpMLineIndex
-      ) {
-        throw new WsException('Invalid ICE candidate');
-      }
-    }
 
-    const sanitizedDescription =
-      (payload.kind === 'offer' || payload.kind === 'answer') && payload.description
-        ? { sdp: payload.description.sdp, type: payload.description.type }
-        : undefined;
-    const sanitizedCandidate =
-      payload.kind === 'ice-candidate' && payload.candidate
-        ? {
-            candidate: payload.candidate.candidate,
-            ...(payload.candidate.sdpMid !== undefined ? { sdpMid: payload.candidate.sdpMid } : {}),
-            ...(payload.candidate.sdpMLineIndex !== undefined
-              ? { sdpMLineIndex: payload.candidate.sdpMLineIndex }
-              : {}),
-          }
-        : undefined;
-
-    if (payload.kind === 'offer' && sanitizedDescription?.type === 'offer') {
+    if (kind === 'offer' && description?.type === 'offer') {
       this.storePendingCall({
         caller,
         conversationId,
         peerId: peer.id,
         callerSocketId: client.id,
         callerId: client.data.userId,
-        description: { type: 'offer', sdp: sanitizedDescription.sdp },
+        description: { type: 'offer', sdp: description.sdp },
       });
       ChatEvents.emit(ChatCallOfferEvent, {
         conversationId,
@@ -447,20 +389,21 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
         callerId: client.data.userId,
         callerName: caller.fullName || caller.username || 'User',
       });
-    } else if (payload.kind === 'ice-candidate' && sanitizedCandidate) {
-      this.bufferPendingCandidate(conversationId, client.data.userId, sanitizedCandidate);
-    } else if (payload.kind === 'answer' || payload.kind === 'end') {
+    } else if (kind === 'ice-candidate' && candidate) {
+      this.bufferPendingCandidate(conversationId, client.data.userId, candidate);
+    } else if (kind === 'answer' || kind === 'end') {
       this.clearPendingCall(conversationId);
     }
+
     this.server
       .to(conversationRoom(conversationId))
       .to(userRoom(peer.id))
       .except(userRoom(client.data.userId))
       .emit('call:signal', {
+        kind,
         conversationId,
-        kind: payload.kind,
-        ...(sanitizedDescription ? { description: sanitizedDescription } : {}),
-        ...(sanitizedCandidate ? { candidate: sanitizedCandidate } : {}),
+        ...(description ? { description } : {}),
+        ...(candidate ? { candidate } : {}),
         sender: caller,
         senderId: client.data.userId,
       });
@@ -531,7 +474,7 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
   private bufferPendingCandidate(
     conversationId: string,
     senderId: string,
-    candidate: NonNullable<CallSignal['candidate']>,
+    candidate: NonNullable<CallSignalPayload['candidate']>,
   ) {
     const pending = this.pendingCalls.get(conversationId);
     if (!pending) return;
@@ -638,31 +581,63 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
     if (useCache) {
       const cached = this.sessionActiveCache.get(sessionId);
       if (cached && cached.expiresAt > nowMs) {
+        this.sessionActiveCache.delete(sessionId);
+        this.sessionActiveCache.set(sessionId, cached);
         return cached.active;
+      }
+
+      const inFlight = this.sessionCheckInFlight.get(sessionId);
+      if (inFlight) {
+        return inFlight;
       }
     }
 
-    const now = new Date(nowMs);
-    const session = await this.prisma.session.findFirst({
-      select: { id: true },
-      where: {
+    const checkPromise = (async () => {
+      const now = new Date(nowMs);
+      const session = await this.prisma.session.findFirst({
+        select: { id: true },
+        where: {
+          userId,
+          id: sessionId,
+          expiresAt: { gt: now },
+          user: { isActive: true },
+          absoluteExpiresAt: { gt: now },
+        },
+      });
+
+      const active =
+        Boolean(session) &&
+        (await this.rbacService.hasAnyPermission(userId, SOCKET_REQUIRED_PERMISSIONS));
+
+      if (this.sessionActiveCache.size >= MAX_SESSION_CACHE_ENTRIES) {
+        for (const [key, entry] of this.sessionActiveCache.entries()) {
+          if (entry.expiresAt <= nowMs) {
+            this.sessionActiveCache.delete(key);
+          }
+        }
+        if (this.sessionActiveCache.size >= MAX_SESSION_CACHE_ENTRIES) {
+          const oldestKey = this.sessionActiveCache.keys().next().value;
+          if (oldestKey) this.sessionActiveCache.delete(oldestKey);
+        }
+      }
+
+      this.sessionActiveCache.delete(sessionId);
+      this.sessionActiveCache.set(sessionId, {
+        active,
         userId,
-        id: sessionId,
-        expiresAt: { gt: now },
-        user: { isActive: true },
-        absoluteExpiresAt: { gt: now },
-      },
-    });
+        expiresAt: Math.min(tokenExpiresAt, nowMs + SESSION_CACHE_TTL_MS),
+      });
 
-    const active =
-      Boolean(session) &&
-      (await this.rbacService.hasAnyPermission(userId, SOCKET_REQUIRED_PERMISSIONS));
-    this.sessionActiveCache.set(sessionId, {
-      active,
-      userId,
-      expiresAt: Math.min(tokenExpiresAt, nowMs + SESSION_CACHE_TTL_MS),
-    });
+      return active;
+    })();
 
-    return active;
+    this.sessionCheckInFlight.set(sessionId, checkPromise);
+    try {
+      return await checkPromise;
+    } finally {
+      if (this.sessionCheckInFlight.get(sessionId) === checkPromise) {
+        this.sessionCheckInFlight.delete(sessionId);
+      }
+    }
   }
 }

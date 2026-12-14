@@ -286,32 +286,33 @@ describe('NotificationsService', () => {
 
   it('retries transient FCM failures with a delayed pending status', async () => {
     firebaseMessaging.isConfigured.mockReturnValue(true);
-    prisma.notificationDelivery.findMany.mockResolvedValue([{ id: 'delivery-id' }]);
     prisma.notificationDelivery.updateMany.mockResolvedValue({ count: 1 });
-    prisma.notificationDelivery.findUnique.mockResolvedValue({
-      attempts: 1,
-      id: 'delivery-id',
-      fcmTokenId: 'token-id',
-      notification: {
-        url: null,
-        body: null,
-        type: 'notice',
-        title: 'Update',
-        userId: 'user-id',
-        id: 'notification-id',
-      },
-      fcmToken: {
-        id: 'token-id',
-        revokedAt: null,
-        userId: 'user-id',
-        user: { isActive: true },
-        token: 'registration-token',
-        session: {
-          expiresAt: new Date(Date.now() + 60_000),
-          absoluteExpiresAt: new Date(Date.now() + 60_000),
+    prisma.notificationDelivery.findMany.mockResolvedValue([
+      {
+        attempts: 0,
+        id: 'delivery-id',
+        fcmTokenId: 'token-id',
+        notification: {
+          url: null,
+          body: null,
+          type: 'notice',
+          title: 'Update',
+          userId: 'user-id',
+          id: 'notification-id',
+        },
+        fcmToken: {
+          id: 'token-id',
+          revokedAt: null,
+          userId: 'user-id',
+          user: { isActive: true },
+          token: 'registration-token',
+          session: {
+            expiresAt: new Date(Date.now() + 60_000),
+            absoluteExpiresAt: new Date(Date.now() + 60_000),
+          },
         },
       },
-    });
+    ]);
     firebaseMessaging.send.mockRejectedValue(
       Object.assign(new Error('FCM temporarily unavailable'), {
         code: 'messaging/server-unavailable',
@@ -335,25 +336,26 @@ describe('NotificationsService', () => {
 
   it('revokes an FCM token rejected as invalid by Firebase', async () => {
     firebaseMessaging.isConfigured.mockReturnValue(true);
-    prisma.notificationDelivery.findMany.mockResolvedValue([{ id: 'delivery-id' }]);
     prisma.notificationDelivery.updateMany.mockResolvedValue({ count: 1 });
-    prisma.notificationDelivery.findUnique.mockResolvedValue({
-      attempts: 1,
-      id: 'delivery-id',
-      fcmTokenId: 'token-id',
-      notification: { type: 'notice', title: 'Update', userId: 'user-id', id: 'notification-id' },
-      fcmToken: {
-        id: 'token-id',
-        revokedAt: null,
-        userId: 'user-id',
-        user: { isActive: true },
-        token: 'registration-token',
-        session: {
-          expiresAt: new Date(Date.now() + 60_000),
-          absoluteExpiresAt: new Date(Date.now() + 60_000),
+    prisma.notificationDelivery.findMany.mockResolvedValue([
+      {
+        attempts: 0,
+        id: 'delivery-id',
+        fcmTokenId: 'token-id',
+        notification: { type: 'notice', title: 'Update', userId: 'user-id', id: 'notification-id' },
+        fcmToken: {
+          id: 'token-id',
+          revokedAt: null,
+          userId: 'user-id',
+          user: { isActive: true },
+          token: 'registration-token',
+          session: {
+            expiresAt: new Date(Date.now() + 60_000),
+            absoluteExpiresAt: new Date(Date.now() + 60_000),
+          },
         },
       },
-    });
+    ]);
     firebaseMessaging.send.mockRejectedValue(
       Object.assign(new Error('Invalid registration token'), {
         code: 'messaging/registration-token-not-registered',

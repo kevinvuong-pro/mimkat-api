@@ -21,8 +21,8 @@ export class CreateRoleDto {
   description?: string;
 
   @IsArray()
-  @ArrayMaxSize(500)
   @ArrayUnique()
+  @ArrayMaxSize(500)
   @IsUUID('4', { each: true })
   permissionIds!: string[];
 }

@@ -1,6 +1,5 @@
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
-import { ConfigModule } from '@nestjs/config';
 import { PassportModule } from '@nestjs/passport';
 
 import { MailModule } from '@/mail/mail.module';
@@ -13,7 +12,7 @@ import { GoogleStrategy } from '@/auth/strategies/google.strategy';
 @Module({
   exports: [JwtAuthGuard],
   controllers: [AuthController],
+  imports: [MailModule, PassportModule, JwtModule.register({})],
   providers: [AuthService, JwtStrategy, JwtAuthGuard, GoogleStrategy],
-  imports: [MailModule, ConfigModule, PassportModule, JwtModule.register({})],
 })
 export class AuthModule {}

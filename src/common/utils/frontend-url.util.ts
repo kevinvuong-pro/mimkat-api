@@ -1,11 +1,11 @@
 import type { Request } from 'express';
 
+import { parseOriginList } from '@/common/utils/cors.util';
+
 function getAllowedFrontendOrigins(): string[] {
-  const configuredOrigins = (process.env.CORS_ORIGIN || '')
-    .split(',')
-    .map((origin) => origin.trim().replace(/\/+$/, ''))
-    .filter(Boolean)
-    .filter((origin) => origin !== '*');
+  const configuredOrigins = parseOriginList(process.env.CORS_ORIGIN).filter(
+    (origin) => origin !== '*',
+  );
 
   if (configuredOrigins.length > 0) {
     return configuredOrigins;

@@ -14,8 +14,8 @@ export class ImageProcessingService {
   private readonly MAX_DIMENSION = 1024;
   private readonly MAX_PIXELS = 4096 * 4096;
   private readonly logger = new Logger(ImageProcessingService.name);
-  private readonly ALLOWED_MIMETYPES = ['image/gif', 'image/png', 'image/jpeg', 'image/webp'];
   private readonly ALLOWED_FORMATS = new Set(['gif', 'png', 'jpeg', 'webp']);
+  private readonly ALLOWED_MIMETYPES = ['image/gif', 'image/png', 'image/jpeg', 'image/webp'];
 
   async processImage(file: Express.Multer.File): Promise<ProcessedImage> {
     // Validate mimetype

@@ -1,5 +1,4 @@
 const HOOK_NAME_REGEX = /^use[A-Z0-9]/;
-
 const ORDER_SENSITIVE_HOOKS = new Set(['useEffect', 'useLayoutEffect', 'useInsertionEffect']);
 
 function getHookSortKey(stmt, sourceCode) {

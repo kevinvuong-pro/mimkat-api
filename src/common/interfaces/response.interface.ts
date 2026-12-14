@@ -34,7 +34,6 @@ interface SuccessResponse<T = unknown> {
 interface ValidationError {
   field: string;
   message: string;
-  value?: unknown;
   constraint?: string;
 }
 

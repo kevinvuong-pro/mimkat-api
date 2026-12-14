@@ -17,10 +17,7 @@ const DEFAULT_MAIL_JOB_OPTIONS = {
   attempts: 5,
   removeOnFail: true,
   removeOnComplete: true,
-  backoff: {
-    delay: 3000,
-    type: 'exponential',
-  },
+  backoff: { delay: 3000, type: 'exponential' },
 } as const;
 
 @Injectable()

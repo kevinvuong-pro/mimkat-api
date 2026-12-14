@@ -5,7 +5,7 @@ import { AppService } from '@/app.service';
 import { AppController } from '@/app.controller';
 import { RedisService } from '@/redis/redis.service';
 import { PrismaService } from '@/prisma/prisma.service';
-import { StorageService } from '@/storage/storage.service';
+import { S3Service } from '@/storage/providers/s3.service';
 
 describe('AppController', () => {
   let appController: AppController;
@@ -16,7 +16,7 @@ describe('AppController', () => {
       providers: [
         AppService,
         { provide: PrismaService, useValue: { $queryRaw: jest.fn() } },
-        { provide: StorageService, useValue: { healthCheck: jest.fn() } },
+        { provide: S3Service, useValue: { healthCheck: jest.fn() } },
         { provide: RedisService, useValue: { ping: jest.fn().mockResolvedValue(undefined) } },
       ],
     }).compile();

@@ -531,7 +531,6 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
 
     for (let batch = 0; batch < MAX_BATCHES_PER_RUN; batch += 1) {
       const dueDeliveries = await this.prisma.notificationDelivery.findMany({
-        select: { id: true },
         take: DELIVERY_BATCH_SIZE,
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         where: {
@@ -539,18 +538,51 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
           status: NotificationDeliveryStatus.PENDING,
           OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }],
         },
+        include: {
+          notification: true,
+          fcmToken: {
+            include: {
+              user: { select: { isActive: true } },
+              session: { select: { expiresAt: true, absoluteExpiresAt: true } },
+            },
+          },
+        },
       });
 
       for (let i = 0; i < dueDeliveries.length; i += DELIVERY_CONCURRENCY) {
         const chunk = dueDeliveries.slice(i, i + DELIVERY_CONCURRENCY);
-        await Promise.allSettled(chunk.map(({ id }) => this.processDelivery(id, now)));
+        await Promise.allSettled(chunk.map((delivery) => this.processDelivery(delivery, now)));
       }
 
       if (dueDeliveries.length < DELIVERY_BATCH_SIZE) break;
     }
   }
 
-  private async processDelivery(deliveryId: string, dueAt: Date) {
+  private async processDelivery(
+    loadedDelivery: {
+      id: string;
+      attempts: number;
+      fcmTokenId: string;
+      notification: {
+        id: string;
+        type: string;
+        title: string;
+        userId: string;
+        url: null | string;
+        body: null | string;
+      };
+      fcmToken: {
+        id: string;
+        token: string;
+        userId: string;
+        revokedAt: Date | null;
+        user: null | { isActive: boolean };
+        session: null | { expiresAt: Date; absoluteExpiresAt: Date };
+      };
+    },
+    dueAt: Date,
+  ) {
+    const deliveryId = loadedDelivery.id;
     const claimed = await this.prisma.notificationDelivery.updateMany({
       data: {
         attempts: { increment: 1 },
@@ -565,19 +597,10 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     });
     if (!claimed.count) return;
 
-    const delivery = await this.prisma.notificationDelivery.findUnique({
-      where: { id: deliveryId },
-      include: {
-        notification: true,
-        fcmToken: {
-          include: {
-            user: { select: { isActive: true } },
-            session: { select: { expiresAt: true, absoluteExpiresAt: true } },
-          },
-        },
-      },
-    });
-    if (!delivery) return;
+    const delivery = {
+      ...loadedDelivery,
+      attempts: loadedDelivery.attempts + 1,
+    };
     if (delivery.fcmToken.revokedAt) {
       await this.prisma.notificationDelivery.update({
         where: { id: deliveryId },

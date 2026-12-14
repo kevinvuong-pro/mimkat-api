@@ -93,14 +93,10 @@ export class UsersController {
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ) {
-    const { skip, page: normalizedPage, limit: normalizedLimit } = getPaginationParams(page, limit);
-
     return this.usersService.getActiveSessions(
       user.id,
       user.sessionId,
-      normalizedPage,
-      normalizedLimit,
-      skip,
+      getPaginationParams(page, limit),
     );
   }
 

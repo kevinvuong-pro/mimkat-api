@@ -28,6 +28,15 @@ const CONVERSATION_INCLUDE = {
   members: { include: { user: { select: USER_SELECT } } },
 } as const;
 
+const CONVERSATION_WITH_LAST_MESSAGE_INCLUDE = {
+  ...CONVERSATION_INCLUDE,
+  messages: {
+    take: 1,
+    include: { sender: { select: USER_SELECT } },
+    orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }],
+  },
+};
+
 @Injectable()
 export class ChatService {
   constructor(
@@ -84,8 +93,12 @@ export class ChatService {
     const membership = Array.isArray(conversation?.members)
       ? conversation.members.find(({ userId: memberId }) => memberId === userId)
       : undefined;
+    const members = Array.isArray(conversation?.members)
+      ? conversation.members.map(({ unreadCount: _unread, ...member }) => member)
+      : undefined;
     return {
       ...conversation,
+      ...(members ? { members } : {}),
       unreadCount: membership?.unreadCount ?? conversation?.unreadCount ?? 0,
     };
   }
@@ -127,16 +140,8 @@ export class ChatService {
         skip,
         where,
         take: limit,
+        include: CONVERSATION_WITH_LAST_MESSAGE_INCLUDE,
         orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
-        include: {
-          _count: { select: { members: true } },
-          members: { include: { user: { select: USER_SELECT } } },
-          messages: {
-            take: 1,
-            include: { sender: { select: USER_SELECT } },
-            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-          },
-        },
       }),
       this.prisma.conversation.count({ where }),
     ]);
@@ -149,18 +154,10 @@ export class ChatService {
 
   async getConversation(userId: string, conversationId: string) {
     const conversation = await this.prisma.conversation.findFirst({
+      include: CONVERSATION_WITH_LAST_MESSAGE_INCLUDE,
       where: {
         id: conversationId,
         members: { some: { userId } },
-      },
-      include: {
-        _count: { select: { members: true } },
-        members: { include: { user: { select: USER_SELECT } } },
-        messages: {
-          take: 1,
-          include: { sender: { select: USER_SELECT } },
-          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        },
       },
     });
     if (!conversation) throw new NotFoundException('Conversation not found');

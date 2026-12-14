@@ -1,6 +1,5 @@
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
-import { ConfigModule } from '@nestjs/config';
 
 import { RbacModule } from '@/rbac/rbac.module';
 import { ChatGateway } from '@/chat/chat.gateway';
@@ -10,8 +9,8 @@ import { PresenceService } from '@/chat/presence.service';
 
 @Module({
   controllers: [ChatController],
-  exports: [ChatService, ChatGateway, PresenceService],
+  exports: [ChatGateway, PresenceService],
+  imports: [RbacModule, JwtModule.register({})],
   providers: [ChatGateway, ChatService, PresenceService],
-  imports: [RbacModule, ConfigModule, JwtModule.register({})],
 })
 export class ChatModule {}

@@ -19,8 +19,8 @@ export class CreateGroupConversationDto {
 
   @IsArray()
   @IsOptional()
-  @ArrayMaxSize(100)
   @ArrayUnique()
+  @ArrayMaxSize(100)
   @IsUUID('4', { each: true })
   memberIds?: string[];
 }

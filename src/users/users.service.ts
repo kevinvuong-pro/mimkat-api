@@ -4,17 +4,18 @@ import {
   ConflictException,
   NotFoundException,
   BadRequestException,
+  InternalServerErrorException,
 } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { randomUUID } from 'crypto';
 import { ConfigService } from '@nestjs/config';
 
 import { PrismaService } from '@/prisma/prisma.service';
-import { StorageService } from '@/storage/storage.service';
+import { S3Service } from '@/storage/providers/s3.service';
 import { UpdateProfileDto } from '@/users/dto/update-profile.dto';
-import { buildAvatarUrl, createPaginatedData } from '@/common/utils';
 import { SessionEvents, SessionRevokedEvent } from '@/common/events/session-events';
 import { ImageProcessingService } from '@/image-processing/image-processing.service';
+import { buildAvatarUrl, createPaginatedData, type PaginationParams } from '@/common/utils';
 
 @Injectable()
 export class UsersService {
@@ -24,7 +25,7 @@ export class UsersService {
 
   constructor(
     private prisma: PrismaService,
-    private storage: StorageService,
+    private storage: S3Service,
     private configService: ConfigService,
     private imageProcessing: ImageProcessingService,
   ) {
@@ -113,8 +114,12 @@ export class UsersService {
     // Upload to storage and return encoded key
     const avatarKey = await this.storage
       .upload(processedImage.buffer, storageKey, processedImage.mimetype)
-      .catch(() => {
-        throw new BadRequestException('Failed to upload avatar');
+      .catch((error: unknown) => {
+        this.logger.error(
+          'Failed to upload avatar to storage',
+          error instanceof Error ? error.stack : String(error),
+        );
+        throw new InternalServerErrorException('Failed to upload avatar');
       });
 
     // Update database with new avatar key (clean up uploaded object on DB error)
@@ -234,9 +239,7 @@ export class UsersService {
   async getActiveSessions(
     userId: string,
     currentSessionId?: string,
-    page: number = 1,
-    limit: number = 10,
-    skip: number = 0,
+    { page, skip, limit }: PaginationParams = { page: 1, skip: 0, limit: 10 },
   ) {
     const now = new Date();
 
@@ -324,8 +327,11 @@ export class UsersService {
 
   private async reverseGeocode(latitude: number, longitude: number): Promise<null | string> {
     const cacheKey = `${latitude.toFixed(3)},${longitude.toFixed(3)}`;
+    const now = Date.now();
     const cached = this.geocodeCache.get(cacheKey);
-    if (cached && cached.expiresAt > Date.now()) {
+    if (cached && cached.expiresAt > now) {
+      this.geocodeCache.delete(cacheKey);
+      this.geocodeCache.set(cacheKey, cached);
       return cached.value;
     }
 
@@ -381,13 +387,22 @@ export class UsersService {
         (typeof displayName === 'string' && displayName.length > 0 ? displayName : null);
 
       if (resolved) {
+        const currentNow = Date.now();
         if (this.geocodeCache.size >= 500) {
-          const oldestKey = this.geocodeCache.keys().next().value;
-          if (oldestKey) this.geocodeCache.delete(oldestKey);
+          for (const [key, entry] of this.geocodeCache.entries()) {
+            if (entry.expiresAt <= currentNow) {
+              this.geocodeCache.delete(key);
+            }
+          }
+          if (this.geocodeCache.size >= 500) {
+            const oldestKey = this.geocodeCache.keys().next().value;
+            if (oldestKey) this.geocodeCache.delete(oldestKey);
+          }
         }
+        this.geocodeCache.delete(cacheKey);
         this.geocodeCache.set(cacheKey, {
           value: resolved,
-          expiresAt: Date.now() + 24 * 60 * 60 * 1000,
+          expiresAt: currentNow + 24 * 60 * 60 * 1000,
         });
       }
       return resolved;

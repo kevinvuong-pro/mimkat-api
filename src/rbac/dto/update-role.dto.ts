@@ -22,10 +22,10 @@ export class UpdateRoleDto {
   @MaxLength(200)
   description?: string;
 
-  @ValidateIf((_, value) => value !== undefined)
   @IsArray()
-  @ArrayMaxSize(500)
   @ArrayUnique()
+  @ArrayMaxSize(500)
   @IsUUID('4', { each: true })
+  @ValidateIf((_, value) => value !== undefined)
   permissionIds?: string[];
 }
