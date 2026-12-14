@@ -9,6 +9,7 @@ import {
 
 export class RegisterDto {
   @IsNotEmpty({ message: 'Email is required' })
+  @MaxLength(254, { message: 'Email must be at most 254 characters' })
   @IsEmail({}, { message: 'Invalid email format' })
   email: string;
 

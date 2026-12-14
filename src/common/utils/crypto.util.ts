@@ -14,8 +14,7 @@ export function createExpiringToken(ttlHours: number): {
   expiresAt: Date;
 } {
   const token = crypto.randomBytes(32).toString('hex');
-  const expiresAt = new Date();
-  expiresAt.setHours(expiresAt.getHours() + ttlHours);
+  const expiresAt = new Date(Date.now() + ttlHours * 60 * 60 * 1000);
 
   return {
     token,

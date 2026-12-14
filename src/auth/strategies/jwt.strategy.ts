@@ -1,3 +1,4 @@
+import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { Strategy, ExtractJwt } from 'passport-jwt';
 import { Injectable, UnauthorizedException } from '@nestjs/common';
@@ -11,8 +12,11 @@ interface JwtPayload {
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
-  constructor(private prisma: PrismaService) {
-    const secret = process.env.JWT_SECRET?.trim();
+  constructor(
+    private prisma: PrismaService,
+    configService: ConfigService,
+  ) {
+    const secret = (configService.get<string>('JWT_SECRET') ?? process.env.JWT_SECRET)?.trim();
     if (!secret) {
       throw new Error('JWT_SECRET environment variable is required');
     }

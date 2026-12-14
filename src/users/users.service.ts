@@ -155,11 +155,17 @@ export class UsersService {
     const normalizedUsername = updateProfileDto.username === '' ? null : updateProfileDto.username;
     const normalizedFullName = updateProfileDto.fullName === '' ? null : updateProfileDto.fullName;
 
-    // Check if username is being updated and if it's already taken
-    if (normalizedUsername && normalizedUsername !== user.username) {
-      const existingUser = await this.prisma.user.findUnique({
+    // Check if username is being updated and if it's already taken (case-insensitive to prevent lookalike impersonation)
+    if (
+      normalizedUsername &&
+      normalizedUsername.toLowerCase() !== (user.username ?? '').toLowerCase()
+    ) {
+      const existingUser = await this.prisma.user.findFirst({
         select: { id: true },
-        where: { username: normalizedUsername },
+        where: {
+          id: { not: userId },
+          username: { mode: 'insensitive', equals: normalizedUsername },
+        },
       });
 
       if (existingUser) throw new ConflictException('Username is already taken');
@@ -397,6 +403,16 @@ export class UsersService {
     }
   }
 
+  async logoutAllDevices(userId: string) {
+    const result = await this.prisma.session.deleteMany({
+      where: { userId },
+    });
+
+    SessionEvents.emit(SessionRevokedEvent, { userId });
+
+    return { revokedCount: result.count };
+  }
+
   async logoutDevice(userId: string, sessionId: string) {
     const result = await this.prisma.session.deleteMany({
       where: {
@@ -411,19 +427,28 @@ export class UsersService {
   }
 
   async getUserByIdOrUsername(identifier: string) {
-    // Find user by ID or username (flexible identifier)
+    const normalized = identifier.trim();
+    if (!normalized) throw new NotFoundException('User not found');
+
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      normalized,
+    );
+
+    // Find user by ID or case-insensitive username (flexible identifier)
     // Only return active users for security
     const user = await this.prisma.user.findFirst({
-      where: {
-        isActive: true,
-        OR: [{ id: identifier }, { username: identifier }],
-      },
       select: {
         id: true,
         avatar: true,
         fullName: true,
         username: true,
         createdAt: true,
+      },
+      where: {
+        isActive: true,
+        ...(isUuid
+          ? { OR: [{ id: normalized }, { username: { equals: normalized, mode: 'insensitive' } }] }
+          : { username: { equals: normalized, mode: 'insensitive' } }),
       },
     });
 

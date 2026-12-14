@@ -8,20 +8,22 @@ import {
   UseGuards,
   Controller,
   HttpStatus,
-  BadRequestException,
 } from '@nestjs/common';
-import * as crypto from 'crypto';
 import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 
+import {
+  GoogleAuthGuard,
+  type OAuthCallbackRequest,
+  verifyAndConsumeOAuthState,
+} from '@/auth/guards/google-auth.guard';
 import { LoginDto } from '@/auth/dto/login.dto';
 import { AuthService } from '@/auth/auth.service';
 import { RegisterDto } from '@/auth/dto/register.dto';
 import { GoogleAuthDto } from '@/auth/dto/google-auth.dto';
 import { RefreshTokenDto } from '@/auth/dto/refresh-token.dto';
+import { DeviceUtil, extractFrontendUrl } from '@/common/utils';
 import { Public, CurrentUser, type UserPayload } from '@/common/decorators';
-import { GoogleAuthGuard, OAUTH_STATE_COOKIE } from '@/auth/guards/google-auth.guard';
-import { DeviceUtil, extractFrontendUrl, isAllowedFrontendUrl } from '@/common/utils';
 
 @Controller('auth')
 export class AuthController {
@@ -66,6 +68,7 @@ export class AuthController {
   @Public()
   @Get('google')
   @UseGuards(GoogleAuthGuard)
+  @Throttle({ default: { limit: 20, ttl: 900000 } })
   async googleAuth() {
     // This route initiates the Google OAuth flow
     // User will be redirected to Google's login page
@@ -75,72 +78,37 @@ export class AuthController {
   @Public()
   @Get('google/callback')
   @UseGuards(GoogleAuthGuard)
-  async googleAuthCallback(@Req() req: Request, @Res() res: Response) {
-    const rawState = req.query.state;
-    const cookieHeader = req.headers.cookie || '';
-    const cookieMatch = cookieHeader
-      .split(';')
-      .map((part) => part.trim())
-      .find((part) => part.startsWith(`${OAUTH_STATE_COOKIE}=`));
-    let cookieNonce = '';
-    if (cookieMatch) {
-      try {
-        cookieNonce = decodeURIComponent(cookieMatch.split('=')[1] ?? '');
-      } catch {
-        cookieNonce = '';
-      }
-    }
+  @Throttle({ default: { limit: 20, ttl: 900000 } })
+  async googleAuthCallback(@Req() req: OAuthCallbackRequest, @Res() res: Response) {
+    const redirectUrl = req.oauthRedirectUrl ?? verifyAndConsumeOAuthState(req, res);
 
-    res.clearCookie(OAUTH_STATE_COOKIE, {
-      httpOnly: true,
-      sameSite: 'lax',
-      path: '/auth/google/callback',
-      secure: process.env.NODE_ENV === 'production',
-    });
-
-    let stateNonce = '';
-    let redirectUrl = '';
-    if (typeof rawState === 'string' && rawState) {
-      try {
-        const parsed = JSON.parse(Buffer.from(rawState, 'base64url').toString('utf8')) as {
-          nonce?: unknown;
-          redirectUrl?: unknown;
-        };
-        if (typeof parsed.nonce === 'string') stateNonce = parsed.nonce;
-        if (typeof parsed.redirectUrl === 'string') redirectUrl = parsed.redirectUrl;
-      } catch {
-        throw new BadRequestException('Invalid OAuth state');
-      }
-    }
-
-    const nonceMatches =
-      Boolean(cookieNonce) &&
-      Boolean(stateNonce) &&
-      cookieNonce.length === stateNonce.length &&
-      crypto.timingSafeEqual(Buffer.from(cookieNonce), Buffer.from(stateNonce));
-
-    if (!nonceMatches) {
-      throw new BadRequestException('Invalid OAuth state');
-    }
-
-    if (!isAllowedFrontendUrl(redirectUrl)) {
-      throw new BadRequestException('Invalid OAuth redirect URL');
+    if (req.oauthError) {
+      const cancelledRedirect = new URL(redirectUrl);
+      cancelledRedirect.hash = new URLSearchParams({ error: req.oauthError }).toString();
+      res.redirect(cancelledRedirect.toString());
+      return;
     }
 
     // After Google authentication, this callback is triggered
     const deviceInfo = DeviceUtil.extractDeviceInfo(req);
 
-    const result = await this.authService.googleLogin(
-      req.user as unknown as GoogleAuthDto,
-      deviceInfo,
-    );
+    try {
+      const result = await this.authService.googleLogin(
+        req.user as unknown as GoogleAuthDto,
+        deviceInfo,
+      );
 
-    const redirect = new URL(redirectUrl);
-    redirect.hash = new URLSearchParams({
-      accessToken: result.accessToken,
-      refreshToken: result.refreshToken,
-    }).toString();
+      const redirect = new URL(redirectUrl);
+      redirect.hash = new URLSearchParams({
+        accessToken: result.accessToken,
+        refreshToken: result.refreshToken,
+      }).toString();
 
-    res.redirect(redirect.toString());
+      res.redirect(redirect.toString());
+    } catch {
+      const failedRedirect = new URL(redirectUrl);
+      failedRedirect.hash = new URLSearchParams({ error: 'google_login_failed' }).toString();
+      res.redirect(failedRedirect.toString());
+    }
   }
 }

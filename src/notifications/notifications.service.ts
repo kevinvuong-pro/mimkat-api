@@ -30,6 +30,7 @@ const MAX_DELIVERY_ATTEMPTS = 5;
 const DELIVERY_BATCH_SIZE = 100;
 const DELIVERY_CONCURRENCY = 10;
 const BROADCAST_CHUNK_SIZE = 500;
+const CALL_PUSH_COOLDOWN_MS = 15_000;
 const INVALID_FCM_TOKEN_ERROR_CODES = new Set([
   'messaging/registration-token-not-registered',
   'messaging/invalid-registration-token',
@@ -40,6 +41,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(NotificationsService.name);
   private isProcessingDeliveries = false;
   private rerunDeliveriesRequested = false;
+  private readonly callPushCooldowns = new Map<string, number>();
   private readonly onChatMessageSent = (event: ChatMessageSentPayload) => {
     void this.handleChatMessageSent(event).catch((error: unknown) => {
       this.logger.error('Failed to process chat push notification', error);
@@ -67,6 +69,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   onModuleDestroy() {
     ChatEvents.off(ChatMessageSentEvent, this.onChatMessageSent);
     ChatEvents.off(ChatCallOfferEvent, this.onChatCallOffer);
+    this.callPushCooldowns.clear();
   }
 
   private async handleChatMessageSent(payload: ChatMessageSentPayload) {
@@ -119,7 +122,20 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   private async handleChatCallOffer(payload: ChatCallOfferPayload) {
     if (!this.firebaseMessaging.isConfigured()) return;
 
-    const { peerId, callerName, conversationId } = payload;
+    const { peerId, callerId, callerName, conversationId } = payload;
+
+    const nowMs = Date.now();
+    const cooldownKey = `${callerId}:${conversationId}`;
+    const cooldownUntil = this.callPushCooldowns.get(cooldownKey);
+    if (cooldownUntil && cooldownUntil > nowMs) return;
+
+    if (this.callPushCooldowns.size >= 1000) {
+      for (const [key, expiresAt] of this.callPushCooldowns.entries()) {
+        if (expiresAt <= nowMs) this.callPushCooldowns.delete(key);
+      }
+    }
+    this.callPushCooldowns.set(cooldownKey, nowMs + CALL_PUSH_COOLDOWN_MS);
+
     if (!(await this.rbacService.hasPermission(peerId, 'chat', 'call'))) return;
 
     const tokens = await this.prisma.fcmToken.findMany({
@@ -329,6 +345,78 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     return { read: true, id: notificationId };
   }
 
+  private async createChunkForUserIds(
+    actorId: string,
+    chunkIds: string[],
+    dto: CreateNotificationDto,
+  ): Promise<number> {
+    const allowedChunkIds = await this.rbacService.filterUserIdsWithPermission(
+      chunkIds,
+      'notifications',
+      'read',
+    );
+    if (!allowedChunkIds.length) return 0;
+
+    const tokens = await this.prisma.fcmToken.findMany({
+      select: { id: true, userId: true },
+      where: this.buildActiveFcmTokenWhere({ in: allowedChunkIds }),
+    });
+
+    const tokensByUser = new Map<string, { id: string }[]>();
+    for (const token of tokens) {
+      const userTokens = tokensByUser.get(token.userId) ?? [];
+      userTokens.push({ id: token.id });
+      tokensByUser.set(token.userId, userTokens);
+    }
+
+    const records = await this.prisma.$transaction(async (transaction) => {
+      const notifications = await transaction.notification.createManyAndReturn({
+        select: {
+          id: true,
+          url: true,
+          body: true,
+          type: true,
+          title: true,
+          userId: true,
+          createdAt: true,
+        },
+        data: allowedChunkIds.map((userId) => ({
+          userId,
+          actorId,
+          url: dto.url,
+          body: dto.body,
+          type: dto.type,
+          title: dto.title,
+          metadata: dto.metadata,
+        })),
+      });
+      const deliveries = notifications.flatMap(({ userId, id: notificationId }) =>
+        (tokensByUser.get(userId) ?? []).map(({ id: fcmTokenId }) => ({
+          fcmTokenId,
+          notificationId,
+        })),
+      );
+      if (deliveries.length) {
+        await transaction.notificationDelivery.createMany({ data: deliveries });
+      }
+
+      return notifications;
+    });
+
+    for (const notification of records) {
+      this.chatGateway.notifyUser(notification.userId, 'notification:new', {
+        id: notification.id,
+        url: notification.url,
+        body: notification.body,
+        type: notification.type,
+        title: notification.title,
+        createdAt: notification.createdAt,
+      });
+    }
+
+    return records.length;
+  }
+
   async createForUsers(actorId: string, dto: CreateNotificationDto) {
     const sendToAll = Boolean(dto.sendToAll);
     const userIds = sendToAll ? [] : [...new Set(dto.userIds ?? [])];
@@ -337,93 +425,41 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException('At least one recipient is required');
     }
 
-    let recipients: { id: string }[];
+    let totalCreated = 0;
 
     if (sendToAll) {
-      recipients = await this.prisma.user.findMany({
-        select: { id: true },
-        where: { isActive: true, id: { not: actorId } },
-      });
+      let cursorId: string | undefined;
+      while (true) {
+        const batch = await this.prisma.user.findMany({
+          select: { id: true },
+          orderBy: { id: 'asc' },
+          take: BROADCAST_CHUNK_SIZE,
+          where: { isActive: true, id: { not: actorId } },
+          ...(cursorId ? { skip: 1, cursor: { id: cursorId } } : {}),
+        });
+        if (!batch.length) break;
+
+        totalCreated += await this.createChunkForUserIds(
+          actorId,
+          batch.map(({ id }) => id),
+          dto,
+        );
+
+        if (batch.length < BROADCAST_CHUNK_SIZE) break;
+        cursorId = batch[batch.length - 1].id;
+      }
     } else {
-      recipients = await this.prisma.user.findMany({
+      const recipients = await this.prisma.user.findMany({
         select: { id: true },
         where: { isActive: true, id: { in: userIds } },
       });
       if (recipients.length !== userIds.length) {
         throw new NotFoundException('One or more active users were not found');
       }
-    }
 
-    if (!recipients.length) return { created: 0 };
-
-    let totalCreated = 0;
-
-    for (let i = 0; i < recipients.length; i += BROADCAST_CHUNK_SIZE) {
-      const chunkIds = recipients.slice(i, i + BROADCAST_CHUNK_SIZE).map(({ id }) => id);
-      const allowedChunkIds = await this.rbacService.filterUserIdsWithPermission(
-        chunkIds,
-        'notifications',
-        'read',
-      );
-      if (!allowedChunkIds.length) continue;
-
-      const tokens = await this.prisma.fcmToken.findMany({
-        select: { id: true, userId: true },
-        where: this.buildActiveFcmTokenWhere({ in: allowedChunkIds }),
-      });
-
-      const tokensByUser = new Map<string, { id: string }[]>();
-      for (const token of tokens) {
-        const userTokens = tokensByUser.get(token.userId) ?? [];
-        userTokens.push({ id: token.id });
-        tokensByUser.set(token.userId, userTokens);
-      }
-
-      const records = await this.prisma.$transaction(async (transaction) => {
-        const notifications = await transaction.notification.createManyAndReturn({
-          select: {
-            id: true,
-            url: true,
-            body: true,
-            type: true,
-            title: true,
-            userId: true,
-            createdAt: true,
-          },
-          data: allowedChunkIds.map((userId) => ({
-            userId,
-            actorId,
-            url: dto.url,
-            body: dto.body,
-            type: dto.type,
-            title: dto.title,
-            metadata: dto.metadata,
-          })),
-        });
-        const deliveries = notifications.flatMap(({ userId, id: notificationId }) =>
-          (tokensByUser.get(userId) ?? []).map(({ id: fcmTokenId }) => ({
-            fcmTokenId,
-            notificationId,
-          })),
-        );
-        if (deliveries.length) {
-          await transaction.notificationDelivery.createMany({ data: deliveries });
-        }
-
-        return notifications;
-      });
-
-      totalCreated += records.length;
-
-      for (const notification of records) {
-        this.chatGateway.notifyUser(notification.userId, 'notification:new', {
-          id: notification.id,
-          url: notification.url,
-          body: notification.body,
-          type: notification.type,
-          title: notification.title,
-          createdAt: notification.createdAt,
-        });
+      for (let i = 0; i < recipients.length; i += BROADCAST_CHUNK_SIZE) {
+        const chunkIds = recipients.slice(i, i + BROADCAST_CHUNK_SIZE).map(({ id }) => id);
+        totalCreated += await this.createChunkForUserIds(actorId, chunkIds, dto);
       }
     }
 

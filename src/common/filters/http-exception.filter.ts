@@ -110,6 +110,8 @@ export class HttpExceptionFilter implements ExceptionFilter {
 
     if (validationErrors) errorResponse.errors = validationErrors;
 
+    if (response.headersSent) return;
+
     response.status(status).json(errorResponse);
   }
 }

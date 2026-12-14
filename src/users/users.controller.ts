@@ -63,7 +63,7 @@ export class UsersController {
           new FileSizeByTypeValidator({
             defaultMaxSize: 5 * 1024 * 1024, // 5MB
           }),
-          new FileTypeValidator({ fileType: /(jpg|jpeg|png|webp|gif)$/ }),
+          new FileTypeValidator({ fileType: /^image\/(jpeg|png|webp|gif)$/ }),
         ],
       }),
     )
@@ -117,6 +117,12 @@ export class UsersController {
       updateSessionLocationDto.latitude,
       updateSessionLocationDto.longitude,
     );
+  }
+
+  @HttpCode(HttpStatus.OK)
+  @Delete('sessions')
+  logoutAllDevices(@CurrentUser() user: UserPayload) {
+    return this.usersService.logoutAllDevices(user.id);
   }
 
   @HttpCode(HttpStatus.OK)

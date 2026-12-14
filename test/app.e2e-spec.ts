@@ -5,7 +5,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 
 import { AppModule } from '@/app.module';
 import { PrismaService } from '@/prisma/prisma.service';
-import { ResponseInterceptor } from '@/common/interceptors';
+import { configureHttpPipeline } from '@/common/setup-http-app';
 
 describe('AppController (e2e)', () => {
   let app: INestApplication<App>;
@@ -16,7 +16,7 @@ describe('AppController (e2e)', () => {
     }).compile();
 
     app = moduleFixture.createNestApplication();
-    app.useGlobalInterceptors(new ResponseInterceptor());
+    configureHttpPipeline(app);
     await app.init();
   });
 
@@ -67,5 +67,35 @@ describe('AppController (e2e)', () => {
         });
         expect(res.body.data).toBeUndefined();
       });
+  });
+
+  it('rejects unauthenticated requests to protected routes with 401', async () => {
+    await request(app.getHttpServer()).get('/users/me').expect(401);
+    await request(app.getHttpServer()).get('/admin/rbac/roles').expect(401);
+    await request(app.getHttpServer()).get('/chat/conversations').expect(401);
+  });
+
+  it('enforces DTO whitelist, field validation, and redacts sensitive query tokens', async () => {
+    await request(app.getHttpServer())
+      .post('/auth/login?token=secret-leak-test')
+      .send({ password: '', email: 'not-an-email', unexpectedField: true })
+      .expect(400)
+      .expect((res) => {
+        expect(res.body).toMatchObject({
+          success: false,
+          statusCode: 400,
+          message: 'Validation failed',
+          path: '/auth/login?token=%5BREDACTED%5D',
+        });
+        expect(Array.isArray(res.body.errors)).toBe(true);
+      });
+  });
+
+  it('handles duplicate X-Device-Model headers on auth endpoints without 500 error', async () => {
+    await request(app.getHttpServer())
+      .post('/auth/login')
+      .set('X-Device-Model', ['Device-A', 'Device-B'] as unknown as string)
+      .send({ password: 'WrongPassword123', email: 'nonexistent-e2e-check@example.com' })
+      .expect(401);
   });
 });

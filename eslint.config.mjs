@@ -10,6 +10,7 @@ export default tseslint.config(
       '.prisma/**',
       'coverage/**',
       'node_modules/**',
+      '**/generated/**',
       'eslint.config.mjs',
       'prisma/migrations/**',
     ],

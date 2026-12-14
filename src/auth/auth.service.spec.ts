@@ -1,7 +1,8 @@
 import * as bcrypt from 'bcrypt';
 import { JwtService } from '@nestjs/jwt';
+import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
-import { UnauthorizedException } from '@nestjs/common';
+import { ConflictException, UnauthorizedException } from '@nestjs/common';
 
 import { sha256Hex } from '@/common/utils';
 import { AuthService } from '@/auth/auth.service';
@@ -12,11 +13,16 @@ describe('AuthService', () => {
   let authService: AuthService;
   const originalRequireEmailVerification = process.env.ENABLE_SIGNUP_EMAIL_VERIFICATION;
   const prisma = {
+    $queryRaw: jest.fn(),
+    $transaction: jest.fn(),
     user: {
       create: jest.fn(),
+      update: jest.fn(),
       findUnique: jest.fn(),
     },
     session: {
+      create: jest.fn(),
+      findMany: jest.fn(),
       deleteMany: jest.fn(),
       findUnique: jest.fn(),
       updateMany: jest.fn(),
@@ -33,6 +39,11 @@ describe('AuthService', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
     prisma.user.findUnique.mockResolvedValue(null);
+    prisma.session.findMany.mockResolvedValue([]);
+    prisma.session.create.mockResolvedValue({ id: 'session-new' });
+    prisma.$queryRaw.mockResolvedValue([{ id: 'user-1' }]);
+    prisma.$transaction.mockImplementation((fn: (tx: typeof prisma) => unknown) => fn(prisma));
+    jwtService.signAsync.mockResolvedValue('signed-jwt-token');
     mailQueueService.enqueueVerificationEmail.mockResolvedValue(undefined);
 
     const module: TestingModule = await Test.createTestingModule({
@@ -41,6 +52,17 @@ describe('AuthService', () => {
         { useValue: prisma, provide: PrismaService },
         { provide: JwtService, useValue: jwtService },
         { provide: MailQueueService, useValue: mailQueueService },
+        {
+          provide: ConfigService,
+          useValue: {
+            get: (key: string) =>
+              key === 'JWT_SECRET'
+                ? 'test-jwt-secret-at-least-32-chars-long'
+                : key === 'JWT_REFRESH_SECRET'
+                  ? 'test-jwt-refresh-secret-at-least-32-chars'
+                  : undefined,
+          },
+        },
       ],
     }).compile();
 
@@ -122,5 +144,95 @@ describe('AuthService', () => {
     await authService.logout('user-1', 'session-1');
 
     expect(prisma.session.deleteMany).toHaveBeenCalledWith({ where: { id: 'session-1' } });
+  });
+
+  it('blocks Google OAuth cross-account takeover when email belongs to a different googleId', async () => {
+    prisma.user.findUnique
+      .mockResolvedValueOnce(null) // lookup by googleId
+      .mockResolvedValueOnce({
+        isActive: true,
+        id: 'victim-id',
+        isEmailVerified: true,
+        email: 'shared@example.com',
+        googleId: 'existing-google-id',
+      }); // lookup by email
+
+    await expect(
+      authService.googleLogin({
+        email: 'shared@example.com',
+        accessToken: 'google-access',
+        googleId: 'attacker-google-id',
+      }),
+    ).rejects.toThrow(
+      new ConflictException('Email is already linked to a different Google account'),
+    );
+    expect(prisma.session.create).not.toHaveBeenCalled();
+  });
+
+  it('wipes password and sessions when linking Google to an unverified pre-registered email', async () => {
+    prisma.user.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce({
+      googleId: null,
+      isActive: true,
+      id: 'pre-reg-user',
+      password: 'old-hash',
+      isEmailVerified: false,
+      email: 'user@example.com',
+    });
+    prisma.user.update.mockResolvedValue({
+      isActive: true,
+      id: 'pre-reg-user',
+      isEmailVerified: true,
+      googleId: 'google-123',
+      email: 'user@example.com',
+    });
+
+    const tokens = await authService.googleLogin({
+      firstName: 'Test',
+      googleId: 'google-123',
+      email: 'user@example.com',
+      accessToken: 'google-access',
+    });
+
+    expect(tokens).toEqual({
+      accessToken: 'signed-jwt-token',
+      refreshToken: 'signed-jwt-token',
+    });
+    expect(prisma.user.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'pre-reg-user' },
+        data: expect.objectContaining({
+          password: null,
+          isEmailVerified: true,
+          googleId: 'google-123',
+          verificationTokenDigest: null,
+          passwordResetTokenDigest: null,
+        }),
+      }),
+    );
+    expect(prisma.session.deleteMany).toHaveBeenCalledWith({ where: { userId: 'pre-reg-user' } });
+  });
+
+  it('evicts oldest sessions atomically when MAX_CONCURRENT_SESSIONS is reached', async () => {
+    const existingSessions = Array.from({ length: 12 }, (_, idx) => ({ id: `sess-${idx}` }));
+    prisma.user.findUnique.mockResolvedValue({
+      id: 'user-1',
+      isActive: true,
+      isEmailVerified: true,
+      googleId: 'google-123',
+      email: 'user@example.com',
+    });
+    prisma.session.findMany.mockResolvedValue(existingSessions);
+
+    await authService.googleLogin({
+      googleId: 'google-123',
+      email: 'user@example.com',
+      accessToken: 'google-access',
+    });
+
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(prisma.session.deleteMany).toHaveBeenCalledWith({
+      where: { id: { in: ['sess-0'] } },
+    });
+    expect(prisma.session.create).toHaveBeenCalledTimes(1);
   });
 });

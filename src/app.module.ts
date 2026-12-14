@@ -16,6 +16,7 @@ import { UsersModule } from '@/users/users.module';
 import { validateEnv } from '@/config/env.validation';
 import { PrismaModule } from '@/prisma/prisma.module';
 import { HttpExceptionFilter } from '@/common/filters';
+import { RbacGuard } from '@/common/guards/rbac.guard';
 import { StorageModule } from '@/storage/storage.module';
 import { JwtAuthGuard } from '@/auth/guards/jwt-auth.guard';
 import { VerificationModule } from '@/verification/verification.module';
@@ -28,11 +29,15 @@ import { ImageProcessingModule } from '@/image-processing/image-processing.modul
     AppService,
     {
       provide: APP_GUARD,
+      useClass: ThrottlerGuard,
+    },
+    {
+      provide: APP_GUARD,
       useClass: JwtAuthGuard,
     },
     {
       provide: APP_GUARD,
-      useClass: ThrottlerGuard,
+      useClass: RbacGuard,
     },
     {
       provide: APP_FILTER,

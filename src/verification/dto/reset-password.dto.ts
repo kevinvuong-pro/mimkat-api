@@ -9,6 +9,7 @@ import {
 
 export class ResetPasswordDto {
   @IsString()
+  @MaxLength(512)
   @IsNotEmpty({ message: 'Reset token is required' })
   token: string;
 

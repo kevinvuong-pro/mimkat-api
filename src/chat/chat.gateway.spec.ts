@@ -6,6 +6,7 @@ import { ChatService } from '@/chat/chat.service';
 import { RbacService } from '@/rbac/rbac.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { ChatEvents, ChatCallOfferEvent } from '@/common/events/chat-events';
+import { SessionEvents, SessionRevokedEvent } from '@/common/events/session-events';
 
 describe('ChatGateway', () => {
   const chat = {
@@ -160,6 +161,11 @@ describe('ChatGateway', () => {
         conversationId: 'direct-sync',
         candidate: { candidate: 'candidate:1 1 UDP 2122252543 192.0.2.1 54321 typ host' },
       });
+      await gateway.relayCallSignal(callerClient, {
+        kind: 'ice-candidate',
+        conversationId: 'direct-sync',
+        candidate: { sdpMid: '0', candidate: '', sdpMLineIndex: 0 },
+      });
 
       expect(offerListener).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -205,6 +211,62 @@ describe('ChatGateway', () => {
       expect(peerEmit).not.toHaveBeenCalled();
     } finally {
       ChatEvents.off(ChatCallOfferEvent, offerListener);
+      gateway.onModuleDestroy();
+    }
+  });
+
+  it('rejects non-string array/object SDP, ICE candidate, and conversationId payloads', async () => {
+    chat.getDirectCallParticipants.mockResolvedValue({
+      peer: { id: 'user-b', fullName: 'Peer', username: 'peer' },
+      caller: { id: 'user-a', fullName: 'Caller', username: 'caller' },
+    });
+    const client = { id: 'socket-a', data: { userId: 'user-a' } } as unknown as Socket;
+
+    await expect(
+      gateway.joinConversation(client, { conversationId: ['array-id'] as unknown }),
+    ).rejects.toBeInstanceOf(WsException);
+
+    await expect(
+      gateway.relayCallSignal(client, {
+        kind: 'offer',
+        conversationId: 'direct-thread',
+        description: { type: 'offer', sdp: ['A'.repeat(500)] as unknown as string },
+      }),
+    ).rejects.toThrow('Invalid session description');
+
+    await expect(
+      gateway.relayCallSignal(client, {
+        kind: 'ice-candidate',
+        conversationId: 'direct-thread',
+        candidate: {
+          sdpMLineIndex: 999,
+          candidate: 'candidate:1 1 UDP 1 127.0.0.1 9999 typ host',
+        },
+      }),
+    ).rejects.toThrow('Invalid ICE candidate');
+  });
+
+  it('evicts only the revoked user sessions from sessionActiveCache on userId revocation', () => {
+    const disconnectSockets = jest.fn();
+    (socketServer as unknown as { in: jest.Mock }).in = jest
+      .fn()
+      .mockReturnValue({ disconnectSockets });
+    const cache = (
+      gateway as unknown as {
+        sessionActiveCache: Map<string, { userId: string; active: boolean; expiresAt: number }>;
+      }
+    ).sessionActiveCache;
+
+    gateway.onModuleInit();
+    try {
+      cache.set('sess-1', { active: true, userId: 'user-1', expiresAt: Date.now() + 10_000 });
+      cache.set('sess-2', { active: true, userId: 'user-2', expiresAt: Date.now() + 10_000 });
+
+      SessionEvents.emit(SessionRevokedEvent, { userId: 'user-1' });
+
+      expect(cache.has('sess-1')).toBe(false);
+      expect(cache.has('sess-2')).toBe(true);
+    } finally {
       gateway.onModuleDestroy();
     }
   });

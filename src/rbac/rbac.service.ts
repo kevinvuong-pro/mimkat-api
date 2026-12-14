@@ -1,9 +1,11 @@
 import {
+  Optional,
   Injectable,
   ConflictException,
   NotFoundException,
   ForbiddenException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 
 import { Prisma } from '@/generated/prisma/client';
 import { PrismaService } from '@/prisma/prisma.service';
@@ -39,7 +41,10 @@ const matchesPermission = (grants: Set<string>, resource: string, action: string
 
 @Injectable()
 export class RbacService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly config?: ConfigService,
+  ) {}
 
   async getPermissions(userId: string, database: RbacDatabase = this.prisma): Promise<string[]> {
     const user = await database.user.findUnique({
@@ -122,10 +127,6 @@ export class RbacService {
   }
 
   async listRoles({ page, skip, limit }: PaginationParams, search?: string) {
-    if (search !== undefined && !search.trim()) {
-      return createPaginatedData([], 0, page, limit);
-    }
-
     const query = search?.trim();
     const where: Prisma.RoleWhereInput = query
       ? {
@@ -157,10 +158,6 @@ export class RbacService {
     { page, skip, limit }: PaginationParams,
     filters?: { search?: string; resource?: string },
   ) {
-    if (filters?.search !== undefined && !filters.search.trim()) {
-      return createPaginatedData([], 0, page, limit);
-    }
-
     const resource = filters?.resource?.trim();
     const query = filters?.search?.trim();
     const where: Prisma.PermissionWhereInput = {
@@ -207,10 +204,6 @@ export class RbacService {
     { page, skip, limit }: PaginationParams,
     isActive?: boolean,
   ) {
-    if (search !== undefined && !search.trim()) {
-      return createPaginatedData([], 0, page, limit);
-    }
-
     const query = search?.trim();
     const where = {
       ...(isActive !== undefined ? { isActive } : {}),
@@ -243,9 +236,12 @@ export class RbacService {
       this.prisma.user.count({ where }),
     ]);
 
+    const awsEndpoint = this.config?.get<string>('AWS_ENDPOINT') ?? process.env.AWS_ENDPOINT;
+    const awsBucketName =
+      this.config?.get<string>('AWS_BUCKET_NAME') ?? process.env.AWS_BUCKET_NAME;
     const resolvedUsers = users.map((user) => ({
       ...user,
-      avatar: buildAvatarUrl(user.avatar),
+      avatar: buildAvatarUrl(user.avatar, awsEndpoint, awsBucketName),
     }));
 
     return createPaginatedData(resolvedUsers, total, page, limit);
@@ -266,7 +262,10 @@ export class RbacService {
         await this.assertPermissionIdsCanBeGranted(actorGrants, dto.permissionIds, transaction);
 
         return transaction.role.create({
-          include: { permissions: { include: { permission: true } } },
+          include: {
+            _count: { select: { users: true } },
+            permissions: { include: { permission: true } },
+          },
           data: {
             name: dto.name,
             description: dto.description,
@@ -321,7 +320,10 @@ export class RbacService {
 
         return transaction.role.update({
           where: { id: roleId },
-          include: { permissions: { include: { permission: true } } },
+          include: {
+            _count: { select: { users: true } },
+            permissions: { include: { permission: true } },
+          },
           data: {
             ...(dto.name !== undefined && { name: dto.name }),
             ...(dto.description !== undefined && { description: dto.description }),

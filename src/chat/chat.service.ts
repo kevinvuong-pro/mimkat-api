@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   BadRequestException,
 } from '@nestjs/common';
+import * as crypto from 'crypto';
 import { ConfigService } from '@nestjs/config';
 
 import { RbacService } from '@/rbac/rbac.service';
@@ -12,6 +13,8 @@ import { buildAvatarUrl } from '@/common/utils/avatar.util';
 import { ConversationType } from '@/generated/prisma/client';
 import { CreateGroupConversationDto } from '@/chat/dto/create-group-conversation.dto';
 import { createPaginatedData, type PaginationParams } from '@/common/utils/pagination.util';
+
+const MAX_GROUP_MEMBERS = 101;
 
 const USER_SELECT = {
   id: true,
@@ -72,15 +75,26 @@ export class ChatService {
     };
   }
 
+  private attachUnreadCount<
+    T extends {
+      unreadCount?: number;
+      members?: Array<{ userId: string; unreadCount?: number }>;
+    },
+  >(conversation: T, userId: string): T & { unreadCount: number } {
+    const membership = Array.isArray(conversation?.members)
+      ? conversation.members.find(({ userId: memberId }) => memberId === userId)
+      : undefined;
+    return {
+      ...conversation,
+      unreadCount: membership?.unreadCount ?? conversation?.unreadCount ?? 0,
+    };
+  }
+
   async listConversations(
     userId: string,
     { page, skip, limit }: PaginationParams,
     filters?: { search?: string; type?: ConversationType },
   ) {
-    if (filters?.search !== undefined && !filters.search.trim()) {
-      return createPaginatedData([], 0, page, limit);
-    }
-
     const query = filters?.search?.trim();
     const where = {
       members: { some: { userId } },
@@ -127,14 +141,31 @@ export class ChatService {
       this.prisma.conversation.count({ where }),
     ]);
 
-    const conversationsWithUnread = conversations.map((conversation) => {
-      const membership = conversation.members.find(({ userId: memberId }) => memberId === userId);
-      return {
-        ...this.resolveConversationAvatars(conversation),
-        unreadCount: membership?.unreadCount ?? 0,
-      };
-    });
+    const conversationsWithUnread = conversations.map((conversation) =>
+      this.attachUnreadCount(this.resolveConversationAvatars(conversation), userId),
+    );
     return createPaginatedData(conversationsWithUnread, total, page, limit);
+  }
+
+  async getConversation(userId: string, conversationId: string) {
+    const conversation = await this.prisma.conversation.findFirst({
+      where: {
+        id: conversationId,
+        members: { some: { userId } },
+      },
+      include: {
+        _count: { select: { members: true } },
+        members: { include: { user: { select: USER_SELECT } } },
+        messages: {
+          take: 1,
+          include: { sender: { select: USER_SELECT } },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        },
+      },
+    });
+    if (!conversation) throw new NotFoundException('Conversation not found');
+
+    return this.attachUnreadCount(this.resolveConversationAvatars(conversation), userId);
   }
 
   async searchUsers(
@@ -142,10 +173,6 @@ export class ChatService {
     search: string | undefined,
     { page, skip, limit }: PaginationParams,
   ) {
-    if (search !== undefined && !search.trim()) {
-      return createPaginatedData([], 0, page, limit);
-    }
-
     const query = search?.trim();
     const where = {
       isActive: true,
@@ -178,7 +205,7 @@ export class ChatService {
     );
   }
 
-  getIceServers() {
+  getIceServers(userId?: string) {
     const urls = this.config
       .get<string>('TURN_SERVER_URLS')
       ?.split(',')
@@ -189,12 +216,27 @@ export class ChatService {
     ];
 
     if (urls?.length) {
-      const username = this.config.get<string>('TURN_USERNAME');
-      const credential = this.config.get<string>('TURN_CREDENTIAL');
-      iceServers.push({
-        urls,
-        ...(username && credential ? { username, credential } : {}),
-      });
+      const sharedSecret = this.config.get<string>('TURN_SHARED_SECRET')?.trim();
+      if (sharedSecret) {
+        const expiresAt = Math.floor(Date.now() / 1000) + 3600;
+        const turnUsername = `${expiresAt}:${userId ?? 'client'}`;
+        const turnCredential = crypto
+          .createHmac('sha1', sharedSecret)
+          .update(turnUsername)
+          .digest('base64');
+        iceServers.push({
+          urls,
+          username: turnUsername,
+          credential: turnCredential,
+        });
+      } else {
+        const username = this.config.get<string>('TURN_USERNAME');
+        const credential = this.config.get<string>('TURN_CREDENTIAL');
+        iceServers.push({
+          urls,
+          ...(username && credential ? { username, credential } : {}),
+        });
+      }
     }
 
     return { iceServers };
@@ -218,7 +260,10 @@ export class ChatService {
       include: CONVERSATION_INCLUDE,
     });
     if (existing) {
-      return { created: false, conversation: this.resolveConversationAvatars(existing) };
+      return {
+        created: false,
+        conversation: this.attachUnreadCount(this.resolveConversationAvatars(existing), userId),
+      };
     }
 
     try {
@@ -232,7 +277,10 @@ export class ChatService {
         },
       });
 
-      return { created: true, conversation: this.resolveConversationAvatars(conversation) };
+      return {
+        created: true,
+        conversation: this.attachUnreadCount(this.resolveConversationAvatars(conversation), userId),
+      };
     } catch (error) {
       if ((error as { code?: string })?.code === 'P2002') {
         const concurrent = await this.prisma.conversation.findUnique({
@@ -240,7 +288,13 @@ export class ChatService {
           include: CONVERSATION_INCLUDE,
         });
         if (concurrent) {
-          return { created: false, conversation: this.resolveConversationAvatars(concurrent) };
+          return {
+            created: false,
+            conversation: this.attachUnreadCount(
+              this.resolveConversationAvatars(concurrent),
+              userId,
+            ),
+          };
         }
       }
       throw error;
@@ -261,7 +315,7 @@ export class ChatService {
         members: { create: memberIds.map((id) => ({ userId: id })) },
       },
     });
-    return this.resolveConversationAvatars(conversation);
+    return this.attachUnreadCount(this.resolveConversationAvatars(conversation), userId);
   }
 
   async updateGroupConversation(userId: string, conversationId: string, title: string) {
@@ -271,31 +325,55 @@ export class ChatService {
       include: CONVERSATION_INCLUDE,
       where: { id: conversationId },
     });
-    return this.resolveConversationAvatars(updated);
+    return this.attachUnreadCount(this.resolveConversationAvatars(updated), userId);
   }
 
   async addMembers(userId: string, conversationId: string, memberIds: string[]) {
-    const group = await this.requireManagedGroup(userId, conversationId);
+    await this.requireManagedGroup(userId, conversationId);
     const uniqueIds = [...new Set(memberIds)];
     await this.assertActiveUsersExist(uniqueIds);
 
-    const existingMemberIds = new Set(group.members.map(({ userId: id }) => id));
-    const addedMemberIds = uniqueIds.filter((id) => !existingMemberIds.has(id));
-
-    if (addedMemberIds.length) {
-      await this.prisma.conversationMember.createMany({
-        skipDuplicates: true,
-        data: addedMemberIds.map((memberId) => ({ conversationId, userId: memberId })),
+    const { addedMemberIds, existingMemberIds } = await this.prisma.$transaction(async (tx) => {
+      const currentMembers = await tx.conversationMember.findMany({
+        select: { userId: true },
+        where: { conversationId },
       });
-    }
-    const conversation = this.resolveConversationAvatars(await this.getGroup(conversationId));
-    return { conversation, addedMemberIds, existingMemberIds: [...existingMemberIds] };
+      const existingSet = new Set(currentMembers.map(({ userId: id }) => id));
+      const toAdd = uniqueIds.filter((id) => !existingSet.has(id));
+
+      if (toAdd.length > 0 && currentMembers.length + toAdd.length > MAX_GROUP_MEMBERS) {
+        throw new BadRequestException(
+          `Group conversations cannot exceed ${MAX_GROUP_MEMBERS} members`,
+        );
+      }
+
+      if (toAdd.length) {
+        await tx.conversationMember.createMany({
+          skipDuplicates: true,
+          data: toAdd.map((memberId) => ({ conversationId, userId: memberId })),
+        });
+      }
+
+      return {
+        addedMemberIds: toAdd,
+        existingMemberIds: [...existingSet],
+      };
+    });
+
+    const conversation = this.attachUnreadCount(
+      this.resolveConversationAvatars(await this.getGroup(conversationId)),
+      userId,
+    );
+    return { conversation, addedMemberIds, existingMemberIds };
   }
 
   async removeMember(userId: string, conversationId: string, memberId: string) {
-    await this.requireManagedGroup(userId, conversationId);
+    const group = await this.requireManagedGroup(userId, conversationId);
     if (memberId === userId) {
       throw new BadRequestException('You cannot remove yourself from the group');
+    }
+    if (group.createdById && memberId === group.createdById) {
+      throw new ForbiddenException('The group creator cannot be removed from the group');
     }
 
     const remainingMemberIds = await this.prisma.$transaction(async (tx) => {
@@ -320,6 +398,14 @@ export class ChatService {
 
   async deleteGroupConversation(userId: string, conversationId: string) {
     const conversation = await this.requireManagedGroup(userId, conversationId);
+    if (conversation.createdById && conversation.createdById !== userId) {
+      const isSystemAdmin = await this.rbacService.hasPermission(userId, '*', '*');
+      if (!isSystemAdmin) {
+        throw new ForbiddenException(
+          'Only the group creator or a system admin can delete this group',
+        );
+      }
+    }
     await this.prisma.conversation.delete({ where: { id: conversationId } });
     return {
       deleted: true,

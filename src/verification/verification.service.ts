@@ -6,6 +6,10 @@ import { MailQueueService } from '@/mail/queue/mail-queue.service';
 import { sha256Hex, normalizeEmail, createExpiringToken } from '@/common/utils';
 import { SessionEvents, SessionRevokedEvent } from '@/common/events/session-events';
 
+const TOKEN_RESEND_COOLDOWN_MS = 60_000;
+const VERIFICATION_TOKEN_TTL_MS = 48 * 60 * 60 * 1000;
+const PASSWORD_RESET_TOKEN_TTL_MS = 1 * 60 * 60 * 1000;
+
 @Injectable()
 export class VerificationService {
   private readonly logger = new Logger(VerificationService.name);
@@ -59,11 +63,16 @@ export class VerificationService {
     const normalizedEmail = normalizeEmail(email);
     const user = await this.prisma.user.findUnique({
       where: { email: normalizedEmail },
-      select: { id: true, isActive: true, isEmailVerified: true },
+      select: { id: true, isActive: true, isEmailVerified: true, verificationTokenExpiry: true },
     });
 
     // Return silently to prevent account / verification status enumeration
     if (!user || user.isEmailVerified || !user.isActive) return;
+
+    if (user.verificationTokenExpiry) {
+      const issuedAtMs = user.verificationTokenExpiry.getTime() - VERIFICATION_TOKEN_TTL_MS;
+      if (Date.now() - issuedAtMs < TOKEN_RESEND_COOLDOWN_MS) return;
+    }
 
     const { token, digest, expiresAt } = createExpiringToken(48);
 
@@ -91,12 +100,23 @@ export class VerificationService {
     const normalizedEmail = normalizeEmail(email);
     const user = await this.prisma.user.findUnique({
       where: { email: normalizedEmail },
-      select: { id: true, isActive: true, password: true },
+      select: {
+        id: true,
+        googleId: true,
+        isActive: true,
+        password: true,
+        passwordResetTokenExpiry: true,
+      },
     });
 
     // Don't reveal if user exists or not (security best practice): return HTTP 200 silently
-    if (!user || !user.password || !user.isActive) {
+    if (!user || (!user.password && !user.googleId) || !user.isActive) {
       return;
+    }
+
+    if (user.passwordResetTokenExpiry) {
+      const issuedAtMs = user.passwordResetTokenExpiry.getTime() - PASSWORD_RESET_TOKEN_TTL_MS;
+      if (Date.now() - issuedAtMs < TOKEN_RESEND_COOLDOWN_MS) return;
     }
 
     // Token expires in 1 hour (shorter than email verification for security)
@@ -150,16 +170,19 @@ export class VerificationService {
     // Atomically consume reset token and invalidate all existing sessions
     const updatedCount = await this.prisma.$transaction(async (transaction) => {
       const updated = await transaction.user.updateMany({
-        data: {
-          password: hashedPassword,
-          passwordResetTokenDigest: null,
-          passwordResetTokenExpiry: null,
-        },
         where: {
           id: user.id,
           isActive: true,
           passwordResetTokenDigest: tokenDigest,
           passwordResetTokenExpiry: { gte: now },
+        },
+        data: {
+          isEmailVerified: true,
+          password: hashedPassword,
+          verificationTokenDigest: null,
+          verificationTokenExpiry: null,
+          passwordResetTokenDigest: null,
+          passwordResetTokenExpiry: null,
         },
       });
       if (updated.count === 0) return 0;

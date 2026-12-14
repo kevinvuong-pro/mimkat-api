@@ -47,7 +47,7 @@ Xác thực email của người dùng thông qua token được gửi qua email
 {
   "success": true,
   "statusCode": 200,
-  "message": "Resource created successfully",
+  "message": "Operation completed successfully",
   "data": null,
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/verification/email"
@@ -125,12 +125,14 @@ Gửi lại email xác thực cho người dùng chưa xác thực email. Tạo 
 {
   "success": true,
   "statusCode": 200,
-  "message": "Resource created successfully",
+  "message": "Operation completed successfully",
   "data": null,
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/verification/resend"
 }
 ```
+
+> **Cooldown:** Áp dụng cooldown 60 giây trước khi ghi đè token xác thực mới nếu token hiện tại vừa được phát hành.
 
 **Error Responses**
 

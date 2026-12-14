@@ -6,14 +6,14 @@ import {
   Patch,
   Query,
   Delete,
-  UseGuards,
+  HttpCode,
   Controller,
+  HttpStatus,
   ParseUUIDPipe,
 } from '@nestjs/common';
 
 import { ChatGateway } from '@/chat/chat.gateway';
 import { ChatService } from '@/chat/chat.service';
-import { RbacGuard } from '@/common/guards/rbac.guard';
 import { ConversationType } from '@/generated/prisma/client';
 import { getPaginationParams } from '@/common/utils/pagination.util';
 import { SendChatMessageDto } from '@/chat/dto/send-chat-message.dto';
@@ -24,7 +24,6 @@ import { CurrentUser, type UserPayload, RequirePermission } from '@/common/decor
 import { CreateDirectConversationDto } from '@/chat/dto/create-direct-conversation.dto';
 
 @Controller('chat')
-@UseGuards(RbacGuard)
 export class ChatController {
   constructor(
     private readonly chatService: ChatService,
@@ -48,6 +47,15 @@ export class ChatController {
     });
   }
 
+  @Get('conversations/:conversationId')
+  @RequirePermission('chat', 'read')
+  getConversation(
+    @CurrentUser() user: UserPayload,
+    @Param('conversationId', new ParseUUIDPipe({ version: '4' })) conversationId: string,
+  ) {
+    return this.chatService.getConversation(user.id, conversationId);
+  }
+
   @Get('users')
   @RequirePermission('chat', 'read')
   searchUsers(
@@ -61,8 +69,8 @@ export class ChatController {
 
   @Get('ice-servers')
   @RequirePermission('chat', 'call')
-  getIceServers() {
-    return this.chatService.getIceServers();
+  getIceServers(@CurrentUser() user: UserPayload) {
+    return this.chatService.getIceServers(user.id);
   }
 
   @Post('conversations/direct')
@@ -203,12 +211,20 @@ export class ChatController {
   }
 
   @Post('conversations/:conversationId/read')
+  @HttpCode(HttpStatus.OK)
   @RequirePermission('chat', 'read')
   async markConversationRead(
     @CurrentUser() user: UserPayload,
     @Param('conversationId', new ParseUUIDPipe({ version: '4' })) conversationId: string,
   ) {
-    return this.chatService.markConversationRead(user.id, conversationId);
+    const result = await this.chatService.markConversationRead(user.id, conversationId);
+    if (result.reset) {
+      this.chatGateway.notifyUser(user.id, 'conversation:read', {
+        conversationId,
+        unreadCount: 0,
+      });
+    }
+    return result;
   }
 
   @Get('unread-summary')

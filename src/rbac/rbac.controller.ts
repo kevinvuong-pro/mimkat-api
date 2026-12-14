@@ -7,13 +7,11 @@ import {
   Patch,
   Query,
   Delete,
-  UseGuards,
   Controller,
   ParseUUIDPipe,
 } from '@nestjs/common';
 
 import { RbacService } from '@/rbac/rbac.service';
-import { RbacGuard } from '@/common/guards/rbac.guard';
 import { CreateRoleDto } from '@/rbac/dto/create-role.dto';
 import { UpdateRoleDto } from '@/rbac/dto/update-role.dto';
 import { getPaginationParams } from '@/common/utils/pagination.util';
@@ -23,7 +21,6 @@ import { UpdatePermissionDto } from '@/rbac/dto/update-permission.dto';
 import { CurrentUser, type UserPayload, RequirePermission } from '@/common/decorators';
 
 @Controller('admin/rbac')
-@UseGuards(RbacGuard)
 export class RbacController {
   constructor(private readonly rbacService: RbacService) {}
 

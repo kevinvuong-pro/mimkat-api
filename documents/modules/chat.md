@@ -43,8 +43,7 @@ npx prisma generate
     group conversations (checked by `RbacGuard` and `ChatService`). Modifying an
     existing group also requires group membership (`requireManagedGroup` /
     `assertMemberInGroup`), and
-    `removeMember` rejects self-removal or removing the last remaining member
-    with `400`.
+    `removeMember` rejects self-removal, removing the group creator (`createdById`), or removing the last remaining member (`400`/`403`); `deleteGroupConversation` is restricted to the group creator or system admin (`*/*`); and `addMembers` enforces a 101-member group cap.
 - Socket.IO `/chat` handshake requires at least one of `chat/read`, `chat/send`,
   `chat/call`, or `notifications/read`.
 - Users can access only conversations they belong to.
@@ -59,6 +58,7 @@ All responses use the standard API envelope. Collection endpoints use
 | Method | Path                                                                | Permission           | Purpose                                                                                    |
 | ------ | ------------------------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------ |
 | GET    | `/chat/conversations?page=1&limit=10&search=...&type=DIRECT\|GROUP` | `chat/read`          | List the caller's conversations (optional `search` and `type` filters, with `unreadCount`) |
+| GET    | `/chat/conversations/:id`                                           | `chat/read`          | Fetch a single conversation (with `unreadCount`) for deep-linked threads                   |
 | GET    | `/chat/users?search=...&page=1&limit=10`                            | `chat/read`          | Search active users for direct/group chats                                                 |
 | GET    | `/chat/conversations/:id/messages?page=1&limit=10`                  | `chat/read`          | List newest messages first                                                                 |
 | POST   | `/chat/conversations/:id/read`                                      | `chat/read`          | Mark conversation as read (reset `unreadCount` to `0`)                                     |
@@ -99,6 +99,7 @@ Additional server-pushed events on `/chat`:
 - `message:new`: `{ conversationId, message, unreadCount }` (pushed to `user:<id>` rooms of members with `chat/read`)
 - `conversation:new`: conversation object (pushed when a direct/group conversation is created or members are added)
 - `conversation:updated`: `{ conversationId }` (pushed when a group conversation is updated, e.g., renamed or membership changes)
+- `conversation:read`: `{ conversationId, unreadCount: 0 }` (pushed to the caller's `user:<id>` room for multi-tab unread sync)
 - `conversation:removed`: `{ conversationId }` (pushed when a user is removed from a group)
 - `conversation:deleted`: `{ conversationId }` (pushed when a group conversation is deleted)
 - `notification:new`: inbox notification payload (pushed to users with `notifications/read`)
@@ -114,6 +115,8 @@ restrictive networks, configure a TURN service on the API:
 
 ```dotenv
 TURN_SERVER_URLS="turn:turn.example.com:3478,turns:turn.example.com:5349"
+TURN_SHARED_SECRET="shared-hmac-secret-matching-coturn"
+# Or static credentials when TURN_SHARED_SECRET is unset:
 TURN_USERNAME="short-lived-turn-username"
 TURN_CREDENTIAL="short-lived-turn-credential"
 ```

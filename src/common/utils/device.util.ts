@@ -9,21 +9,20 @@ export interface DeviceInfo {
   deviceType: string;
 }
 
-interface DeviceRequestHeaders {
-  'x-device-model'?: string;
-  'x-device-mobile'?: string;
-  'x-device-platform'?: string;
-}
+const pickFirstHeader = (value: string | string[] | undefined): string | undefined => {
+  if (Array.isArray(value)) return value[0];
+  return typeof value === 'string' ? value : undefined;
+};
 
 export class DeviceUtil {
   static extractDeviceInfo(req: Request): DeviceInfo {
     const ipAddress = this.getIpAddress(req);
-    const rawUserAgent = req.headers['user-agent'] || 'Unknown';
+    const rawUserAgent = pickFirstHeader(req.headers['user-agent']) || 'Unknown';
     const userAgent = rawUserAgent.slice(0, 512);
 
     const deviceType = this.getDeviceType(userAgent);
-    const clientHints = req.headers as DeviceRequestHeaders;
-    const rawDeviceName = clientHints['x-device-model']?.trim() || this.getDeviceName(userAgent);
+    const rawModelHeader = pickFirstHeader(req.headers['x-device-model']);
+    const rawDeviceName = rawModelHeader?.trim() || this.getDeviceName(userAgent);
     const deviceName = rawDeviceName.replace(/[\r\n\t]+/g, ' ').slice(0, 100);
     return {
       ipAddress,

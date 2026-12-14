@@ -65,6 +65,14 @@ Tài liệu này mô tả chi tiết các cron job được triển khai trong f
 - `expiresAt`: thời điểm hết hạn của session.
 - `absoluteExpiresAt`: hạn cứng của session, tối đa 30 ngày kể từ lúc tạo.
 
+## 4. cleanupNotificationArtifacts
+
+**Schedule:** Mỗi ngày lúc 4:00 sáng
+
+**Purpose:**
+
+- Dọn dẹp các `FcmToken` đã thu hồi (`revokedAt`) và các bản ghi `NotificationDelivery` ở trạng thái kết thúc (`ACCEPTED`, `FAILED`, `INVALID_TOKEN`) cũ hơn 30 ngày.
+
 **General Notes:**
 
 - Các cron job sử dụng Prisma ORM để thao tác với cơ sở dữ liệu.

@@ -8,6 +8,7 @@ import {
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 import { JwtService } from '@nestjs/jwt';
+import { ConfigService } from '@nestjs/config';
 
 import { LoginDto } from '@/auth/dto/login.dto';
 import { RegisterDto } from '@/auth/dto/register.dto';
@@ -26,7 +27,18 @@ export class AuthService {
     private prisma: PrismaService,
     private jwtService: JwtService,
     private mailQueueService: MailQueueService,
+    private configService: ConfigService,
   ) {}
+
+  private get jwtSecret(): string | undefined {
+    return (this.configService.get<string>('JWT_SECRET') ?? process.env.JWT_SECRET)?.trim();
+  }
+
+  private get jwtRefreshSecret(): string | undefined {
+    return (
+      this.configService.get<string>('JWT_REFRESH_SECRET') ?? process.env.JWT_REFRESH_SECRET
+    )?.trim();
+  }
 
   private static readonly DUMMY_PASSWORD_HASH =
     '$2b$12$C6UzMDM.H6dfI/f/IKxGhu6yN3Y3H/2xN5M9s3vH8K2xP1Q2R3S4T';
@@ -52,11 +64,6 @@ export class AuthService {
     SessionEvents.emit(SessionRevokedEvent, { sessionIds: [sessionId] });
   }
 
-  private async revokeSessions(sessionIds: string[]): Promise<void> {
-    await this.prisma.session.deleteMany({ where: { id: { in: sessionIds } } });
-    SessionEvents.emit(SessionRevokedEvent, { sessionIds });
-  }
-
   private async revokeUserSessions(userId: string): Promise<void> {
     await this.prisma.session.deleteMany({ where: { userId } });
     SessionEvents.emit(SessionRevokedEvent, { userId });
@@ -67,7 +74,7 @@ export class AuthService {
       this.jwtService.signAsync(
         { sessionId, sub: userId, jti: crypto.randomUUID() },
         {
-          secret: process.env.JWT_SECRET,
+          secret: this.jwtSecret,
           expiresIn: this.msToJwtExpirationString(
             AUTH_CONSTANTS.ACCESS_TOKEN_EXPIRATION,
           ) as `${number}${'d' | 'h' | 'm' | 's'}`,
@@ -76,7 +83,7 @@ export class AuthService {
       this.jwtService.signAsync(
         { sessionId, sub: userId, jti: crypto.randomUUID() },
         {
-          secret: process.env.JWT_REFRESH_SECRET,
+          secret: this.jwtRefreshSecret,
           expiresIn: this.msToJwtExpirationString(
             AUTH_CONSTANTS.REFRESH_TOKEN_EXPIRATION,
           ) as `${number}${'d' | 'h' | 'm' | 's'}`,
@@ -99,17 +106,45 @@ export class AuthService {
     const expiresAt = new Date(now.getTime() + AUTH_CONSTANTS.REFRESH_TOKEN_EXPIRATION);
     const absoluteExpiresAt = new Date(now.getTime() + AUTH_CONSTANTS.SESSION_ABSOLUTE_EXPIRATION);
 
-    await this.prisma.session.create({
-      data: {
-        userId,
-        expiresAt,
-        id: sessionId,
-        lastUsedAt: now,
-        absoluteExpiresAt,
-        refreshTokenHash: hashedRefreshToken,
-        ...this.pickDeviceFields(deviceInfo),
-      },
+    const evictedIds = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${userId} FOR UPDATE`;
+
+      const activeSessions = await tx.session.findMany({
+        select: { id: true },
+        orderBy: { lastUsedAt: 'asc' },
+        where: {
+          userId,
+          expiresAt: { gte: now },
+          absoluteExpiresAt: { gte: now },
+        },
+      });
+
+      let deletedIds: string[] = [];
+      if (activeSessions.length >= AUTH_CONSTANTS.MAX_CONCURRENT_SESSIONS) {
+        deletedIds = activeSessions
+          .slice(0, activeSessions.length - AUTH_CONSTANTS.MAX_CONCURRENT_SESSIONS + 1)
+          .map((session) => session.id);
+        await tx.session.deleteMany({ where: { id: { in: deletedIds } } });
+      }
+
+      await tx.session.create({
+        data: {
+          userId,
+          expiresAt,
+          id: sessionId,
+          lastUsedAt: now,
+          absoluteExpiresAt,
+          refreshTokenHash: hashedRefreshToken,
+          ...this.pickDeviceFields(deviceInfo),
+        },
+      });
+
+      return deletedIds;
     });
+
+    if (evictedIds.length > 0) {
+      SessionEvents.emit(SessionRevokedEvent, { sessionIds: evictedIds });
+    }
 
     return tokens;
   }
@@ -134,7 +169,7 @@ export class AuthService {
     try {
       payload = await this.jwtService.verifyAsync<{ sub: string; sessionId: string }>(
         refreshToken,
-        { secret: process.env.JWT_REFRESH_SECRET },
+        { secret: this.jwtRefreshSecret },
       );
     } catch {
       return { status: 'invalid' };
@@ -163,31 +198,6 @@ export class AuthService {
     }
 
     return { session, status: 'valid' };
-  }
-
-  private async enforceSessionLimit(userId: string): Promise<void> {
-    const now = new Date();
-
-    const activeTokens = await this.prisma.session.findMany({
-      select: { id: true },
-      orderBy: { lastUsedAt: 'asc' },
-      where: {
-        userId,
-        expiresAt: { gte: now },
-        absoluteExpiresAt: { gte: now },
-      },
-    });
-
-    // If at or over limit, delete the oldest session(s)
-    if (activeTokens.length >= AUTH_CONSTANTS.MAX_CONCURRENT_SESSIONS) {
-      const tokensToDelete = activeTokens.slice(
-        0,
-        activeTokens.length - AUTH_CONSTANTS.MAX_CONCURRENT_SESSIONS + 1,
-      );
-
-      const deletedIds = tokensToDelete.map((t) => t.id);
-      await this.revokeSessions(deletedIds);
-    }
   }
 
   private msToJwtExpirationString(ms: number): string {
@@ -304,10 +314,7 @@ export class AuthService {
     // Check if user is active
     if (!user.isActive) throw new UnauthorizedException('Account has been disabled');
 
-    // Check session limit
-    await this.enforceSessionLimit(user.id);
-
-    // Generate tokens and create session atomically in a single DB write
+    // Enforce session limit and create session atomically
     return this.createSessionWithTokens(user.id, deviceInfo);
   }
 
@@ -385,57 +392,82 @@ export class AuthService {
   }
 
   async googleLogin(googleUser: GoogleAuthDto, deviceInfo?: DeviceInfo) {
-    if (!googleUser) throw new BadRequestException('No user from Google');
+    if (!googleUser?.googleId || !googleUser?.email) {
+      throw new BadRequestException('No user from Google');
+    }
 
     const normalizedEmail = normalizeEmail(googleUser.email);
-
-    // Check if user exists with Google ID or email
-    let user = await this.prisma.user.findFirst({
-      where: { OR: [{ googleId: googleUser.googleId }, { email: normalizedEmail }] },
-    });
-
     const googleFullName = `${googleUser.firstName || ''} ${googleUser.lastName || ''}`.trim();
 
-    // If user exists by email but doesn't have Google linked yet
-    if (user && !user.googleId) {
-      const wasUnverified = !user.isEmailVerified;
-      // Link Google account to existing user.
-      // If the existing account was never email-verified, wipe its password, verification/reset
-      // tokens, and sessions to prevent pre-account takeover by whoever pre-registered the email.
-      user = await this.prisma.user.update({
-        where: { id: user.id },
-        data: {
-          isEmailVerified: true, // Google login implies email is verified
-          googleId: googleUser.googleId,
-          avatar: user.avatar || googleUser.avatar,
-          fullName: user.fullName || googleFullName,
-          ...(wasUnverified
-            ? {
-                password: null,
-                verificationTokenDigest: null,
-                verificationTokenExpiry: null,
-                passwordResetTokenDigest: null,
-                passwordResetTokenExpiry: null,
-              }
-            : {}),
-        },
+    // 1. Deterministic lookup by Google ID first so email changes never cause cross-account collision
+    let user = await this.prisma.user.findUnique({
+      where: { googleId: googleUser.googleId },
+    });
+
+    // 2. If not linked by Google ID yet, check if an account exists with the same verified email
+    if (!user) {
+      const existingByEmail = await this.prisma.user.findUnique({
+        where: { email: normalizedEmail },
       });
-      if (wasUnverified) {
-        await this.revokeUserSessions(user.id);
+
+      if (existingByEmail) {
+        if (existingByEmail.googleId && existingByEmail.googleId !== googleUser.googleId) {
+          throw new ConflictException('Email is already linked to a different Google account');
+        }
+
+        const wasUnverified = !existingByEmail.isEmailVerified;
+        // Link Google account to existing user.
+        // If the existing account was never email-verified, wipe its password, verification/reset
+        // tokens, and sessions to prevent pre-account takeover by whoever pre-registered the email.
+        try {
+          user = await this.prisma.user.update({
+            where: { id: existingByEmail.id },
+            data: {
+              isEmailVerified: true,
+              googleId: googleUser.googleId,
+              avatar: existingByEmail.avatar || googleUser.avatar,
+              fullName: existingByEmail.fullName || googleFullName || null,
+              ...(wasUnverified
+                ? {
+                    password: null,
+                    verificationTokenDigest: null,
+                    verificationTokenExpiry: null,
+                    passwordResetTokenDigest: null,
+                    passwordResetTokenExpiry: null,
+                  }
+                : {}),
+            },
+          });
+        } catch (error) {
+          if ((error as { code?: string })?.code === 'P2002') {
+            user = await this.prisma.user.findUnique({
+              where: { googleId: googleUser.googleId },
+            });
+            if (!user) {
+              throw new ConflictException('Google account is already linked to another user');
+            }
+          } else {
+            throw error;
+          }
+        }
+
+        if (wasUnverified && user.id === existingByEmail.id) {
+          await this.revokeUserSessions(user.id);
+        }
       }
     }
 
-    // If user doesn't exist at all, create new user with Google
+    // 3. If user doesn't exist at all, create new user with Google
     if (!user) {
       try {
         user = await this.prisma.user.create({
           data: {
             password: null,
-            isEmailVerified: true, // Google accounts are pre-verified
+            isEmailVerified: true,
             email: normalizedEmail,
-            fullName: googleFullName,
             avatar: googleUser.avatar,
             googleId: googleUser.googleId,
+            fullName: googleFullName || null,
             roles: { create: { role: { connect: { name: 'user' } } } },
           },
         });
@@ -443,20 +475,20 @@ export class AuthService {
         if ((error as { code?: string })?.code !== 'P2002') {
           throw error;
         }
-        user = await this.prisma.user.findFirst({
-          where: { OR: [{ googleId: googleUser.googleId }, { email: normalizedEmail }] },
-        });
+        user =
+          (await this.prisma.user.findUnique({ where: { googleId: googleUser.googleId } })) ??
+          (await this.prisma.user.findUnique({ where: { email: normalizedEmail } }));
         if (!user) throw error;
+        if (user.googleId !== googleUser.googleId) {
+          throw new ConflictException('Email is already linked to a different Google account');
+        }
       }
     }
 
     // Check if user is active
     if (!user.isActive) throw new UnauthorizedException('Account has been disabled');
 
-    // Check session limit
-    await this.enforceSessionLimit(user.id);
-
-    // Generate tokens and create session atomically in a single DB write
+    // Enforce session limit and create session atomically
     return this.createSessionWithTokens(user.id, deviceInfo);
   }
 }

@@ -6,12 +6,10 @@ import {
   Patch,
   Query,
   Delete,
-  UseGuards,
   Controller,
   ParseUUIDPipe,
 } from '@nestjs/common';
 
-import { RbacGuard } from '@/common/guards/rbac.guard';
 import { getPaginationParams } from '@/common/utils/pagination.util';
 import { RevokeFcmTokenDto } from '@/notifications/dto/revoke-fcm-token.dto';
 import { NotificationsService } from '@/notifications/notifications.service';
@@ -20,7 +18,6 @@ import { CreateNotificationDto } from '@/notifications/dto/create-notification.d
 import { CurrentUser, type UserPayload, RequirePermission } from '@/common/decorators';
 
 @Controller('notifications')
-@UseGuards(RbacGuard)
 export class NotificationsController {
   constructor(private readonly notificationsService: NotificationsService) {}
 
@@ -68,7 +65,6 @@ export class NotificationsController {
 }
 
 @Controller('admin/notifications')
-@UseGuards(RbacGuard)
 export class AdminNotificationsController {
   constructor(private readonly notificationsService: NotificationsService) {}
 

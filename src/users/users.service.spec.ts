@@ -20,6 +20,7 @@ describe('UsersService session location', () => {
       count: jest.fn(),
       findMany: jest.fn(),
       findFirst: jest.fn(),
+      deleteMany: jest.fn(),
       updateMany: jest.fn(),
     },
   };
@@ -170,6 +171,15 @@ describe('UsersService session location', () => {
           phoneNumber: null,
         },
       });
+    });
+
+    it('revokes all active sessions on logoutAllDevices', async () => {
+      prisma.session.deleteMany.mockResolvedValue({ count: 3 });
+
+      const result = await usersService.logoutAllDevices('user-id');
+
+      expect(prisma.session.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-id' } });
+      expect(result).toEqual({ revokedCount: 3 });
     });
   });
 });

@@ -15,7 +15,10 @@
   "jest": {
     "rootDir": "src",
     "collectCoverageFrom": [
-      "**/*.(t|j)s"
+      "**/*.(t|j)s",
+      "!generated/**",
+      "!**/*.module.ts",
+      "!main.ts"
     ],
     "moduleFileExtensions": [
       "js",

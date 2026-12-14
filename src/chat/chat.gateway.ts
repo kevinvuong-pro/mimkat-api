@@ -76,6 +76,7 @@ const SOCKET_REQUIRED_PERMISSIONS = [
 
 @WebSocketGateway({
   namespace: '/chat',
+  maxHttpBufferSize: 131_072,
   transports: ['websocket', 'polling'],
   cors: {
     credentials: false,
@@ -87,7 +88,10 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
   private readonly socketTimers = new Map<string, SocketTimers>();
   private readonly pendingCalls = new Map<string, PendingCall>();
   private readonly pendingCallsByPeer = new Map<string, Set<string>>();
-  private readonly sessionActiveCache = new Map<string, { active: boolean; expiresAt: number }>();
+  private readonly sessionActiveCache = new Map<
+    string,
+    { userId: string; active: boolean; expiresAt: number }
+  >();
   private readonly socketRateWindows = new Map<string, { count: number; resetAt: number }>();
   private readonly handleSessionRevoked = ({ userId, sessionIds }: SessionRevokedPayload) => {
     if (sessionIds?.length) {
@@ -98,7 +102,11 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
       return;
     }
     if (userId) {
-      this.sessionActiveCache.clear();
+      for (const [sessionId, cached] of this.sessionActiveCache.entries()) {
+        if (cached.userId === userId) {
+          this.sessionActiveCache.delete(sessionId);
+        }
+      }
       this.server?.in(userRoom(userId)).disconnectSockets(true);
     }
   };
@@ -286,56 +294,64 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  private parseConversationId(value: unknown): string {
+    if (typeof value !== 'string') {
+      throw new WsException('Conversation ID is required');
+    }
+    const trimmed = value.trim();
+    if (!trimmed || trimmed.length > 64) {
+      throw new WsException('Conversation ID is required');
+    }
+    return trimmed;
+  }
+
   @SubscribeMessage('conversation:join')
   async joinConversation(
     @ConnectedSocket() client: ChatSocket,
-    @MessageBody() payload: { conversationId?: string },
+    @MessageBody() payload: { conversationId?: unknown },
   ) {
-    if (!payload?.conversationId) throw new WsException('Conversation ID is required');
+    const conversationId = this.parseConversationId(payload?.conversationId);
     await this.assertPermission(client.data.userId, 'chat', 'read');
     try {
-      await this.chat.assertMember(client.data.userId, payload.conversationId);
+      await this.chat.assertMember(client.data.userId, conversationId);
     } catch (error) {
       throw this.toWsError(error);
     }
-    await client.join(conversationRoom(payload.conversationId));
-    return { event: 'conversation:joined', data: { conversationId: payload.conversationId } };
+    await client.join(conversationRoom(conversationId));
+    return { data: { conversationId }, event: 'conversation:joined' };
   }
 
   @SubscribeMessage('conversation:leave')
   async leaveConversation(
     @ConnectedSocket() client: ChatSocket,
-    @MessageBody() payload: { conversationId?: string },
+    @MessageBody() payload: { conversationId?: unknown },
   ) {
-    if (!payload?.conversationId) throw new WsException('Conversation ID is required');
+    const conversationId = this.parseConversationId(payload?.conversationId);
     await this.assertPermission(client.data.userId, 'chat', 'read');
-    await client.leave(conversationRoom(payload.conversationId));
-    return { event: 'conversation:left', data: { conversationId: payload.conversationId } };
+    await client.leave(conversationRoom(conversationId));
+    return { data: { conversationId }, event: 'conversation:left' };
   }
 
   @SubscribeMessage('message:send')
   async sendMessage(
     @ConnectedSocket() client: ChatSocket,
-    @MessageBody() payload: { content?: string; conversationId?: string },
+    @MessageBody() payload: { content?: unknown; conversationId?: unknown },
   ) {
-    if (!payload?.conversationId || typeof payload.content !== 'string') {
+    if (typeof payload?.conversationId !== 'string' || typeof payload.content !== 'string') {
       throw new WsException('A conversation ID and message content are required');
     }
+    const conversationId = this.parseConversationId(payload.conversationId);
     if (payload.content.length > 4000) throw new WsException('Message is too long');
     await this.assertPermission(client.data.userId, 'chat', 'send');
     let sent: Awaited<ReturnType<ChatService['sendMessage']>>;
     try {
-      sent = await this.chat.sendMessage(
-        client.data.userId,
-        payload.conversationId,
-        payload.content,
-      );
+      sent = await this.chat.sendMessage(client.data.userId, conversationId, payload.content);
     } catch (error) {
       throw this.toWsError(error);
     }
     await this.dispatchMessageSent(
       client.data.userId,
-      payload.conversationId,
+      conversationId,
       sent.message,
       sent.memberUnreadCounts,
     );
@@ -345,18 +361,19 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
   @SubscribeMessage('call:signal')
   async relayCallSignal(@ConnectedSocket() client: ChatSocket, @MessageBody() payload: CallSignal) {
     if (
-      !payload?.conversationId ||
+      !payload ||
+      typeof payload.conversationId !== 'string' ||
+      !payload.conversationId.trim() ||
+      payload.conversationId.length > 64 ||
       !['offer', 'answer', 'ice-candidate', 'end'].includes(payload.kind)
     ) {
       throw new WsException('Invalid call signal');
     }
+    const conversationId = payload.conversationId.trim();
     await this.assertPermission(client.data.userId, 'chat', 'call');
     let participants: Awaited<ReturnType<ChatService['getDirectCallParticipants']>>;
     try {
-      participants = await this.chat.getDirectCallParticipants(
-        client.data.userId,
-        payload.conversationId,
-      );
+      participants = await this.chat.getDirectCallParticipants(client.data.userId, conversationId);
     } catch (error) {
       throw this.toWsError(error);
     }
@@ -364,18 +381,39 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
     await this.assertPermission(peer.id, 'chat', 'call');
     if (payload.kind === 'offer' || payload.kind === 'answer') {
       if (
-        !payload.description?.sdp ||
+        !payload.description ||
+        typeof payload.description !== 'object' ||
+        typeof payload.description.sdp !== 'string' ||
+        !payload.description.sdp ||
         payload.description.sdp.length > 100_000 ||
         payload.description.type !== payload.kind
       ) {
         throw new WsException('Invalid session description');
       }
     }
-    if (
-      payload.kind === 'ice-candidate' &&
-      (!payload.candidate?.candidate || payload.candidate.candidate.length > 4096)
-    ) {
-      throw new WsException('Invalid ICE candidate');
+    if (payload.kind === 'ice-candidate') {
+      const cand = payload.candidate;
+      const validSdpMid =
+        cand?.sdpMid === undefined ||
+        cand.sdpMid === null ||
+        (typeof cand.sdpMid === 'string' && cand.sdpMid.length <= 64);
+      const validSdpMLineIndex =
+        cand?.sdpMLineIndex === undefined ||
+        cand.sdpMLineIndex === null ||
+        (typeof cand.sdpMLineIndex === 'number' &&
+          Number.isInteger(cand.sdpMLineIndex) &&
+          cand.sdpMLineIndex >= 0 &&
+          cand.sdpMLineIndex <= 64);
+      if (
+        !cand ||
+        typeof cand !== 'object' ||
+        typeof cand.candidate !== 'string' ||
+        cand.candidate.length > 4096 ||
+        !validSdpMid ||
+        !validSdpMLineIndex
+      ) {
+        throw new WsException('Invalid ICE candidate');
+      }
     }
 
     const sanitizedDescription =
@@ -396,37 +434,37 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
     if (payload.kind === 'offer' && sanitizedDescription?.type === 'offer') {
       this.storePendingCall({
         caller,
+        conversationId,
         peerId: peer.id,
         callerSocketId: client.id,
         callerId: client.data.userId,
-        conversationId: payload.conversationId,
         description: { type: 'offer', sdp: sanitizedDescription.sdp },
       });
       ChatEvents.emit(ChatCallOfferEvent, {
+        conversationId,
         peerId: peer.id,
         createdAt: new Date(),
         callerId: client.data.userId,
-        conversationId: payload.conversationId,
         callerName: caller.fullName || caller.username || 'User',
       });
     } else if (payload.kind === 'ice-candidate' && sanitizedCandidate) {
-      this.bufferPendingCandidate(payload.conversationId, client.data.userId, sanitizedCandidate);
+      this.bufferPendingCandidate(conversationId, client.data.userId, sanitizedCandidate);
     } else if (payload.kind === 'answer' || payload.kind === 'end') {
-      this.clearPendingCall(payload.conversationId);
+      this.clearPendingCall(conversationId);
     }
     this.server
-      .to(conversationRoom(payload.conversationId))
+      .to(conversationRoom(conversationId))
       .to(userRoom(peer.id))
       .except(userRoom(client.data.userId))
       .emit('call:signal', {
+        conversationId,
         kind: payload.kind,
-        conversationId: payload.conversationId,
         ...(sanitizedDescription ? { description: sanitizedDescription } : {}),
         ...(sanitizedCandidate ? { candidate: sanitizedCandidate } : {}),
         sender: caller,
         senderId: client.data.userId,
       });
-    return { event: 'call:signal:sent', data: { conversationId: payload.conversationId } };
+    return { data: { conversationId }, event: 'call:signal:sent' };
   }
 
   @SubscribeMessage('call:sync-pending')
@@ -621,6 +659,7 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
       (await this.rbacService.hasAnyPermission(userId, SOCKET_REQUIRED_PERMISSIONS));
     this.sessionActiveCache.set(sessionId, {
       active,
+      userId,
       expiresAt: Math.min(tokenExpiresAt, nowMs + SESSION_CACHE_TTL_MS),
     });
 

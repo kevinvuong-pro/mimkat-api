@@ -2,7 +2,12 @@
 
 Tài liệu này hướng dẫn cách lấy các biến môi trường cần thiết cho dự án mimkat-api.
 
-> **Startup Validation (`src/config/env.validation.ts`):** Ngoại trừ khi `NODE_ENV=test`, ứng dụng sẽ kiểm tra ngay lúc khởi động và fail-fast nếu thiếu bất kỳ biến bắt buộc nào trong nhóm: `DATABASE_URL`, `JWT_SECRET`, `JWT_REFRESH_SECRET`, `REDIS_URL`.
+> **Startup Validation (`src/config/env.validation.ts`):** Ngoại trừ khi `NODE_ENV=test`, ứng dụng sẽ fail-fast ngay lúc khởi động nếu:
+> - Thiếu biến bắt buộc: `DATABASE_URL`, `JWT_SECRET`, `JWT_REFRESH_SECRET`, `REDIS_URL`
+> - `JWT_SECRET` hoặc `JWT_REFRESH_SECRET` ngắn hơn 32 ký tự (sau `.trim()`) hoặc trùng nhau
+> - `PORT` không phải số nguyên hợp lệ (`1..65535`)
+> - `NODE_ENV=production` nhưng `CORS_ORIGIN` bị bỏ trống hoặc là `*`
+> - Cấu hình thiếu một phần trong bộ 3 biến Firebase (`FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`)
 
 ## 1. Google OAuth
 
@@ -362,15 +367,13 @@ TURN server tùy chọn trên API:
 
 ```env
 TURN_SERVER_URLS="turn:turn.example.com:3478,turns:turn.example.com:5349"
+TURN_SHARED_SECRET="shared-hmac-secret-matching-coturn"
+# Hoặc dùng cặp credential tĩnh nếu không bật TURN_SHARED_SECRET:
 TURN_USERNAME="short-lived-turn-username"
 TURN_CREDENTIAL="short-lived-turn-credential"
 ```
 
-`TURN_SERVER_URLS` nhận một hoặc nhiều URL, phân tách bằng dấu phẩy. Chỉ gửi
-credentials khi cả username và credential đều được cấu hình. Hãy dùng
-credentials có thời hạn ngắn và không đặt thông tin TURN trong biến
-`NEXT_PUBLIC_*`. Trình duyệt cần HTTPS (ngoại trừ localhost) để truy cập
-camera/micro.
+`TURN_SERVER_URLS` nhận một hoặc nhiều URL, phân tách bằng dấu phẩy. Khi cấu hình `TURN_SHARED_SECRET`, API tự sinh username/credential tạm thời chuẩn HMAC-SHA1 (coturn REST API, TTL 1 giờ) cho từng user; nếu không, API chỉ gửi credentials tĩnh khi cả `TURN_USERNAME` và `TURN_CREDENTIAL` đều được cấu hình. Không đặt thông tin TURN trong biến `NEXT_PUBLIC_*`. Trình duyệt cần HTTPS (ngoại trừ localhost) để truy cập camera/micro.
 
 ## 8. CORS (Cross-Origin Resource Sharing)
 
@@ -400,12 +403,11 @@ CORS_ORIGIN="http://localhost:3001, http://localhost:3002, http://localhost:3003
 # Production
 CORS_ORIGIN="https://mimkat.com, https://admin.mimkat.com"
 
-# Chỉ mở CORS cho mọi origin; không dùng cho Google OAuth redirect allowlist
+# Development only - mở CORS (không dùng trong NODE_ENV=production và không dùng cho OAuth redirect allowlist)
 CORS_ORIGIN="*"
 ```
 
-Không dùng `*` khi cần Google OAuth: wildcard bị loại khỏi redirect allowlist.
-Hãy cấu hình rõ từng frontend origin.
+Không dùng `*` trong `NODE_ENV=production` (startup validation sẽ từ chối) hoặc khi cần Google OAuth: wildcard bị loại khỏi redirect allowlist. Hãy cấu hình rõ từng frontend origin.
 
 ---
 
@@ -684,6 +686,7 @@ CORS_ORIGIN="http://localhost:3001, http://localhost:3002"
 
 # WebRTC TURN (optional)
 TURN_SERVER_URLS="turn:turn.example.com:3478,turns:turn.example.com:5349"
+TURN_SHARED_SECRET=""
 TURN_USERNAME="short-lived-turn-username"
 TURN_CREDENTIAL="short-lived-turn-credential"
 

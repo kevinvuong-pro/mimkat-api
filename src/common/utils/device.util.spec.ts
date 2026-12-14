@@ -24,4 +24,21 @@ describe('DeviceUtil', () => {
     });
     expect(fetch).not.toHaveBeenCalled();
   });
+
+  it('handles duplicate array HTTP headers safely without throwing TypeError', () => {
+    const request = {
+      socket: { remoteAddress: '203.0.113.1' },
+      headers: {
+        'x-device-model': ['MacBook Pro', 'Spoofed'],
+        'user-agent': ['Mozilla/5.0 Chrome/120.0', 'Extra UA'],
+      },
+    } as unknown as Request;
+
+    expect(DeviceUtil.extractDeviceInfo(request)).toEqual({
+      deviceType: 'web',
+      ipAddress: '203.0.113.1',
+      deviceName: 'MacBook Pro',
+      userAgent: 'Mozilla/5.0 Chrome/120.0',
+    });
+  });
 });

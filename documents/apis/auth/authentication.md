@@ -174,7 +174,7 @@ curl -X POST http://localhost:3000/auth/register \
 {
   "success": true,
   "statusCode": 200,
-  "message": "Resource created successfully",
+  "message": "Operation completed successfully",
   "data": {
     "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
     "refreshToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
@@ -330,7 +330,7 @@ Authorization: Bearer {accessToken}
 {
   "success": true,
   "statusCode": 200,
-  "message": "Resource created successfully",
+  "message": "Operation completed successfully",
   "data": null,
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/auth/logout"
@@ -404,7 +404,7 @@ Sử dụng refresh token trong request body để lấy cặp access token và 
 {
   "success": true,
   "statusCode": 200,
-  "message": "Resource created successfully",
+  "message": "Operation completed successfully",
   "data": {
     "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
     "refreshToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."

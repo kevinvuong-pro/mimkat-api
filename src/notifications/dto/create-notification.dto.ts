@@ -4,6 +4,7 @@ import {
   Matches,
   IsObject,
   IsString,
+  Validate,
   IsBoolean,
   MaxLength,
   MinLength,
@@ -11,9 +12,51 @@ import {
   ValidateIf,
   ArrayMaxSize,
   ArrayMinSize,
+  ValidatorConstraint,
+  type ValidatorConstraintInterface,
 } from 'class-validator';
 
 import type { Prisma } from '@/generated/prisma/client';
+
+const MAX_METADATA_JSON_BYTES = 4096;
+
+@ValidatorConstraint({ async: false, name: 'maxJsonBytes' })
+class MaxMetadataBytesConstraint implements ValidatorConstraintInterface {
+  validate(value: unknown): boolean {
+    if (value === undefined || value === null) return true;
+    try {
+      return Buffer.byteLength(JSON.stringify(value), 'utf8') <= MAX_METADATA_JSON_BYTES;
+    } catch {
+      return false;
+    }
+  }
+
+  defaultMessage(): string {
+    return `metadata must not exceed ${MAX_METADATA_JSON_BYTES} bytes`;
+  }
+}
+
+@ValidatorConstraint({ async: false, name: 'sameOriginPath' })
+class SameOriginPathConstraint implements ValidatorConstraintInterface {
+  validate(value: unknown): boolean {
+    if (value === undefined || value === null) return true;
+    if (typeof value !== 'string' || !/^\/(?![\\/])\S*$/.test(value)) return false;
+    for (let i = 0; i < value.length; i += 1) {
+      const code = value.charCodeAt(i);
+      if (code <= 0x1f || code === 0x7f) return false;
+    }
+    try {
+      const parsed = new URL(value, 'http://local.invalid');
+      return parsed.origin === 'http://local.invalid' && /^\/(?![\\/])/.test(parsed.pathname);
+    } catch {
+      return false;
+    }
+  }
+
+  defaultMessage(): string {
+    return 'url must be a same-origin path';
+  }
+}
 
 export class CreateNotificationDto {
   @IsBoolean()
@@ -44,10 +87,11 @@ export class CreateNotificationDto {
   @IsString()
   @IsOptional()
   @MaxLength(256)
-  @Matches(/^\/(?![\\/])/, { message: 'url must be a same-origin path' })
+  @Validate(SameOriginPathConstraint)
   url?: string;
 
   @IsObject()
   @IsOptional()
+  @Validate(MaxMetadataBytesConstraint)
   metadata?: Prisma.InputJsonValue;
 }

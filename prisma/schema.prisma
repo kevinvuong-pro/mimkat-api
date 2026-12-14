@@ -64,6 +64,10 @@ model User {
   conversationsCreated    Conversation[]       @relation("ConversationCreator")
   sentMessages            ChatMessage[]
 
+  // Indexes
+  @@index([isEmailVerified, createdAt])
+  @@index([verificationTokenExpiry])
+  @@index([passwordResetTokenExpiry])
   @@map("users")
 }
 
@@ -207,18 +211,19 @@ model Conversation {
   privateKey String?          @unique
 
   // Creator
-  createdById String
+  createdById String?
 
   // Timestamps
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   // Relations
-  createdBy User                 @relation("ConversationCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  createdBy User?                @relation("ConversationCreator", fields: [createdById], references: [id], onDelete: SetNull)
   members   ConversationMember[]
   messages  ChatMessage[]
 
   // Indexes
+  @@index([createdById])
   @@index([type, updatedAt])
   @@map("conversations")
 }
@@ -307,8 +312,8 @@ model FcmToken {
   deliveries NotificationDelivery[]
 
   // Indexes
-  @@index([userId])
   @@index([userId, revokedAt])
+  @@index([revokedAt])
   @@index([sessionId])
   @@map("fcm_tokens")
 }
@@ -355,6 +360,7 @@ model Notification {
 
   // Constraints & Indexes
   @@unique([userId, dedupKey])
+  @@index([actorId])
   @@index([userId, createdAt])
   @@index([userId, readAt, createdAt])
   @@map("notifications")
@@ -404,6 +410,7 @@ model NotificationDelivery {
   // Constraints & Indexes
   @@unique([notificationId, fcmTokenId])
   @@index([status, nextAttemptAt])
+  @@index([status, updatedAt])
   @@index([fcmTokenId, status])
   @@map("notification_deliveries")
 }

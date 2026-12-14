@@ -2,6 +2,7 @@ import { Logger, Injectable } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 
 import { PrismaService } from '@/prisma/prisma.service';
+import { NotificationDeliveryStatus } from '@/generated/prisma/client';
 
 @Injectable()
 export class CleanupService {
@@ -90,6 +91,41 @@ export class CleanupService {
       this.logger.log(`Cleanup completed. Deleted ${result.count} expired sessions.`);
     } catch (error) {
       this.logger.error('Failed to cleanup expired sessions', error);
+    }
+  }
+
+  // Run every day at 4:00 AM to prune aged revoked push tokens and terminal delivery logs
+  @Cron(CronExpression.EVERY_DAY_AT_4AM)
+  async cleanupNotificationArtifacts() {
+    this.logger.log('Starting cleanup of revoked FCM tokens and terminal deliveries...');
+
+    try {
+      const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+      // Delete parent FcmToken rows first (ON DELETE CASCADE removes their deliveries)
+      // before pruning remaining aged terminal NotificationDelivery rows to avoid lock contention.
+      const tokensResult = await this.prisma.fcmToken.deleteMany({
+        where: {
+          revokedAt: { lt: thirtyDaysAgo },
+        },
+      });
+      const deliveriesResult = await this.prisma.notificationDelivery.deleteMany({
+        where: {
+          updatedAt: { lt: thirtyDaysAgo },
+          status: {
+            in: [
+              NotificationDeliveryStatus.ACCEPTED,
+              NotificationDeliveryStatus.FAILED,
+              NotificationDeliveryStatus.INVALID_TOKEN,
+            ],
+          },
+        },
+      });
+
+      this.logger.log(
+        `Cleanup completed. Deleted ${deliveriesResult.count} terminal notification deliveries and ${tokensResult.count} revoked FCM tokens older than 30 days.`,
+      );
+    } catch (error) {
+      this.logger.error('Failed to cleanup notification artifacts', error);
     }
   }
 }

@@ -40,7 +40,7 @@ Gửi email chứa link đặt lại mật khẩu cho tài khoản đang hoạt 
 {
   "success": true,
   "statusCode": 200,
-  "message": "Resource created successfully",
+  "message": "Operation completed successfully",
   "data": null,
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/verification/forgot-password"
@@ -49,8 +49,8 @@ Gửi email chứa link đặt lại mật khẩu cho tài khoản đang hoạt 
 
 **Behavior thực tế**:
 
-- **Khi user TỒN TẠI, đang active (`isActive = true`) và có password**: Email được gửi thực tế, trả về `200 OK`
-- **Khi user KHÔNG TỒN TẠI (`!user`), KHÔNG CÓ PASSWORD (`!user.password`, OAuth-only), hoặc BỊ VÔ HIỆU HÓA (`!user.isActive`)**: Không tạo token, không gửi email, trả về `200 OK` âm thầm (`data: null`) để chống account enumeration (không còn ném `400 Bad Request`).
+- **Khi user TỒN TẠI, đang active (`isActive = true`) và có password hoặc tài khoản Google (`googleId`)**: Email được gửi thực tế (tôn trọng cooldown 60 giây giữa các lần tạo token mới), trả về `200 OK`
+- **Khi user KHÔNG TỒN TẠI (`!user`), KHÔNG CÓ PASSWORD VÀ KHÔNG CÓ GOOGLE (`!user.password && !user.googleId`), hoặc BỊ VÔ HIỆU HÓA (`!user.isActive`)**: Không tạo token, không gửi email, trả về `200 OK` âm thầm (`data: null`) để chống account enumeration (không còn ném `400 Bad Request`).
 
 **Error Responses**
 
@@ -99,11 +99,11 @@ curl -X POST http://localhost:3000/verification/forgot-password \
 
 #### Notes
 
-- Chỉ gửi email cho tài khoản có password được set
-- Tài khoản chỉ có Google OAuth (không có password) không thể đặt lại mật khẩu
+- Hỗ trợ cả tài khoản email/password và tài khoản Google OAuth (cho phép user Google-only thiết lập thêm mật khẩu)
+- Áp dụng cooldown 60 giây trước khi ghi đè token reset mới nếu vừa có token được phát hành
 - Token có hiệu lực 1 giờ (ngắn hơn email verification để tăng bảo mật)
 - Nếu gửi email thất bại, log error nhưng không throw exception (vẫn return 200)
-- Nếu `!user || !user.password || !user.isActive`, API trả về `200 OK` âm thầm (không ném `400 Bad Request`) để chống account enumeration
+- Nếu `!user || (!user.password && !user.googleId) || !user.isActive`, API trả về `200 OK` âm thầm (không ném `400 Bad Request`) để chống account enumeration
 
 ---
 
@@ -139,7 +139,7 @@ curl -X POST http://localhost:3000/verification/forgot-password \
 {
   "success": true,
   "statusCode": 200,
-  "message": "Resource created successfully",
+  "message": "Operation completed successfully",
   "data": null,
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/verification/reset-password"
@@ -327,9 +327,9 @@ await prisma.session.deleteMany({
 
 **Solution**: Yêu cầu gửi lại email reset bằng `/verification/forgot-password`
 
-### OAuth Account / Non-existent / Inactive Account (Forgot Password)
+### Non-existent / Inactive Account (Forgot Password)
 
-**Scenario**: User chỉ có Google account (không có password), email không tồn tại, hoặc tài khoản bị vô hiệu hóa (`!user || !user.password || !user.isActive`) cố đặt lại mật khẩu
+**Scenario**: Email không tồn tại hoặc tài khoản bị vô hiệu hóa (`!user || (!user.password && !user.googleId) || !user.isActive`) cố đặt lại mật khẩu
 
 **Response**:
 
@@ -337,7 +337,7 @@ await prisma.session.deleteMany({
 {
   "success": true,
   "statusCode": 200,
-  "message": "Resource created successfully",
+  "message": "Operation completed successfully",
   "data": null,
   "timestamp": "2025-11-12T10:00:00.000Z",
   "path": "/verification/forgot-password"

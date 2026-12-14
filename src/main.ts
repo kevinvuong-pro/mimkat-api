@@ -1,13 +1,13 @@
 import 'dotenv/config';
 import helmet from 'helmet';
 import compression from 'compression';
+import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
-import { Logger, HttpException, ValidationPipe, type ValidationError } from '@nestjs/common';
 
 import { AppModule } from '@/app.module';
 import { parseCorsOrigin } from '@/common/utils';
-import { ResponseInterceptor } from '@/common/interceptors';
+import { configureHttpPipeline } from '@/common/setup-http-app';
 
 function parseTrustProxy(value?: string): number | string | boolean {
   const normalized = value?.trim();
@@ -50,48 +50,8 @@ async function bootstrap() {
     ],
   });
 
-  // Global validation pipe với whitelist để tránh mass assignment
-  app.useGlobalPipes(
-    new ValidationPipe({
-      transform: true, // Auto transform types
-      whitelist: true, // Strip properties không có decorator
-      forbidNonWhitelisted: true, // Throw error nếu có property không mong muốn
-      transformOptions: { enableImplicitConversion: true },
-      exceptionFactory: (errors) => {
-        const flattenErrors = (
-          list: ValidationError[],
-          parentPath = '',
-        ): { field: string; message: string; constraint: string }[] =>
-          list.flatMap((error) => {
-            const fieldPath = parentPath ? `${parentPath}.${error.property}` : error.property;
-            const own = error.constraints
-              ? Object.entries(error.constraints).map(([key, message]) => ({
-                  message,
-                  constraint: key,
-                  field: fieldPath,
-                }))
-              : [];
-            const nested = error.children?.length ? flattenErrors(error.children, fieldPath) : [];
-            return [...own, ...nested];
-          });
-
-        const formattedErrors = flattenErrors(errors);
-
-        return new HttpException(
-          {
-            statusCode: 400,
-            error: 'Bad Request',
-            message: formattedErrors,
-          },
-          400,
-        );
-      },
-    }),
-  );
-
-  // Global response interceptor - Format all success responses
-  // (HttpExceptionFilter is already registered via APP_FILTER in AppModule)
-  app.useGlobalInterceptors(new ResponseInterceptor());
+  // Global validation pipe & response interceptor (HttpExceptionFilter is registered via APP_FILTER)
+  configureHttpPipeline(app);
 
   // Compression - Enable response compression
   app.use(
@@ -104,7 +64,7 @@ async function bootstrap() {
   // Graceful shutdown
   app.enableShutdownHooks();
 
-  const port = Number(process.env.PORT ?? 3000);
+  const port = Number(process.env.PORT || 3000);
 
   await app.listen(port, '0.0.0.0');
   logger.log(`Application is running on port ${port}`);

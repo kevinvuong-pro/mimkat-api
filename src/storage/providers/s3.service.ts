@@ -9,11 +9,16 @@ import { Logger, Injectable, OnModuleInit, OnModuleDestroy } from '@nestjs/commo
 
 import { IStorageService } from '@/storage/interfaces/storage.interface';
 
+const HEALTH_CACHE_TTL_MS = 15_000;
+const HEALTH_CHECK_TIMEOUT_MS = 3_000;
+
 @Injectable()
 export class S3Service implements IStorageService, OnModuleInit, OnModuleDestroy {
   private region: string;
   private s3Client: S3Client;
   private bucketName: string;
+  private lastHealthyAt = 0;
+  private inFlightHealthCheck: null | Promise<void> = null;
   private readonly logger = new Logger(S3Service.name);
 
   constructor(private configService: ConfigService) {
@@ -60,17 +65,44 @@ export class S3Service implements IStorageService, OnModuleInit, OnModuleDestroy
 
   async initialize(): Promise<void> {
     try {
-      // Check if the bucket is accessible
-      await this.s3Client.send(new HeadBucketCommand({ Bucket: this.bucketName }));
+      await this.pingBucket();
+      this.lastHealthyAt = Date.now();
     } catch (error) {
-      this.logger.error(`Failed to access S3 bucket "${this.bucketName}"`);
-
-      throw error;
+      this.logger.warn(
+        `Initial S3 bucket check failed for "${this.bucketName}"; continuing startup and retrying on demand: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
     }
   }
 
   async healthCheck(): Promise<void> {
-    await this.s3Client.send(new HeadBucketCommand({ Bucket: this.bucketName }));
+    const now = Date.now();
+    if (now - this.lastHealthyAt < HEALTH_CACHE_TTL_MS) {
+      return;
+    }
+    if (!this.inFlightHealthCheck) {
+      this.inFlightHealthCheck = this.pingBucket()
+        .then(() => {
+          this.lastHealthyAt = Date.now();
+        })
+        .finally(() => {
+          this.inFlightHealthCheck = null;
+        });
+    }
+    await this.inFlightHealthCheck;
+  }
+
+  private async pingBucket(): Promise<void> {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), HEALTH_CHECK_TIMEOUT_MS);
+    try {
+      await this.s3Client.send(new HeadBucketCommand({ Bucket: this.bucketName }), {
+        abortSignal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
   }
 
   async upload(file: Buffer, key: string, mimetype: string): Promise<string> {

@@ -233,7 +233,9 @@ describe('NotificationsService', () => {
     ).resolves.toEqual({ created: 3 });
 
     expect(prisma.user.findMany).toHaveBeenCalledWith({
+      take: 500,
       select: { id: true },
+      orderBy: { id: 'asc' },
       where: { isActive: true, id: { not: 'admin-id' } },
     });
     expect(prisma.fcmToken.findMany).toHaveBeenCalledWith(
@@ -409,6 +411,45 @@ describe('NotificationsService', () => {
           }),
         }),
       );
+
+      // Repeat offer within cooldown window is suppressed to prevent call push bombing
+      firebaseMessaging.send.mockClear();
+      ChatEvents.emit(ChatCallOfferEvent, {
+        peerId: 'peer-id',
+        callerName: 'Alice',
+        callerId: 'caller-id',
+        createdAt: new Date(),
+        conversationId: 'conv-call-1',
+      });
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(firebaseMessaging.send).not.toHaveBeenCalled();
+    } finally {
+      service.onModuleDestroy();
+    }
+  });
+
+  it('delivers incoming call push notification even when peer has another online tab (with cooldown)', async () => {
+    firebaseMessaging.isConfigured.mockReturnValue(true);
+    presence.isOnline.mockReturnValueOnce(true);
+    rbacService.hasPermission.mockResolvedValue(true);
+    prisma.fcmToken.findMany.mockResolvedValue([
+      { id: 'tok-mobile', userId: 'online-peer', token: 'fcm-mobile-token' },
+    ]);
+    firebaseMessaging.send.mockResolvedValue('projects/mimkat/messages/call-online-1');
+
+    service.onModuleInit();
+    try {
+      ChatEvents.emit(ChatCallOfferEvent, {
+        callerName: 'Alice',
+        callerId: 'caller-id',
+        createdAt: new Date(),
+        peerId: 'online-peer',
+        conversationId: 'conv-call-online',
+      });
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(prisma.fcmToken.findMany).toHaveBeenCalledTimes(1);
+      expect(firebaseMessaging.send).toHaveBeenCalledTimes(1);
     } finally {
       service.onModuleDestroy();
     }
