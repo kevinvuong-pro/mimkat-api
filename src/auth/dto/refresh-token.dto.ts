@@ -1,8 +1,8 @@
-import { IsString, MaxLength, IsOptional } from 'class-validator';
+import { IsString, MaxLength, IsNotEmpty } from 'class-validator';
 
 export class RefreshTokenDto {
-  @IsOptional()
   @MaxLength(2048)
   @IsString({ message: 'Refresh token must be a string' })
-  refreshToken?: string;
+  @IsNotEmpty({ message: 'Refresh token is required' })
+  refreshToken!: string;
 }

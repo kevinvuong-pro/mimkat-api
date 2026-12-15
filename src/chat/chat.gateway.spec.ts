@@ -270,4 +270,36 @@ describe('ChatGateway', () => {
       gateway.onModuleDestroy();
     }
   });
+
+  it('notifies the peer with a call end signal when the caller disconnects during a pending call', async () => {
+    chat.getDirectCallParticipants.mockResolvedValue({
+      peer: { id: 'user-b', fullName: 'Peer', username: 'peer' },
+      caller: { id: 'user-a', fullName: 'Caller', username: 'caller' },
+    });
+    const callerSocket = { id: 'socket-a', data: { userId: 'user-a' } } as unknown as Socket;
+    const peerEmit = jest.fn();
+    socketServer.to.mockImplementation((room: string) => {
+      if (room === 'user:user-b') {
+        return { ...operator, emit: peerEmit };
+      }
+      return operator;
+    });
+
+    await gateway.relayCallSignal(callerSocket, {
+      kind: 'offer',
+      conversationId: 'direct-thread',
+      description: { type: 'offer', sdp: 'offer-sdp' },
+    });
+
+    presence.isOnline.mockReturnValue(false);
+    gateway.handleDisconnect(callerSocket);
+
+    expect(socketServer.to).toHaveBeenCalledWith('user:user-b');
+    expect(peerEmit).toHaveBeenCalledWith('call:signal', {
+      kind: 'end',
+      senderId: 'user-a',
+      conversationId: 'direct-thread',
+      sender: { id: 'user-a', fullName: 'Caller', username: 'caller' },
+    });
+  });
 });

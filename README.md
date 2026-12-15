@@ -166,6 +166,7 @@ CORS_ORIGIN="http://localhost:3001, http://localhost:3002"
 TURN_SERVER_URLS="turn:turn.example.com:3478,turns:turn.example.com:5349"
 TURN_USERNAME="short-lived-turn-username"
 TURN_CREDENTIAL="short-lived-turn-credential"
+TURN_SHARED_SECRET="your-turn-shared-secret"
 
 # Server
 PORT=3000
@@ -282,8 +283,7 @@ mimkat-api/
 │   ├── mail/              # Email service & BullMQ queue
 │   │   └── queue/         # Mail queue producer & processor
 │   ├── storage/           # File storage (S3)
-│   │   ├── interfaces/    # Storage interfaces
-│   │   └── providers/     # Storage providers
+│   │   └── providers/     # S3 storage provider (S3Service)
 │   ├── image-processing/  # Image optimization
 │   ├── config/            # Startup environment validation
 │   ├── prisma/            # Prisma service

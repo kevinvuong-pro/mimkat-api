@@ -137,7 +137,10 @@ export class ChatController {
       dto.memberIds,
     );
     if (addedMemberIds.length) {
-      await this.chatGateway.publishConversationNew(conversation, addedMemberIds);
+      await this.chatGateway.publishConversationNew(
+        { ...conversation, unreadCount: 0 },
+        addedMemberIds,
+      );
     }
     if (existingMemberIds.length) {
       await this.chatGateway.publishConversationUpdated(conversationId, existingMemberIds);

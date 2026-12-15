@@ -456,4 +456,50 @@ describe('NotificationsService', () => {
       service.onModuleDestroy();
     }
   });
+
+  it('marks pre-revoked token deliveries as INVALID_TOKEN with failedAt and lastError', async () => {
+    prisma.notificationDelivery.updateMany.mockResolvedValue({ count: 1 });
+    prisma.notificationDelivery.update.mockResolvedValue({});
+
+    await (
+      service as unknown as {
+        processDelivery: (loadedDelivery: unknown, dueAt: Date) => Promise<void>;
+      }
+    ).processDelivery(
+      {
+        attempts: 0,
+        id: 'delivery-1',
+        fcmTokenId: 'tok-1',
+        notification: {
+          url: null,
+          title: 'Hi',
+          body: 'Body',
+          id: 'notif-1',
+          userId: 'user-a',
+          type: 'announcement',
+        },
+        fcmToken: {
+          id: 'tok-1',
+          token: 'fcm-tok',
+          userId: 'user-a',
+          user: { isActive: true },
+          revokedAt: new Date('2026-12-01T00:00:00Z'),
+          session: {
+            expiresAt: new Date('2026-12-30T00:00:00Z'),
+            absoluteExpiresAt: new Date('2026-12-30T00:00:00Z'),
+          },
+        },
+      },
+      new Date(),
+    );
+
+    expect(prisma.notificationDelivery.update).toHaveBeenCalledWith({
+      where: { id: 'delivery-1' },
+      data: {
+        failedAt: expect.any(Date),
+        lastError: 'FCM token has already been revoked',
+        status: NotificationDeliveryStatus.INVALID_TOKEN,
+      },
+    });
+  });
 });

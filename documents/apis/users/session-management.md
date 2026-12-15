@@ -47,7 +47,7 @@ Authorization: Bearer {accessToken}
       {
         "id": "550e8400-e29b-41d4-a716-446655440000",
         "deviceName": "Chrome on macOS",
-        "deviceType": "Desktop",
+        "deviceType": "desktop",
         "ipAddress": "192.168.1.100",
         "location": "Da Nang, Vietnam",
         "latitude": 16.0544,
@@ -61,7 +61,7 @@ Authorization: Bearer {accessToken}
       {
         "id": "6ba7b810-9dad-11d1-80b4-00c04fd430c8",
         "deviceName": "Safari on iPhone",
-        "deviceType": "Mobile",
+        "deviceType": "mobile",
         "ipAddress": "192.168.1.101",
         "location": null,
         "latitude": null,
@@ -92,7 +92,7 @@ Authorization: Bearer {accessToken}
 | items                     | array          | Danh sách các phiên đăng nhập                             |
 | items[].id                | string         | Session ID (để dùng cho logout device)                    |
 | items[].deviceName        | string         | Tên thiết bị (browser + OS)                               |
-| items[].deviceType        | string         | Loại thiết bị: Desktop, Mobile, Tablet                    |
+| items[].deviceType        | string         | Loại thiết bị: `web`, `mobile`, `desktop`                 |
 | items[].ipAddress         | string         | Địa chỉ IP của thiết bị                                   |
 | items[].location          | string \| null | Địa điểm (khu vực và quốc gia) reverse-geocoded từ tọa độ |
 | items[].latitude          | number \| null | Vĩ độ nếu user đã cho phép chia sẻ vị trí                 |

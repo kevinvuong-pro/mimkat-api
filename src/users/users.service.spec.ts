@@ -12,6 +12,9 @@ import { ImageProcessingService } from '@/image-processing/image-processing.serv
 describe('UsersService session location', () => {
   let usersService: UsersService;
   const prisma = {
+    fcmToken: {
+      updateMany: jest.fn(),
+    },
     user: {
       update: jest.fn(),
       findUnique: jest.fn(),
@@ -173,12 +176,17 @@ describe('UsersService session location', () => {
       });
     });
 
-    it('revokes all active sessions on logoutAllDevices', async () => {
+    it('revokes all active sessions and FCM tokens on logoutAllDevices', async () => {
       prisma.session.deleteMany.mockResolvedValue({ count: 3 });
+      prisma.fcmToken.updateMany.mockResolvedValue({ count: 2 });
 
       const result = await usersService.logoutAllDevices('user-id');
 
       expect(prisma.session.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-id' } });
+      expect(prisma.fcmToken.updateMany).toHaveBeenCalledWith({
+        data: { revokedAt: expect.any(Date) },
+        where: { revokedAt: null, userId: 'user-id' },
+      });
       expect(result).toEqual({ revokedCount: 3 });
     });
   });

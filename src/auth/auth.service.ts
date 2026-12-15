@@ -326,10 +326,6 @@ export class AuthService {
         await this.revokeSession(resolved.session.id);
         return;
       }
-
-      if (!sessionId) {
-        throw new BadRequestException('Invalid refresh token');
-      }
     }
 
     if (!sessionId) {

@@ -604,7 +604,11 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     if (delivery.fcmToken.revokedAt) {
       await this.prisma.notificationDelivery.update({
         where: { id: deliveryId },
-        data: { status: NotificationDeliveryStatus.INVALID_TOKEN },
+        data: {
+          failedAt: new Date(),
+          lastError: 'FCM token has already been revoked',
+          status: NotificationDeliveryStatus.INVALID_TOKEN,
+        },
       });
       return;
     }

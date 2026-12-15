@@ -159,9 +159,14 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
               return;
             }
             void this.isSessionActive(client, client.data, true)
-              .then((active) =>
-                packetNext(active ? undefined : new Error('Session is no longer active')),
-              )
+              .then((active) => {
+                if (!active) {
+                  packetNext(new Error('Session is no longer active'));
+                  client.disconnect(true);
+                  return;
+                }
+                packetNext();
+              })
               .catch((error: unknown) => {
                 this.logger.error('Failed to validate chat socket session', error);
                 packetNext(new Error('Unable to validate session'));
@@ -253,7 +258,13 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
   }
 
   async publishConversationNew(
-    conversation: { id: string; type: string; title: null | string; updatedAt: Date | string },
+    conversation: {
+      id: string;
+      type: string;
+      title: null | string;
+      unreadCount?: number;
+      updatedAt: Date | string;
+    },
     memberIds: string[],
   ) {
     await this.notifyAuthorizedUsers(memberIds, 'conversation:new', conversation);
@@ -503,6 +514,7 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
   private clearPendingCallsBySocket(socketId: string) {
     for (const [conversationId, pending] of this.pendingCalls.entries()) {
       if (pending.callerSocketId === socketId) {
+        this.emitPendingCallEnded(pending);
         this.clearPendingCall(conversationId);
       }
     }
@@ -511,9 +523,19 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
   private clearPendingCallsByCaller(callerId: string) {
     for (const [conversationId, pending] of this.pendingCalls.entries()) {
       if (pending.callerId === callerId) {
+        this.emitPendingCallEnded(pending);
         this.clearPendingCall(conversationId);
       }
     }
+  }
+
+  private emitPendingCallEnded(pending: PendingCall) {
+    this.server?.to(userRoom(pending.peerId)).emit('call:signal', {
+      kind: 'end',
+      sender: pending.caller,
+      senderId: pending.callerId,
+      conversationId: pending.conversationId,
+    });
   }
 
   private toWsError(error: unknown): WsException {

@@ -225,13 +225,17 @@ export class UsersService {
     // Hash new password
     const hashedPassword = await bcrypt.hash(newPassword, 12);
 
-    // Atomically update password and invalidate all existing sessions
+    // Atomically update password, invalidate all existing sessions, and revoke active push tokens
     await this.prisma.$transaction([
       this.prisma.user.update({
         where: { id: userId },
         data: { password: hashedPassword },
       }),
       this.prisma.session.deleteMany({ where: { userId } }),
+      this.prisma.fcmToken.updateMany({
+        data: { revokedAt: new Date() },
+        where: { userId, revokedAt: null },
+      }),
     ]);
     SessionEvents.emit(SessionRevokedEvent, { userId });
   }
@@ -421,6 +425,10 @@ export class UsersService {
   async logoutAllDevices(userId: string) {
     const result = await this.prisma.session.deleteMany({
       where: { userId },
+    });
+    await this.prisma.fcmToken.updateMany({
+      data: { revokedAt: new Date() },
+      where: { userId, revokedAt: null },
     });
 
     SessionEvents.emit(SessionRevokedEvent, { userId });

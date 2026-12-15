@@ -10,48 +10,26 @@ Storage Module cung cấp một abstraction layer để upload và delete files 
 
 ```
 src/storage/
-├── interfaces/
-│   └── storage.interface.ts      # Interface định nghĩa storage operations
 ├── providers/
-│   └── s3.service.ts             # S3 implementation
-├── storage.service.ts            # Main service (wrapper)
+│   └── s3.service.ts             # S3 implementation (exported directly)
 └── storage.module.ts             # Module definition
 ```
 
-### Storage Interface
+## Storage Service (`S3Service`)
 
-```typescript
-export interface IStorageService {
-  initialize(): Promise<void>;
-  healthCheck(): Promise<void>;
-  upload(file: Buffer, key: string, mimetype: string): Promise<string>;
-  delete(key: string): Promise<void>;
-}
-```
-
-## Storage Service
-
-Service chính làm wrapper cho các storage providers.
-
-### Constructor
-
-```typescript
-constructor(private s3Service: S3Service)
-```
-
-Hiện tại sử dụng S3Service làm provider mặc định.
+`S3Service` là provider trực tiếp thực hiện các thao tác lưu trữ trên AWS S3 hoặc S3-compatible services.
 
 ### Methods
 
 #### `initialize(): Promise<void>`
 
-Khởi tạo kết nối với storage provider.
+Khởi tạo kết nối với S3 bucket.
 
 **Lưu ý:** `S3Service` triển khai `OnModuleInit` và `OnModuleDestroy`, nên `initialize()` được NestJS tự động gọi khi module khởi tạo và `s3Client.destroy()` được gọi khi tắt ứng dụng.
 
 #### `healthCheck(): Promise<void>`
 
-Kiểm tra khả năng kết nối tới bucket storage (trong `S3Service`, gọi `HeadBucketCommand`). Được dùng bởi `GET /health`.
+Kiểm tra khả năng kết nối tới bucket storage (gọi `HeadBucketCommand`). Được dùng bởi `GET /health`.
 
 #### `upload(file: Buffer, key: string, mimetype: string): Promise<string>`
 
@@ -145,13 +123,9 @@ async initialize(): Promise<void>
 
 Kiểm tra bucket có tồn tại và accessible không.
 
-**Throws:**
+**Behavior:**
 
-- Re-throw lỗi từ AWS SDK (`NoSuchBucket`, `Forbidden`, lỗi kết nối...) sau khi log `Failed to access S3 bucket "<bucketName>"`.
-
-**Logging:**
-
-- Log error với message cụ thể nếu có lỗi (không log khi thành công)
+- Nếu gặp lỗi kết nối hoặc bucket chưa sẵn sàng khi khởi động (`NoSuchBucket`, `Forbidden`, lỗi mạng...), `S3Service` ghi log cảnh báo (`warn`) và cho phép ứng dụng tiếp tục khởi động; trạng thái kết nối sẽ được kiểm tra lại qua `healthCheck()` (`GET /health`).
 
 ### Upload Method
 

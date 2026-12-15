@@ -19,6 +19,7 @@ import {
 } from '@/auth/guards/google-auth.guard';
 import { LoginDto } from '@/auth/dto/login.dto';
 import { AuthService } from '@/auth/auth.service';
+import { LogoutDto } from '@/auth/dto/logout.dto';
 import { RegisterDto } from '@/auth/dto/register.dto';
 import { GoogleAuthDto } from '@/auth/dto/google-auth.dto';
 import { RefreshTokenDto } from '@/auth/dto/refresh-token.dto';
@@ -51,8 +52,8 @@ export class AuthController {
 
   @Post('logout')
   @HttpCode(HttpStatus.OK)
-  async logout(@CurrentUser() user: UserPayload, @Body() refreshTokenDto?: RefreshTokenDto) {
-    await this.authService.logout(user.id, user.sessionId, refreshTokenDto?.refreshToken);
+  async logout(@CurrentUser() user: UserPayload, @Body() logoutDto?: LogoutDto) {
+    await this.authService.logout(user.id, user.sessionId, logoutDto?.refreshToken);
   }
 
   @Public()
