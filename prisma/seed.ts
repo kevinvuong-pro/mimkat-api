@@ -84,7 +84,7 @@ const CUSTOM_ROLES = [
   { name: 'community-manager', description: 'Manage group chats and community announcements' },
   { name: 'notification-broadcaster', description: 'Broadcast notifications to users' },
   { name: 'group-host', description: 'Create and manage group conversations' },
-  { name: 'chat-observer', description: 'Read-only chat access without sending or calling' },
+  { name: 'chat-observer', description: 'Read-only chat access without sending' },
   { name: 'auditor', description: 'Read-only access to roles, permissions, users, and audit logs' },
   { name: 'qa-tester', description: 'Quality assurance testing access across features' },
   { name: 'billing-viewer', description: 'View billing reports and usage analytics' },
@@ -653,7 +653,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       googleId: '100000000000000000202',
     },
 
-    // --- Chat Observer (read-only chat, no send/call) ---
+    // --- Chat Observer (read-only chat, no send) ---
     {
       key: 'u31',
       phoneNumber: null,

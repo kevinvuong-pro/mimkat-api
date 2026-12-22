@@ -35,7 +35,7 @@ Backend API for Mimkat application built with NestJS, PostgreSQL, and Prisma ORM
 
 ### Storage & Media
 
-- **[AWS S3](https://aws.amazon.com/s3/)** - Cloud storage
+- **[AWS S3](https://aws.amazon.com/s3/)** / **[Cloudinary](https://cloudinary.com/)** - Cloud storage
 - **[Sharp](https://sharp.pixelplumbing.com/)** - High performance image processing
 
 ### Email
@@ -178,7 +178,7 @@ S3_SECRET_ACCESS_KEY="your-secret-key"
 
 📘 **For detailed instructions on obtaining environment variables**: See [Environment Variables Guide](./documents/setup/environment-variables.md)
 
-📨 **Realtime chat setup, HTTP API, Socket.IO events, access rules, and TURN configuration**: See [Realtime Chat Guide](./documents/modules/chat.md).
+📨 **Realtime chat setup, HTTP API, Socket.IO events, and access rules**: See [Realtime Chat Guide](./documents/modules/chat.md).
 
 ## 🏃 Running the App
 
@@ -276,8 +276,8 @@ mimkat-api/
 │   │   └── dto/           # Verification DTOs
 │   ├── mail/              # Email service & BullMQ queue
 │   │   └── queue/         # Mail queue producer & processor
-│   ├── storage/           # File storage (S3)
-│   │   └── providers/     # S3 storage provider (S3Service)
+│   ├── storage/           # File storage (S3, Cloudinary)
+│   │   └── providers/     # Storage providers (S3Service, CloudinaryService)
 │   ├── image-processing/  # Image optimization
 │   ├── config/            # Startup environment validation
 │   ├── prisma/            # Prisma service

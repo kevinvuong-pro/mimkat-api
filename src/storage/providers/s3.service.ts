@@ -118,7 +118,7 @@ export class S3Service implements DestroyableStorageProvider {
       await this.s3Client.send(command);
 
       // Return raw storage key so delete(key) matches PutObjectCommand Key verbatim.
-      // Public URLs are URI-encoded when constructed in UsersService.buildAvatarUrl().
+      // Public URLs are constructed via buildAvatarUrl() in src/common/utils/avatar.util.ts.
       return key;
     } catch (error) {
       this.logger.error(

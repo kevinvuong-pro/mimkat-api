@@ -41,4 +41,21 @@ describe('buildAvatarUrl', () => {
       }),
     ).toBe('general/avatars/user-1.webp');
   });
+
+  it('prefers STORAGE_PROVIDER env over legacy S3 endpoint/bucket when options.storageProvider is omitted', () => {
+    const prevProvider = process.env.STORAGE_PROVIDER;
+    const prevCloudName = process.env.CLOUDINARY_CLOUD_NAME;
+    process.env.STORAGE_PROVIDER = 'cloudinary';
+    process.env.CLOUDINARY_CLOUD_NAME = 'env-demo';
+    try {
+      expect(
+        buildAvatarUrl('general/avatars/user-1.webp', 'https://s3.example.com', 'legacy-bucket'),
+      ).toBe('https://res.cloudinary.com/env-demo/image/upload/general/avatars/user-1.webp');
+    } finally {
+      if (prevProvider === undefined) delete process.env.STORAGE_PROVIDER;
+      else process.env.STORAGE_PROVIDER = prevProvider;
+      if (prevCloudName === undefined) delete process.env.CLOUDINARY_CLOUD_NAME;
+      else process.env.CLOUDINARY_CLOUD_NAME = prevCloudName;
+    }
+  });
 });

@@ -41,7 +41,8 @@ export class MailService implements OnModuleDestroy {
   }
 
   async sendVerificationEmail(email: string, token: string, frontendUrl: string) {
-    const verificationUrl = `${frontendUrl}/verify-email?token=${token}`;
+    const baseUrl = frontendUrl.replace(/\/+$/, '');
+    const verificationUrl = `${baseUrl}/verify-email?token=${encodeURIComponent(token)}`;
 
     await this.sendTemplatedEmail(
       email,
@@ -52,7 +53,8 @@ export class MailService implements OnModuleDestroy {
   }
 
   async sendPasswordResetEmail(email: string, token: string, frontendUrl: string) {
-    const resetUrl = `${frontendUrl}/reset-password?token=${token}`;
+    const baseUrl = frontendUrl.replace(/\/+$/, '');
+    const resetUrl = `${baseUrl}/reset-password?token=${encodeURIComponent(token)}`;
 
     await this.sendTemplatedEmail(
       email,

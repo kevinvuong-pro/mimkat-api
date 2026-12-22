@@ -222,7 +222,10 @@ export class AuthService {
     const email = normalizeEmail(registerDto.email);
     const { password } = registerDto;
     const requiresEmailVerification =
-      process.env.ENABLE_SIGNUP_EMAIL_VERIFICATION?.toLowerCase() !== 'false';
+      (
+        this.configService.get<string>('ENABLE_SIGNUP_EMAIL_VERIFICATION') ??
+        process.env.ENABLE_SIGNUP_EMAIL_VERIFICATION
+      )?.toLowerCase() !== 'false';
 
     // Check if email already exists
     const existingUser = await this.prisma.user.findUnique({
@@ -492,7 +495,11 @@ export class AuthService {
         (await this.prisma.user.findUnique({ where: { email: normalizedEmail } }));
       if (!user) throw error;
       if (user.googleId !== googleUser.googleId) {
-        throw new ConflictException('Email is already linked to a different Google account');
+        throw new ConflictException(
+          user.googleId
+            ? 'Email is already linked to a different Google account'
+            : 'Email is already registered with a password account',
+        );
       }
       return user;
     }

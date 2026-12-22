@@ -14,11 +14,7 @@ export function buildAvatarUrl(
   // Preserve full URLs (e.g., Google OAuth avatars)
   if (/^https?:\/\//.test(avatarKey)) return avatarKey;
 
-  const provider = (
-    options?.storageProvider ??
-    (s3Endpoint || s3BucketName ? 's3' : process.env.STORAGE_PROVIDER) ??
-    's3'
-  )
+  const provider = (options?.storageProvider ?? process.env.STORAGE_PROVIDER ?? 's3')
     .trim()
     .toLowerCase();
 

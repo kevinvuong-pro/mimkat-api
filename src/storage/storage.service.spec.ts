@@ -51,7 +51,7 @@ describe('StorageService', () => {
 
   it('prepends normalized STORAGE_FOLDER on upload and leaves delete key untouched', async () => {
     const service = new StorageService(makeConfigService({ STORAGE_FOLDER: ' /mimkat/ ' }));
-    const provider = service['provider'] as {
+    const provider = service['provider'] as unknown as {
       delete: jest.Mock;
       upload: jest.Mock;
     };
@@ -72,7 +72,7 @@ describe('StorageService', () => {
 
   it('uploads normalized key without prefix when STORAGE_FOLDER is empty', async () => {
     const service = new StorageService(makeConfigService({ STORAGE_FOLDER: '  ' }));
-    const provider = service['provider'] as { upload: jest.Mock };
+    const provider = service['provider'] as unknown as { upload: jest.Mock };
     provider.upload.mockResolvedValue('avatars/user-1.webp');
     const buffer = Buffer.from('img');
 
