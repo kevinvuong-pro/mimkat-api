@@ -63,10 +63,10 @@ CREATE TABLE "notification_deliveries" (
 CREATE UNIQUE INDEX "fcm_tokens_token_key" ON "fcm_tokens"("token");
 
 -- CreateIndex
-CREATE INDEX "fcm_tokens_userId_idx" ON "fcm_tokens"("userId");
+CREATE INDEX "fcm_tokens_userId_revokedAt_idx" ON "fcm_tokens"("userId", "revokedAt");
 
 -- CreateIndex
-CREATE INDEX "fcm_tokens_userId_revokedAt_idx" ON "fcm_tokens"("userId", "revokedAt");
+CREATE INDEX "fcm_tokens_revokedAt_idx" ON "fcm_tokens"("revokedAt");
 
 -- CreateIndex
 CREATE INDEX "fcm_tokens_sessionId_idx" ON "fcm_tokens"("sessionId");
@@ -78,10 +78,16 @@ CREATE INDEX "notifications_userId_createdAt_idx" ON "notifications"("userId", "
 CREATE INDEX "notifications_userId_readAt_createdAt_idx" ON "notifications"("userId", "readAt", "createdAt");
 
 -- CreateIndex
+CREATE INDEX "notifications_actorId_idx" ON "notifications"("actorId");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "notifications_userId_dedupKey_key" ON "notifications"("userId", "dedupKey");
 
 -- CreateIndex
 CREATE INDEX "notification_deliveries_status_nextAttemptAt_idx" ON "notification_deliveries"("status", "nextAttemptAt");
+
+-- CreateIndex
+CREATE INDEX "notification_deliveries_status_updatedAt_idx" ON "notification_deliveries"("status", "updatedAt");
 
 -- CreateIndex
 CREATE INDEX "notification_deliveries_fcmTokenId_status_idx" ON "notification_deliveries"("fcmTokenId", "status");

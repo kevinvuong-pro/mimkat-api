@@ -50,6 +50,9 @@ CREATE UNIQUE INDEX "users_googleId_key" ON "users"("googleId");
 CREATE UNIQUE INDEX "users_username_key" ON "users"("username");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "users_username_lower_key" ON "users"(LOWER("username"));
+
+-- CreateIndex
 CREATE UNIQUE INDEX "users_verificationTokenDigest_key" ON "users"("verificationTokenDigest");
 
 -- CreateIndex
@@ -57,6 +60,15 @@ CREATE UNIQUE INDEX "users_passwordResetTokenDigest_key" ON "users"("passwordRes
 
 -- CreateIndex
 CREATE INDEX "users_email_idx" ON "users"("email");
+
+-- CreateIndex
+CREATE INDEX "users_isEmailVerified_createdAt_idx" ON "users"("isEmailVerified", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "users_verificationTokenExpiry_idx" ON "users"("verificationTokenExpiry");
+
+-- CreateIndex
+CREATE INDEX "users_passwordResetTokenExpiry_idx" ON "users"("passwordResetTokenExpiry");
 
 -- CreateIndex
 CREATE INDEX "sessions_userId_idx" ON "sessions"("userId");

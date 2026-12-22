@@ -5,7 +5,7 @@ CREATE TABLE "conversations" (
     "type" "ConversationType" NOT NULL,
     "title" TEXT,
     "privateKey" TEXT,
-    "createdById" TEXT NOT NULL,
+    "createdById" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
@@ -33,13 +33,14 @@ CREATE TABLE "chat_messages" (
 
 CREATE UNIQUE INDEX "conversations_privateKey_key" ON "conversations"("privateKey");
 CREATE INDEX "conversations_type_updatedAt_idx" ON "conversations"("type", "updatedAt");
+CREATE INDEX "conversations_createdById_idx" ON "conversations"("createdById");
 CREATE INDEX "conversation_members_userId_joinedAt_idx" ON "conversation_members"("userId", "joinedAt");
 CREATE INDEX "conversation_members_userId_unreadCount_idx" ON "conversation_members"("userId", "unreadCount");
 CREATE INDEX "chat_messages_conversationId_createdAt_id_idx" ON "chat_messages"("conversationId", "createdAt", "id");
 CREATE INDEX "chat_messages_senderId_createdAt_idx" ON "chat_messages"("senderId", "createdAt");
 
 ALTER TABLE "conversations" ADD CONSTRAINT "conversations_createdById_fkey"
-    FOREIGN KEY ("createdById") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+    FOREIGN KEY ("createdById") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 ALTER TABLE "conversation_members" ADD CONSTRAINT "conversation_members_conversationId_fkey"
     FOREIGN KEY ("conversationId") REFERENCES "conversations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "conversation_members" ADD CONSTRAINT "conversation_members_userId_fkey"
