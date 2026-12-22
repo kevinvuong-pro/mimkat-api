@@ -314,7 +314,7 @@ const PRIMARY_USERS = [
     googleId: '118289335179566927292',
     email: 'kevinvuong.work@gmail.com',
     id: '5f3adb76-cc50-4f3c-ac18-77fae230e017',
-    avatar: 'https://giffiles.alphacoders.com/218/218663.gif',
+    avatar: 'https://api.dicebear.com/11.x/jonna-kids/svg?seed=Cesar',
     password: '$2b$12$khxHM8K0XqQLQF.cuYvc0uZ59OYMlbAAlDbZCi9CaGXxqRT4B2Q36',
   },
   {
@@ -325,11 +325,10 @@ const PRIMARY_USERS = [
     phoneNumber: '+84902345678',
     email: 'hey.tacuong@gmail.com',
     id: 'b067197d-74de-409e-8b9d-310637347c84',
-    avatar: 'https://giffiles.alphacoders.com/155/15591.gif',
+    avatar: 'https://api.dicebear.com/11.x/jonna-kids/svg?seed=Emil',
     password: '$2b$12$khxHM8K0XqQLQF.cuYvc0uZ59OYMlbAAlDbZCi9CaGXxqRT4B2Q36',
   },
   {
-    avatar: '',
     googleId: null,
     roles: ['user'],
     username: 'tacuong',
@@ -337,6 +336,7 @@ const PRIMARY_USERS = [
     phoneNumber: '+84903456789',
     email: 'tacuong.vuong@gmail.com',
     id: 'd69478ca-a6fa-4b16-904e-43ce5c954f74',
+    avatar: 'https://api.dicebear.com/11.x/jonna-kids/svg?seed=Haf',
     password: '$2b$12$TwpwRF.Vrf7dTFeRE0WzkeMqXg0PiEExdT0UAY7HbYdsqh22iZEA2',
   },
 ] as const;
