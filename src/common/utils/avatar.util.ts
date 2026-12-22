@@ -5,8 +5,8 @@ export interface AvatarUrlOptions {
 
 export function buildAvatarUrl(
   avatarKey: null | string,
-  awsEndpoint: string | undefined = process.env.AWS_ENDPOINT,
-  awsBucketName: string | undefined = process.env.AWS_BUCKET_NAME,
+  s3Endpoint: string | undefined = process.env.S3_ENDPOINT,
+  s3BucketName: string | undefined = process.env.S3_BUCKET_NAME,
   options?: AvatarUrlOptions,
 ): null | string {
   if (!avatarKey) return null;
@@ -16,7 +16,7 @@ export function buildAvatarUrl(
 
   const provider = (
     options?.storageProvider ??
-    (awsEndpoint || awsBucketName ? 's3' : process.env.STORAGE_PROVIDER) ??
+    (s3Endpoint || s3BucketName ? 's3' : process.env.STORAGE_PROVIDER) ??
     's3'
   )
     .trim()
@@ -30,8 +30,8 @@ export function buildAvatarUrl(
     return `https://res.cloudinary.com/${cloudName}/image/upload/${cleanKey}`;
   }
 
-  const endpoint = awsEndpoint?.trim().replace(/\/+$/, '');
-  const bucket = awsBucketName?.trim().replace(/^\/+|\/+$/g, '');
+  const endpoint = s3Endpoint?.trim().replace(/\/+$/, '');
+  const bucket = s3BucketName?.trim().replace(/^\/+|\/+$/g, '');
   if (!endpoint || !bucket) return avatarKey;
 
   return `${endpoint}/${bucket}/${avatarKey}`;

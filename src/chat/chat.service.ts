@@ -48,8 +48,8 @@ export class ChatService {
     if (!user?.avatar) return user;
     const resolved = buildAvatarUrl(
       user.avatar,
-      this.config.get<string>('AWS_ENDPOINT') ?? process.env.AWS_ENDPOINT,
-      this.config.get<string>('AWS_BUCKET_NAME') ?? process.env.AWS_BUCKET_NAME,
+      this.config.get<string>('S3_ENDPOINT') ?? process.env.S3_ENDPOINT,
+      this.config.get<string>('S3_BUCKET_NAME') ?? process.env.S3_BUCKET_NAME,
       {
         storageProvider:
           this.config.get<string>('STORAGE_PROVIDER') ?? process.env.STORAGE_PROVIDER,

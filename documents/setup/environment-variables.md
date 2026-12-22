@@ -459,7 +459,7 @@ TRUST_PROXY=1
 
 ## 9. AWS S3 Configuration
 
-### AWS_REGION
+### S3_REGION
 
 AWS region nơi S3 bucket được tạo.
 
@@ -474,7 +474,7 @@ AWS region nơi S3 bucket được tạo.
 **Ví dụ:**
 
 ```
-AWS_REGION="ap-southeast-1"
+S3_REGION="ap-southeast-1"
 ```
 
 **Lưu ý:**
@@ -482,7 +482,7 @@ AWS_REGION="ap-southeast-1"
 - Region phải match với region của bucket
 - Chọn region gần user để giảm latency
 
-### AWS_ACCESS_KEY_ID và AWS_SECRET_ACCESS_KEY
+### S3_ACCESS_KEY_ID và S3_SECRET_ACCESS_KEY
 
 Credentials để truy cập AWS S3.
 
@@ -523,15 +523,15 @@ Option 2: Custom policy (more secure)
 **Bước 4: Lấy Credentials**
 
 - Sau khi tạo user, AWS sẽ hiển thị:
-  - **Access key ID** → Sao chép vào `AWS_ACCESS_KEY_ID`
-  - **Secret access key** → Sao chép vào `AWS_SECRET_ACCESS_KEY`
+  - **Access key ID** → Sao chép vào `S3_ACCESS_KEY_ID`
+  - **Secret access key** → Sao chép vào `S3_SECRET_ACCESS_KEY`
 - **QUAN TRỌNG**: Secret key chỉ hiển thị một lần duy nhất, hãy lưu lại cẩn thận
 
 **Ví dụ:**
 
 ```
-AWS_ACCESS_KEY_ID="AKIAIOSFODNN7EXAMPLE"
-AWS_SECRET_ACCESS_KEY="wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+S3_ACCESS_KEY_ID="AKIAIOSFODNN7EXAMPLE"
+S3_SECRET_ACCESS_KEY="wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
 ```
 
 **Lưu ý:**
@@ -540,7 +540,7 @@ AWS_SECRET_ACCESS_KEY="wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
 - Sử dụng IAM role khi deploy trên AWS EC2/ECS
 - Rotate credentials định kỳ cho bảo mật
 
-### AWS_BUCKET_NAME
+### S3_BUCKET_NAME
 
 Tên của S3 bucket để lưu trữ files.
 
@@ -549,7 +549,7 @@ Tên của S3 bucket để lưu trữ files.
 - Truy cập [S3 Console](https://s3.console.aws.amazon.com/)
 - Click **Create bucket**
 - Nhập bucket name (phải unique globally)
-- Chọn region (phải match với `AWS_REGION`)
+- Chọn region (phải match với `S3_REGION`)
 
 **Bước 2: Configure Bucket**
 
@@ -584,7 +584,7 @@ Nếu client truy cập trực tiếp từ browser, thêm CORS policy:
 **Ví dụ:**
 
 ```
-AWS_BUCKET_NAME="mimkat-storage"
+S3_BUCKET_NAME="mimkat-storage"
 ```
 
 **Lưu ý:**
@@ -593,7 +593,7 @@ AWS_BUCKET_NAME="mimkat-storage"
 - Chỉ dùng lowercase, numbers, hyphens
 - Không dùng underscores hoặc uppercase
 
-### AWS_ENDPOINT
+### S3_ENDPOINT
 
 S3 endpoint URL.
 
@@ -618,13 +618,13 @@ Format: `https://s3.{region}.amazonaws.com`
 
 ```
 # AWS S3 Singapore
-AWS_ENDPOINT="https://s3.ap-southeast-1.amazonaws.com"
+S3_ENDPOINT="https://s3.ap-southeast-1.amazonaws.com"
 
 # MinIO self-hosted
-AWS_ENDPOINT="https://oss.s3.mimkat.vn"
+S3_ENDPOINT="https://oss.s3.mimkat.vn"
 
 # DigitalOcean Spaces
-AWS_ENDPOINT="https://sgp1.digitaloceanspaces.com"
+S3_ENDPOINT="https://sgp1.digitaloceanspaces.com"
 ```
 
 **Lưu ý:**
@@ -643,7 +643,7 @@ Nếu đặt `STORAGE_PROVIDER="cloudinary"`, API sẽ lưu trữ file trên Clo
 
 Chọn storage provider cho toàn hệ thống.
 
-- `s3` (mặc định): dùng AWS S3 hoặc dịch vụ tương thích S3 (MinIO, DigitalOcean Spaces, ...). Yêu cầu các biến `AWS_*`.
+- `s3` (mặc định): dùng AWS S3 hoặc dịch vụ tương thích S3 (MinIO, DigitalOcean Spaces, ...). Yêu cầu các biến `S3_*`.
 - `cloudinary`: dùng Cloudinary. Yêu cầu các biến `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`.
 
 ### STORAGE_FOLDER
@@ -736,11 +736,11 @@ STORAGE_PROVIDER="s3"
 STORAGE_FOLDER="general"
 
 # AWS S3 Configuration (required when STORAGE_PROVIDER="s3")
-AWS_REGION="ap-southeast-1"
-AWS_BUCKET_NAME="mimkat-storage"
-AWS_ACCESS_KEY_ID="your-access-key"
-AWS_ENDPOINT="https://oss.s3.mimkat.vn"
-AWS_SECRET_ACCESS_KEY="your-secret-key"
+S3_REGION="ap-southeast-1"
+S3_BUCKET_NAME="mimkat-storage"
+S3_ACCESS_KEY_ID="your-access-key"
+S3_ENDPOINT="https://oss.s3.mimkat.vn"
+S3_SECRET_ACCESS_KEY="your-secret-key"
 
 # Cloudinary Configuration (required when STORAGE_PROVIDER="cloudinary")
 CLOUDINARY_CLOUD_NAME=""
@@ -979,7 +979,7 @@ aws s3 ls s3://your-bucket-name --profile your-profile
 - [ ] CORS_ORIGIN có production domain
 - [ ] Google OAuth callback URL có production URL
 - [ ] Database accessible từ production server
-- [ ] Storage provider (`STORAGE_PROVIDER`) và credentials tương ứng (`AWS_*` hoặc `CLOUDINARY_*`) đã được cấu hình
+- [ ] Storage provider (`STORAGE_PROVIDER`) và credentials tương ứng (`S3_*` hoặc `CLOUDINARY_*`) đã được cấu hình
 - [ ] Frontend gửi đúng Origin/Referer headers trong requests
 
 ---

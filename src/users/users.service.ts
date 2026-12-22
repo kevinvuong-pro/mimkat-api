@@ -19,8 +19,8 @@ import { buildAvatarUrl, createPaginatedData, type PaginationParams } from '@/co
 
 @Injectable()
 export class UsersService {
-  private readonly awsEndpoint: string;
-  private readonly awsBucketName: string;
+  private readonly s3Endpoint: string;
+  private readonly s3BucketName: string;
   private readonly storageProvider: string;
   private readonly cloudinaryCloudName: string;
   private readonly logger = new Logger(UsersService.name);
@@ -31,14 +31,14 @@ export class UsersService {
     private configService: ConfigService,
     private imageProcessing: ImageProcessingService,
   ) {
-    this.awsEndpoint = this.configService.get<string>('AWS_ENDPOINT') || '';
-    this.awsBucketName = this.configService.get<string>('AWS_BUCKET_NAME') || '';
+    this.s3Endpoint = this.configService.get<string>('S3_ENDPOINT') || '';
+    this.s3BucketName = this.configService.get<string>('S3_BUCKET_NAME') || '';
     this.storageProvider = this.configService.get<string>('STORAGE_PROVIDER') || 's3';
     this.cloudinaryCloudName = this.configService.get<string>('CLOUDINARY_CLOUD_NAME') || '';
   }
 
   private resolveAvatarUrl(avatarKey: null | string): null | string {
-    return buildAvatarUrl(avatarKey, this.awsEndpoint, this.awsBucketName, {
+    return buildAvatarUrl(avatarKey, this.s3Endpoint, this.s3BucketName, {
       storageProvider: this.storageProvider,
       cloudinaryCloudName: this.cloudinaryCloudName,
     });

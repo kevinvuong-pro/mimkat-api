@@ -110,20 +110,20 @@ Implementation cụ thể cho AWS S3 và S3-compatible services.
 ### Environment Variables
 
 ```env
-AWS_REGION="ap-southeast-1"
-AWS_ACCESS_KEY_ID="your-access-key"
-AWS_SECRET_ACCESS_KEY="your-secret-key"
-AWS_BUCKET_NAME="mimkat-storage"
-AWS_ENDPOINT="https://oss.s3.mimkat.vn"
+S3_REGION="ap-southeast-1"
+S3_ACCESS_KEY_ID="your-access-key"
+S3_SECRET_ACCESS_KEY="your-secret-key"
+S3_BUCKET_NAME="mimkat-storage"
+S3_ENDPOINT="https://oss.s3.mimkat.vn"
 ```
 
 **Required variables:**
 
-- `AWS_REGION` - AWS region (ví dụ: `ap-southeast-1`, `us-east-1`)
-- `AWS_ACCESS_KEY_ID` - Access key ID
-- `AWS_SECRET_ACCESS_KEY` - Secret access key
-- `AWS_BUCKET_NAME` - Tên bucket
-- `AWS_ENDPOINT` - S3 endpoint URL
+- `S3_REGION` - S3 region (ví dụ: `ap-southeast-1`, `us-east-1`, hoặc `auto` cho Cloudflare R2)
+- `S3_ACCESS_KEY_ID` - Access key ID
+- `S3_SECRET_ACCESS_KEY` - Secret access key
+- `S3_BUCKET_NAME` - Tên bucket
+- `S3_ENDPOINT` - S3 endpoint URL
 
 ### Constructor
 
@@ -447,7 +447,7 @@ expect(mockStorage.upload).toHaveBeenCalledWith(
 
 ### 4. Invalid credentials
 
-**Error:** `AWS credentials are required`
+**Error:** `S3 credentials are required`
 
 **Solutions:**
 

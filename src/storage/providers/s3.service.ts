@@ -22,22 +22,22 @@ export class S3Service implements DestroyableStorageProvider {
   private inFlightHealthCheck: null | Promise<void> = null;
 
   constructor(private configService: ConfigService) {
-    const region = this.configService.get<string>('AWS_REGION');
-    const endpoint = this.configService.get<string>('AWS_ENDPOINT');
-    const bucketName = this.configService.get<string>('AWS_BUCKET_NAME');
-    const accessKeyId = this.configService.get<string>('AWS_ACCESS_KEY_ID');
-    const secretAccessKey = this.configService.get<string>('AWS_SECRET_ACCESS_KEY');
+    const region = this.configService.get<string>('S3_REGION');
+    const endpoint = this.configService.get<string>('S3_ENDPOINT');
+    const bucketName = this.configService.get<string>('S3_BUCKET_NAME');
+    const accessKeyId = this.configService.get<string>('S3_ACCESS_KEY_ID');
+    const secretAccessKey = this.configService.get<string>('S3_SECRET_ACCESS_KEY');
 
     // Validate all required environment variables
     if (!region || !endpoint || !bucketName) {
       throw new Error(
-        'AWS_REGION, AWS_BUCKET_NAME, and AWS_ENDPOINT are required in environment variables.',
+        'S3_REGION, S3_BUCKET_NAME, and S3_ENDPOINT are required in environment variables.',
       );
     }
 
     if (!accessKeyId || !secretAccessKey) {
       throw new Error(
-        'AWS credentials are required. Please set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY in environment variables.',
+        'S3 credentials are required. Please set S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY in environment variables.',
       );
     }
 

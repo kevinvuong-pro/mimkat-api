@@ -169,11 +169,11 @@ NODE_ENV="development"
 TRUST_PROXY=1
 
 # AWS S3 Configuration
-AWS_REGION="ap-southeast-1"
-AWS_BUCKET_NAME="mimkat-storage"
-AWS_ACCESS_KEY_ID="your-access-key"
-AWS_ENDPOINT="https://oss.s3.mimkat.vn"
-AWS_SECRET_ACCESS_KEY="your-secret-key"
+S3_REGION="ap-southeast-1"
+S3_BUCKET_NAME="mimkat-storage"
+S3_ACCESS_KEY_ID="your-access-key"
+S3_ENDPOINT="https://oss.s3.mimkat.vn"
+S3_SECRET_ACCESS_KEY="your-secret-key"
 ```
 
 📘 **For detailed instructions on obtaining environment variables**: See [Environment Variables Guide](./documents/setup/environment-variables.md)

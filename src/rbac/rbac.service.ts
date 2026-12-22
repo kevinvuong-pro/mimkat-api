@@ -236,16 +236,15 @@ export class RbacService {
       this.prisma.user.count({ where }),
     ]);
 
-    const awsEndpoint = this.config?.get<string>('AWS_ENDPOINT') ?? process.env.AWS_ENDPOINT;
-    const awsBucketName =
-      this.config?.get<string>('AWS_BUCKET_NAME') ?? process.env.AWS_BUCKET_NAME;
+    const s3Endpoint = this.config?.get<string>('S3_ENDPOINT') ?? process.env.S3_ENDPOINT;
+    const s3BucketName = this.config?.get<string>('S3_BUCKET_NAME') ?? process.env.S3_BUCKET_NAME;
     const storageProvider =
       this.config?.get<string>('STORAGE_PROVIDER') ?? process.env.STORAGE_PROVIDER;
     const cloudinaryCloudName =
       this.config?.get<string>('CLOUDINARY_CLOUD_NAME') ?? process.env.CLOUDINARY_CLOUD_NAME;
     const resolvedUsers = users.map((user) => ({
       ...user,
-      avatar: buildAvatarUrl(user.avatar, awsEndpoint, awsBucketName, {
+      avatar: buildAvatarUrl(user.avatar, s3Endpoint, s3BucketName, {
         storageProvider,
         cloudinaryCloudName,
       }),
