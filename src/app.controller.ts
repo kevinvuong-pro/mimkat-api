@@ -5,7 +5,7 @@ import { AppService } from '@/app.service';
 import { Public } from '@/common/decorators';
 import { RedisService } from '@/redis/redis.service';
 import { PrismaService } from '@/prisma/prisma.service';
-import { S3Service } from '@/storage/providers/s3.service';
+import { StorageService } from '@/storage/storage.service';
 
 @Controller()
 export class AppController {
@@ -13,7 +13,7 @@ export class AppController {
     private readonly redis: RedisService,
     private readonly prisma: PrismaService,
     private readonly appService: AppService,
-    private readonly storage: S3Service,
+    private readonly storage: StorageService,
   ) {}
 
   @Public()

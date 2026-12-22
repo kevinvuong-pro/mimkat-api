@@ -50,6 +50,12 @@ export class ChatService {
       user.avatar,
       this.config.get<string>('AWS_ENDPOINT') ?? process.env.AWS_ENDPOINT,
       this.config.get<string>('AWS_BUCKET_NAME') ?? process.env.AWS_BUCKET_NAME,
+      {
+        storageProvider:
+          this.config.get<string>('STORAGE_PROVIDER') ?? process.env.STORAGE_PROVIDER,
+        cloudinaryCloudName:
+          this.config.get<string>('CLOUDINARY_CLOUD_NAME') ?? process.env.CLOUDINARY_CLOUD_NAME,
+      },
     );
     return resolved === user.avatar ? user : { ...user, avatar: resolved };
   }

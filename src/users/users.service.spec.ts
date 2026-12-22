@@ -5,7 +5,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 
 import { UsersService } from '@/users/users.service';
 import { PrismaService } from '@/prisma/prisma.service';
-import { S3Service } from '@/storage/providers/s3.service';
+import { StorageService } from '@/storage/storage.service';
 import { UpdateProfileDto } from '@/users/dto/update-profile.dto';
 import { ImageProcessingService } from '@/image-processing/image-processing.service';
 
@@ -38,7 +38,7 @@ describe('UsersService session location', () => {
       providers: [
         UsersService,
         { useValue: prisma, provide: PrismaService },
-        { useValue: {}, provide: S3Service },
+        { useValue: {}, provide: StorageService },
         { provide: ConfigService, useValue: { get: jest.fn() } },
         { useValue: {}, provide: ImageProcessingService },
       ],

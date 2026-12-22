@@ -11,9 +11,32 @@ Storage Module cung cấp một abstraction layer để upload và delete files 
 ```
 src/storage/
 ├── providers/
-│   └── s3.service.ts             # S3 implementation (exported directly)
-└── storage.module.ts             # Module definition
+│   ├── s3.service.ts             # S3 implementation
+│   └── cloudinary.service.ts     # Cloudinary implementation
+├── storage.interface.ts          # Shared provider interface
+├── storage.service.ts            # Facade selecting provider via STORAGE_PROVIDER
+└── storage.module.ts             # Module definition (exports StorageService)
 ```
+
+## Provider Selection (`STORAGE_PROVIDER` & `STORAGE_FOLDER`)
+
+`StorageService` chọn provider khi khởi tạo dựa trên biến môi trường `STORAGE_PROVIDER` (`s3` hoặc `cloudinary`, mặc định là `s3`). Chỉ provider đang được chọn mới được khởi tạo.
+
+- `STORAGE_FOLDER` (tùy chọn): tiền tố thư mục gốc dùng chung cho mọi provider (ví dụ `general`, `mimkat`). `StorageService` tự chuẩn hóa bỏ dấu `/` đầu/cuối, chặn `..` và ghép vào key khi `upload()` (ví dụ `avatars/user-123.webp` → `general/avatars/user-123.webp`).
+- `upload()` trả về full key (đã gồm `STORAGE_FOLDER` nếu có) để lưu DB, nên khi đổi `STORAGE_FOLDER` sau này, ảnh cũ vẫn dựng đúng URL và `delete(oldKey)` vẫn xóa đúng file.
+
+### Cloudinary Environment Variables
+
+```env
+STORAGE_PROVIDER="cloudinary"
+CLOUDINARY_API_KEY="your-api-key"
+CLOUDINARY_API_SECRET="your-api-secret"
+CLOUDINARY_CLOUD_NAME="your-cloud-name"
+```
+
+- Khi dùng Cloudinary, `upload()` trả về `public_id` kèm phần mở rộng (ví dụ `general/avatars/user-123.webp` nếu `STORAGE_FOLDER="general"`, hoặc `avatars/user-123.webp` nếu để trống).
+- `buildAvatarUrl()` tự động dựng URL `https://res.cloudinary.com/<cloud_name>/image/upload/<key>` khi `STORAGE_PROVIDER="cloudinary"`.
+- `healthCheck()` gọi `cloudinary.api.ping()` (cache 15s, timeout 3s).
 
 ## Storage Service (`S3Service`)
 
@@ -299,8 +322,8 @@ await storage.delete(key); // Safe to call, won't throw
 ### 1. Sử dụng meaningful keys
 
 ```typescript
-// Good
-const key = `general/avatars/${userId}.webp`;
+// Good (StorageService tự ghép STORAGE_FOLDER nếu có)
+const key = `avatars/${userId}.webp`;
 const key = `posts/${postId}/images/${imageId}.jpg`;
 
 // Bad
@@ -314,11 +337,11 @@ Vì tất cả ảnh đều được convert sang WebP, luôn dùng extension `.
 
 ```typescript
 // Tất cả ảnh đều là WebP sau khi xử lý
-const key = `general/avatars/${userId}.webp`;
+const key = `avatars/${userId}.webp`;
 
 // Hoặc nếu xử lý ảnh đã processed
 const extension = 'webp'; // Always webp from image processing
-const key = `general/avatars/${userId}.${extension}`;
+const key = `avatars/${userId}.${extension}`;
 ```
 
 ### 3. Cleanup old files
@@ -383,7 +406,7 @@ const mockStorage = {
 const result = await service.uploadAvatar(userId, file);
 expect(mockStorage.upload).toHaveBeenCalledWith(
   expect.any(Buffer),
-  'general/avatars/user-123.webp',
+  'avatars/user-123.webp',
   'image/webp',
 );
 ```
@@ -434,37 +457,6 @@ expect(mockStorage.upload).toHaveBeenCalledWith(
 
 ## Future Enhancements
 
-### Multiple Provider Support
-
-Có thể extend để support nhiều providers:
-
-```typescript
-@Injectable()
-export class StorageService {
-  private provider: IStorageService;
-
-  constructor(
-    private configService: ConfigService,
-    private s3Service: S3Service,
-    // private minioService: MinioService,
-    // private digitalOceanService: DOService,
-  ) {
-    const provider = this.configService.get('STORAGE_PROVIDER');
-
-    switch (provider) {
-      case 's3':
-        this.provider = this.s3Service;
-        break;
-      // case 'minio':
-      //   this.provider = this.minioService;
-      //   break;
-      default:
-        this.provider = this.s3Service;
-    }
-  }
-}
-```
-
 ### CDN Integration
 
 Thêm CDN URL cho faster delivery:
@@ -483,4 +475,4 @@ buildPublicUrl(key: string): string {
 
 - [Image Processing Module](./image-processing.md) - Xử lý ảnh trước khi upload
 - [Update Avatar API](../apis/users/update-avatar.md) - API sử dụng storage module
-- [Environment Variables](../setup/environment-variables.md) - Cấu hình AWS S3
+- [Environment Variables](../setup/environment-variables.md) - Cấu hình AWS S3 & Cloudinary

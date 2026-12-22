@@ -11,7 +11,7 @@ import { randomUUID } from 'crypto';
 import { ConfigService } from '@nestjs/config';
 
 import { PrismaService } from '@/prisma/prisma.service';
-import { S3Service } from '@/storage/providers/s3.service';
+import { StorageService } from '@/storage/storage.service';
 import { UpdateProfileDto } from '@/users/dto/update-profile.dto';
 import { SessionEvents, SessionRevokedEvent } from '@/common/events/session-events';
 import { ImageProcessingService } from '@/image-processing/image-processing.service';
@@ -21,20 +21,27 @@ import { buildAvatarUrl, createPaginatedData, type PaginationParams } from '@/co
 export class UsersService {
   private readonly awsEndpoint: string;
   private readonly awsBucketName: string;
+  private readonly storageProvider: string;
+  private readonly cloudinaryCloudName: string;
   private readonly logger = new Logger(UsersService.name);
 
   constructor(
     private prisma: PrismaService,
-    private storage: S3Service,
+    private storage: StorageService,
     private configService: ConfigService,
     private imageProcessing: ImageProcessingService,
   ) {
     this.awsEndpoint = this.configService.get<string>('AWS_ENDPOINT') || '';
     this.awsBucketName = this.configService.get<string>('AWS_BUCKET_NAME') || '';
+    this.storageProvider = this.configService.get<string>('STORAGE_PROVIDER') || 's3';
+    this.cloudinaryCloudName = this.configService.get<string>('CLOUDINARY_CLOUD_NAME') || '';
   }
 
   private resolveAvatarUrl(avatarKey: null | string): null | string {
-    return buildAvatarUrl(avatarKey, this.awsEndpoint, this.awsBucketName);
+    return buildAvatarUrl(avatarKey, this.awsEndpoint, this.awsBucketName, {
+      storageProvider: this.storageProvider,
+      cloudinaryCloudName: this.cloudinaryCloudName,
+    });
   }
 
   async getCurrentUser(userId: string) {
@@ -109,7 +116,7 @@ export class UsersService {
     const processedImage = await this.imageProcessing.processImage(file);
 
     // Generate storage key with correct extension based on mimetype
-    const storageKey = `general/avatars/${userId}-${randomUUID()}.webp`;
+    const storageKey = `avatars/${userId}-${randomUUID()}.webp`;
 
     // Upload to storage and return encoded key
     const avatarKey = await this.storage

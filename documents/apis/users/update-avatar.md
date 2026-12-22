@@ -274,18 +274,23 @@ Tất cả ảnh upload sẽ được tự động xử lý:
 
 ## Storage
 
-### S3 Storage
+### Cloud Storage (S3 / Cloudinary)
 
-Avatars được lưu trên AWS S3 (hoặc S3-compatible storage):
+Avatars được lưu trên provider cấu hình qua `STORAGE_PROVIDER` (`s3` hoặc `cloudinary`, mặc định `s3`):
 
 **Storage key format:**
 
 ```
-general/avatars/{userId}-{uuid}.webp
+# Khi STORAGE_FOLDER được đặt (ví dụ: STORAGE_FOLDER="general")
+{STORAGE_FOLDER}/avatars/{userId}-{uuid}.webp
+
+# Khi STORAGE_FOLDER để trống
+avatars/{userId}-{uuid}.webp
 ```
 
 **Lưu ý quan trọng:**
 
+- Code truyền key tính năng `avatars/{userId}-{uuid}.webp`; `StorageService` tự ghép `STORAGE_FOLDER` (nếu có) và trả về full key để lưu DB
 - Tất cả avatars đều được lưu với extension `.webp`
 - Tất cả ảnh (JPG, PNG, WebP, GIF) đều được convert sang WebP
 - GIF animated cũng thành WebP animated, không còn file `.gif`
@@ -293,7 +298,8 @@ general/avatars/{userId}-{uuid}.webp
 
 **Example:**
 
-- `general/avatars/user-123e4567-e89b-12d3-a456-426614174000.webp`
+- `general/avatars/user-123e4567-e89b-12d3-a456-426614174000.webp` (khi `STORAGE_FOLDER="general"`)
+- `avatars/user-123e4567-e89b-12d3-a456-426614174000.webp` (khi để trống `STORAGE_FOLDER`)
 
 ### Old Avatar Cleanup
 

@@ -9,6 +9,9 @@ Tài liệu này hướng dẫn cách lấy các biến môi trường cần thi
 > - `PORT` không phải số nguyên hợp lệ (`1..65535`)
 > - `NODE_ENV=production` nhưng `CORS_ORIGIN` bị bỏ trống hoặc là `*`
 > - Cấu hình thiếu một phần trong bộ 3 biến Firebase (`FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`)
+> - `STORAGE_PROVIDER` không phải `s3` hoặc `cloudinary` (mặc định: `s3`)
+> - `STORAGE_FOLDER` chứa `..` (path traversal)
+> - `STORAGE_PROVIDER=cloudinary` nhưng thiếu biến Cloudinary, hoặc cấu hình thiếu một phần trong bộ 3 biến (`CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`)
 
 ## 1. Google OAuth
 
@@ -632,6 +635,58 @@ AWS_ENDPOINT="https://sgp1.digitaloceanspaces.com"
 
 ---
 
+## 10. Cloudinary Configuration
+
+Nếu đặt `STORAGE_PROVIDER="cloudinary"`, API sẽ lưu trữ file trên Cloudinary thay vì AWS S3.
+
+### STORAGE_PROVIDER
+
+Chọn storage provider cho toàn hệ thống.
+
+- `s3` (mặc định): dùng AWS S3 hoặc dịch vụ tương thích S3 (MinIO, DigitalOcean Spaces, ...). Yêu cầu các biến `AWS_*`.
+- `cloudinary`: dùng Cloudinary. Yêu cầu các biến `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`.
+
+### STORAGE_FOLDER
+
+Tùy chọn. Tiền tố thư mục gốc dùng chung cho **mọi storage provider** (`s3` và `cloudinary`), giúp tách dữ liệu theo từng dự án hoặc môi trường.
+
+```env
+STORAGE_FOLDER="general"
+```
+
+- Code nghiệp vụ chỉ truyền đường dẫn theo tính năng (ví dụ `avatars/<userId>-<uuid>.webp`).
+- `StorageService` tự ghép `STORAGE_FOLDER` khi `upload()` (ví dụ `general/avatars/<userId>-<uuid>.webp`) và trả về full key đã ghép để lưu vào DB.
+- Nếu để trống, file được lưu trực tiếp theo key tính năng (ví dụ `avatars/<userId>-<uuid>.webp`).
+- Không được chứa `..` (path traversal).
+
+### CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY và CLOUDINARY_API_SECRET
+
+**Cách lấy credentials:**
+
+1. Đăng nhập vào [Cloudinary Console](https://console.cloudinary.com/).
+2. Vào **Dashboard** (hoặc **Settings** → **API Keys**).
+3. Sao chép các giá trị:
+   - **Cloud Name** → dán vào `CLOUDINARY_CLOUD_NAME`
+   - **API Key** → dán vào `CLOUDINARY_API_KEY`
+   - **API Secret** → dán vào `CLOUDINARY_API_SECRET`
+
+**Ví dụ:**
+
+```env
+STORAGE_PROVIDER="cloudinary"
+CLOUDINARY_CLOUD_NAME="your-cloud-name"
+CLOUDINARY_API_KEY="123456789012345"
+CLOUDINARY_API_SECRET="your-api-secret"
+```
+
+**Lưu ý:**
+
+- Không bao giờ commit `CLOUDINARY_API_SECRET` lên Git và không đưa vào frontend (`NEXT_PUBLIC_*`).
+- Khi `STORAGE_PROVIDER="cloudinary"`, nếu để thiếu bất kỳ biến nào trong bộ 3 trên, ứng dụng sẽ fail-fast ngay khi khởi động.
+- File được lưu trực tiếp theo key gốc (ví dụ `general/avatars/user-1.webp`), và URL public sẽ được dựng tự động theo dạng `https://res.cloudinary.com/<CLOUDINARY_CLOUD_NAME>/image/upload/<key>`.
+
+---
+
 ## Tổng hợp - File .env hoàn chỉnh
 
 Sau khi lấy được tất cả các biến, thêm chúng vào file `.env` của dự án:
@@ -675,12 +730,22 @@ PORT=3000
 NODE_ENV="development"
 TRUST_PROXY=1
 
-# AWS S3 Configuration
+# Storage Provider: "s3" (default) or "cloudinary"
+STORAGE_PROVIDER="s3"
+# Optional root folder prefix shared by all storage providers (e.g. "mimkat", "general")
+STORAGE_FOLDER="general"
+
+# AWS S3 Configuration (required when STORAGE_PROVIDER="s3")
 AWS_REGION="ap-southeast-1"
 AWS_BUCKET_NAME="mimkat-storage"
 AWS_ACCESS_KEY_ID="your-access-key"
 AWS_ENDPOINT="https://oss.s3.mimkat.vn"
 AWS_SECRET_ACCESS_KEY="your-secret-key"
+
+# Cloudinary Configuration (required when STORAGE_PROVIDER="cloudinary")
+CLOUDINARY_CLOUD_NAME=""
+CLOUDINARY_API_KEY=""
+CLOUDINARY_API_SECRET=""
 ```
 
 **Lưu ý quan trọng:**
@@ -885,32 +950,23 @@ npx prisma migrate reset
 
 ### 10. Avatar upload không work
 
-**Lỗi:** `Failed to upload avatar` hoặc S3 connection error
+**Lỗi:** `Failed to upload avatar`, S3 connection error hoặc Cloudinary upload error
 
-**Nguyên nhân:**
+**Nếu dùng `STORAGE_PROVIDER="s3"`:**
 
 - AWS credentials sai hoặc chưa set
-- Bucket không tồn tại
-- Không có quyền truy cập bucket
+- Bucket không tồn tại hoặc không có quyền truy cập (`s3:PutObject`, `s3:GetObject`, `s3:DeleteObject`)
 - Endpoint URL sai
-
-**Giải pháp:**
 
 ```bash
 # Test S3 connection
 aws s3 ls s3://your-bucket-name --profile your-profile
-
-# Kiểm tra:
-# 1. AWS_REGION đúng chưa?
-# 2. AWS_ACCESS_KEY_ID và AWS_SECRET_ACCESS_KEY có quyền?
-# 3. AWS_BUCKET_NAME tồn tại không?
-# 4. AWS_ENDPOINT đúng format?
 ```
 
-**Check IAM permissions:**
+**Nếu dùng `STORAGE_PROVIDER="cloudinary"`:**
 
-- User phải có quyền: `s3:PutObject`, `s3:GetObject`, `s3:DeleteObject`
-- Bucket policy cho phép user access
+- Kiểm tra đã set đúng `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`
+- Kiểm tra `GET /health` để xem `dependencies.storage` có trả về `true` (API gọi `cloudinary.api.ping()`)
 
 ### 11. Production deployment issues
 
@@ -923,7 +979,7 @@ aws s3 ls s3://your-bucket-name --profile your-profile
 - [ ] CORS_ORIGIN có production domain
 - [ ] Google OAuth callback URL có production URL
 - [ ] Database accessible từ production server
-- [ ] AWS S3 credentials và bucket configured
+- [ ] Storage provider (`STORAGE_PROVIDER`) và credentials tương ứng (`AWS_*` hoặc `CLOUDINARY_*`) đã được cấu hình
 - [ ] Frontend gửi đúng Origin/Referer headers trong requests
 
 ---

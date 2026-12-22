@@ -5,13 +5,15 @@ import {
   DeleteObjectCommand,
 } from '@aws-sdk/client-s3';
 import { ConfigService } from '@nestjs/config';
-import { Logger, Injectable, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
+import { Logger, Injectable } from '@nestjs/common';
+
+import type { DestroyableStorageProvider } from '@/storage/storage.interface';
 
 const HEALTH_CACHE_TTL_MS = 15_000;
 const HEALTH_CHECK_TIMEOUT_MS = 3_000;
 
 @Injectable()
-export class S3Service implements OnModuleInit, OnModuleDestroy {
+export class S3Service implements DestroyableStorageProvider {
   private region: string;
   private lastHealthyAt = 0;
   private bucketName: string;
@@ -53,11 +55,7 @@ export class S3Service implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  async onModuleInit() {
-    await this.initialize();
-  }
-
-  onModuleDestroy() {
+  destroy() {
     this.s3Client.destroy();
   }
 

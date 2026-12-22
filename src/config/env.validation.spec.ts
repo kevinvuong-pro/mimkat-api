@@ -37,4 +37,34 @@ describe('validateEnv', () => {
       'Incomplete Firebase configuration',
     );
   });
+
+  it('defaults STORAGE_PROVIDER to s3 and rejects unsupported values', () => {
+    expect(validateEnv(validConfig).STORAGE_PROVIDER).toBe('s3');
+    expect(() => validateEnv({ ...validConfig, STORAGE_PROVIDER: 'gcs' })).toThrow(
+      'Unsupported STORAGE_PROVIDER',
+    );
+  });
+
+  it('validates Cloudinary variables when STORAGE_PROVIDER is cloudinary or partially set', () => {
+    expect(() => validateEnv({ ...validConfig, STORAGE_PROVIDER: 'cloudinary' })).toThrow(
+      'Incomplete Cloudinary configuration',
+    );
+    expect(() => validateEnv({ ...validConfig, CLOUDINARY_CLOUD_NAME: 'demo' })).toThrow(
+      'Incomplete Cloudinary configuration',
+    );
+    const result = validateEnv({
+      ...validConfig,
+      CLOUDINARY_API_KEY: 'key',
+      CLOUDINARY_CLOUD_NAME: 'demo',
+      STORAGE_PROVIDER: 'CLOUDINARY',
+      CLOUDINARY_API_SECRET: 'secret',
+    });
+    expect(result.STORAGE_PROVIDER).toBe('cloudinary');
+  });
+
+  it('rejects path traversal in STORAGE_FOLDER', () => {
+    expect(() => validateEnv({ ...validConfig, STORAGE_FOLDER: '../escape' })).toThrow(
+      'STORAGE_FOLDER',
+    );
+  });
 });

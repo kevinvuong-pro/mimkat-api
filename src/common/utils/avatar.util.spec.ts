@@ -23,4 +23,22 @@ describe('buildAvatarUrl', () => {
       'general/avatars/user-1.webp',
     );
   });
+
+  it('resolves Cloudinary keys to Cloudinary CDN URLs when provider is cloudinary', () => {
+    expect(
+      buildAvatarUrl('mimkat/general/avatars/user-1.webp', '', '', {
+        cloudinaryCloudName: 'demo',
+        storageProvider: 'cloudinary',
+      }),
+    ).toBe('https://res.cloudinary.com/demo/image/upload/mimkat/general/avatars/user-1.webp');
+  });
+
+  it('returns the original key when provider is cloudinary and cloud name is missing', () => {
+    expect(
+      buildAvatarUrl('general/avatars/user-1.webp', '', '', {
+        cloudinaryCloudName: '',
+        storageProvider: 'cloudinary',
+      }),
+    ).toBe('general/avatars/user-1.webp');
+  });
 });
