@@ -32,9 +32,10 @@ npx prisma generate
   handshake and every 30 seconds, plus per-socket rate limiting (60 packets per
   10-second window).
 - Access is controlled via RBAC (`RbacGuard` / `@RequirePermission`):
-  - `chat/read`: list conversations and messages, search active users, mark
-    conversations read, get unread summary, join/leave rooms, and receive
-    `message:new` / `conversation:new` / `conversation:updated` events.
+  - `chat/read`: list conversations and messages, look up an existing direct
+    conversation, search active users, mark conversations read, get unread
+    summary, join/leave rooms, and receive `message:new` / `conversation:new` /
+    `conversation:updated` events.
   - `chat/send`: create direct conversations and send messages (REST and
     Socket.IO).
   - `chat/manage_groups`: create, rename, add/remove members from, or delete
@@ -55,6 +56,7 @@ All responses use the standard API envelope. Collection endpoints use
 | Method | Path                                                                | Permission           | Purpose                                                                                    |
 | ------ | ------------------------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------ |
 | GET    | `/chat/conversations?page=1&limit=10&search=...&type=DIRECT\|GROUP` | `chat/read`          | List the caller's conversations (optional `search` and `type` filters, with `unreadCount`) |
+| GET    | `/chat/conversations/direct/:targetUserId`                          | `chat/read`          | Look up an existing direct conversation with a user without creating one                   |
 | GET    | `/chat/conversations/:id`                                           | `chat/read`          | Fetch a single conversation (with `unreadCount`) for deep-linked threads                   |
 | GET    | `/chat/users?search=...&page=1&limit=10`                            | `chat/read`          | Search active users for direct/group chats                                                 |
 | GET    | `/chat/conversations/:id/messages?page=1&limit=10`                  | `chat/read`          | List newest messages first                                                                 |
@@ -82,10 +84,10 @@ revocation), enforces per-socket rate limiting (`60` packets / `10s`, rejecting
 excess packets with `Too many requests`), and scopes all rooms to authorized
 conversation membership.
 
-| Client event         | Payload                                               | Server event                      |
-| -------------------- | ----------------------------------------------------- | --------------------------------- |
-| `conversation:join`  | `{ conversationId }`                                  | `conversation:joined`             |
-| `conversation:leave` | `{ conversationId }`                                  | `conversation:left`               |
+| Client event         | Payload                       | Server event                  |
+| -------------------- | ----------------------------- | ----------------------------- |
+| `conversation:join`  | `{ conversationId }`          | `conversation:joined`         |
+| `conversation:leave` | `{ conversationId }`          | `conversation:left`           |
 | `message:send`       | `{ conversationId, content }` | `message:new`, `message:sent` |
 
 Additional server-pushed events on `/chat`:
@@ -102,7 +104,10 @@ Additional server-pushed events on `/chat`:
 
 Both `mimkat-client` and `mimkat-admin` use `NEXT_PUBLIC_API_URL` for HTTP and
 Socket.IO. The apps reconnect automatically and fall back to polling, and their
-_Find conversations_ dialog searches both people and group chats. Their service
+_Find conversations_ dialog searches both people and group chats. Selecting a
+person calls `GET /chat/conversations/direct/:targetUserId` to open an existing
+thread if one exists, and defers `POST /chat/conversations/direct` until the
+first message is actually sent. Their service
 workers are unchanged: chat events use a dedicated Socket.IO namespace and do
 not alter FCM push subscriptions or notification handling.
 

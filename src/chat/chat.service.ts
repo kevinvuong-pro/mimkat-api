@@ -201,6 +201,20 @@ export class ChatService {
     );
   }
 
+  async findDirectConversation(userId: string, targetUserId: string) {
+    if (userId === targetUserId)
+      throw new BadRequestException('You cannot start a chat with yourself');
+
+    const privateKey = [userId, targetUserId].sort().join(':');
+    const existing = await this.prisma.conversation.findUnique({
+      where: { privateKey },
+      include: CONVERSATION_INCLUDE,
+    });
+    if (!existing) return null;
+
+    return this.attachUnreadCount(this.resolveConversationAvatars(existing), userId);
+  }
+
   async createDirectConversation(userId: string, targetUserId: string) {
     if (userId === targetUserId)
       throw new BadRequestException('You cannot start a chat with yourself');

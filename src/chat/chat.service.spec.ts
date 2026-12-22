@@ -27,6 +27,7 @@ describe('ChatService', () => {
       delete: jest.fn(),
       findMany: jest.fn(),
       findFirst: jest.fn(),
+      findUnique: jest.fn(),
     },
   };
   const config = { get: jest.fn() };
@@ -80,6 +81,47 @@ describe('ChatService', () => {
       BadRequestException,
     );
     expect(prisma.user.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('returns null when looking up a non-existent direct conversation without creating one', async () => {
+    prisma.conversation.findUnique.mockResolvedValue(null);
+
+    const result = await service.findDirectConversation('user-a', 'user-b');
+
+    expect(result).toBeNull();
+    expect(prisma.conversation.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { privateKey: 'user-a:user-b' } }),
+    );
+    expect(prisma.conversation.create).not.toHaveBeenCalled();
+  });
+
+  it('returns existing direct conversation with unreadCount when found', async () => {
+    prisma.conversation.findUnique.mockResolvedValue({
+      title: null,
+      type: 'DIRECT',
+      id: 'conv-direct-1',
+      createdById: 'user-a',
+      members: [
+        { unreadCount: 2, userId: 'user-a', user: { avatar: null, id: 'user-a' } },
+        { unreadCount: 0, userId: 'user-b', user: { avatar: null, id: 'user-b' } },
+      ],
+    });
+
+    const result = await service.findDirectConversation('user-b', 'user-a');
+
+    expect(result?.id).toBe('conv-direct-1');
+    expect(result?.unreadCount).toBe(0);
+    expect(prisma.conversation.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { privateKey: 'user-a:user-b' } }),
+    );
+    expect(prisma.conversation.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects looking up a direct conversation with yourself', async () => {
+    await expect(service.findDirectConversation('same-id', 'same-id')).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    expect(prisma.conversation.findUnique).not.toHaveBeenCalled();
   });
 
   it('denies access to messages when the user is not a conversation member', async () => {

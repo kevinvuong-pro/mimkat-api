@@ -47,6 +47,15 @@ export class ChatController {
     });
   }
 
+  @Get('conversations/direct/:targetUserId')
+  @RequirePermission('chat', 'read')
+  findDirectConversation(
+    @CurrentUser() user: UserPayload,
+    @Param('targetUserId', new ParseUUIDPipe({ version: '4' })) targetUserId: string,
+  ) {
+    return this.chatService.findDirectConversation(user.id, targetUserId);
+  }
+
   @Get('conversations/:conversationId')
   @RequirePermission('chat', 'read')
   getConversation(
