@@ -66,7 +66,6 @@ Ví dụ:
 | notifications | create         | `notifications/create`         | Gửi thông báo cho người dùng (admin)     |
 | chat          | read           | `chat/read`                    | Xem hội thoại, tin nhắn, đánh dấu đã đọc |
 | chat          | send           | `chat/send`                    | Gửi tin nhắn và tạo chat trực tiếp       |
-| chat          | call           | `chat/call`                    | Gọi video 1-1 và nhận tín hiệu cuộc gọi  |
 | chat          | manage_groups  | `chat/manage_groups`           | Tạo, sửa, xóa nhóm và quản lý thành viên |
 
 Ví dụ, Permission `users/delete` có nghĩa là người dùng sở hữu quyền này được
@@ -207,9 +206,10 @@ Migration `20261204132103_add_push_notifications` bổ sung các quyền
 `notifications/read` và `notifications/manage_devices` cho role `user` và
 `admin`, đồng thời cấp `notifications/create` cho role `admin`.
 
-Migration `20261204233400_add_realtime_chat` bổ sung các quyền `chat/read`,
-`chat/send`, `chat/call` cho role `user` và `admin`, đồng thời cấp
-`chat/manage_groups` cho role `admin`.
+Migration `20261204233400_add_realtime_chat` (lịch sử) đã bổ sung các quyền
+`chat/read`, `chat/send` cho role `user` và `admin`, đồng thời cấp
+`chat/manage_groups` cho role `admin` (quyền `chat/call` trước đây đã bị gỡ bỏ
+cùng tính năng video call).
 
 Migration không tự chọn tài khoản làm quản trị viên hệ thống đầu tiên. Sau khi
 xác định tài khoản đáng tin cậy, hãy gán vai trò này thủ công:

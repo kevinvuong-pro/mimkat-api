@@ -37,17 +37,14 @@ npx prisma generate
     `message:new` / `conversation:new` / `conversation:updated` events.
   - `chat/send`: create direct conversations and send messages (REST and
     Socket.IO).
-  - `chat/call`: fetch ICE servers and relay WebRTC `call:signal` events (both
-    caller and peer must have `chat/call`).
   - `chat/manage_groups`: create, rename, add/remove members from, or delete
     group conversations (checked by `RbacGuard` and `ChatService`). Modifying an
     existing group also requires group membership (`requireManagedGroup` /
     `assertMemberInGroup`), and
     `removeMember` rejects self-removal, removing the group creator (`createdById`), or removing the last remaining member (`400`/`403`); `deleteGroupConversation` is restricted to the group creator or system admin (`*/*`); and `addMembers` enforces a 101-member group cap.
 - Socket.IO `/chat` handshake requires at least one of `chat/read`, `chat/send`,
-  `chat/call`, or `notifications/read`.
+  or `notifications/read`.
 - Users can access only conversations they belong to.
-- Video signaling is permitted only to members of a direct conversation.
 - Message content is limited to 4,000 characters.
 
 ## HTTP API
@@ -70,7 +67,6 @@ All responses use the standard API envelope. Collection endpoints use
 | DELETE | `/chat/conversations/:id/members/:userId`                           | `chat/manage_groups` | Remove a member from a group (blocks self-removal and removing the last member)            |
 | DELETE | `/chat/conversations/:id`                                           | `chat/manage_groups` | Delete a group and its messages                                                            |
 | POST   | `/chat/conversations/:id/messages`                                  | `chat/send`          | Persist, broadcast, and emit `ChatMessageSentEvent` (`content`)                            |
-| GET    | `/chat/ice-servers`                                                 | `chat/call`          | Return WebRTC ICE configuration                                                            |
 
 Messages are returned newest-first by the API. Clients fetch subsequent pages
 when the message viewport is scrolled to its top and reverse the pages for
@@ -90,9 +86,7 @@ conversation membership.
 | -------------------- | ----------------------------------------------------- | --------------------------------- |
 | `conversation:join`  | `{ conversationId }`                                  | `conversation:joined`             |
 | `conversation:leave` | `{ conversationId }`                                  | `conversation:left`               |
-| `message:send`       | `{ conversationId, content }`                         | `message:new`, `message:sent`     |
-| `call:signal`        | `{ conversationId, kind, description? / candidate? }` | `call:signal`, `call:signal:sent` |
-| `call:sync-pending`  | _(empty / omitted)_                                   | `call:pending:synced`             |
+| `message:send`       | `{ conversationId, content }` | `message:new`, `message:sent` |
 
 Additional server-pushed events on `/chat`:
 
@@ -103,34 +97,6 @@ Additional server-pushed events on `/chat`:
 - `conversation:removed`: `{ conversationId }` (pushed when a user is removed from a group)
 - `conversation:deleted`: `{ conversationId }` (pushed when a group conversation is deleted)
 - `notification:new`: inbox notification payload (pushed to users with `notifications/read`)
-
-`call:signal.kind` is `offer`, `answer`, `ice-candidate`, or `end`. Signaling is
-relayed only to the other member of the direct conversation. Audio/video itself
-is peer-to-peer through WebRTC and is never sent through the API.
-
-## Video connectivity
-
-The API always returns a public STUN server. For reliable calls across NATs and
-restrictive networks, configure a TURN service on the API:
-
-```dotenv
-TURN_SERVER_URLS="turn:turn.example.com:3478,turns:turn.example.com:5349"
-TURN_SHARED_SECRET="shared-hmac-secret-matching-coturn"
-# Or static credentials when TURN_SHARED_SECRET is unset:
-TURN_USERNAME="short-lived-turn-username"
-TURN_CREDENTIAL="short-lived-turn-credential"
-```
-
-Use TURN credentials with an appropriately short lifetime in production.
-Browsers require HTTPS (except localhost) for camera and microphone access.
-`call:signal` is emitted to both `conversation:<id>` and `user:<peerId>`, so an
-online peer receives incoming calls even without having the conversation open.
-When an `offer` is sent, the gateway also buffers the pending call in memory for
-60 seconds (up to 50 ICE candidates) and emits `ChatCallOfferEvent` so
-`NotificationsService` sends a high-priority FCM push (`type: "chat_call"`) to
-wake an offline peer. Once the peer opens the app and emits `call:sync-pending`,
-the gateway replays the buffered `offer` and ICE candidates and responds with
-`call:pending:synced`.
 
 ## Web apps and PWA
 
@@ -150,5 +116,4 @@ npm test -- --runInBand
 ```
 
 The chat unit tests cover group-manager enforcement, group membership
-initialization, self-chat rejection, message membership authorization, and
-direct-call signaling access/relay behavior.
+initialization, self-chat rejection, and message membership authorization.

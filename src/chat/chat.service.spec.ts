@@ -95,28 +95,6 @@ describe('ChatService', () => {
     expect(prisma.conversation.findMany).not.toHaveBeenCalled();
   });
 
-  it('returns caller and peer details for a direct-call signal', async () => {
-    prisma.conversation.findFirst.mockResolvedValue({
-      members: [
-        { userId: 'caller-id', user: { id: 'caller-id', fullName: 'Caller', username: 'caller' } },
-        { userId: 'peer-id', user: { id: 'peer-id', fullName: 'Peer', username: 'peer' } },
-      ],
-    });
-
-    await expect(service.getDirectCallParticipants('caller-id', 'direct-id')).resolves.toEqual({
-      peer: { id: 'peer-id', fullName: 'Peer', username: 'peer' },
-      caller: { id: 'caller-id', fullName: 'Caller', username: 'caller' },
-    });
-  });
-
-  it('rejects call signaling when the user does not belong to a direct conversation', async () => {
-    prisma.conversation.findFirst.mockResolvedValue(null);
-
-    await expect(
-      service.getDirectCallParticipants('outsider-id', 'direct-id'),
-    ).rejects.toBeInstanceOf(ForbiddenException);
-  });
-
   it('does not search against user email in searchUsers to prevent email enumeration', async () => {
     prisma.user.findMany.mockResolvedValue([]);
     prisma.user.count.mockResolvedValue(0);
@@ -130,23 +108,6 @@ describe('ChatService', () => {
       { fullName: { mode: 'insensitive', contains: 'alice@example.com' } },
       { username: { mode: 'insensitive', contains: 'alice@example.com' } },
     ]);
-  });
-
-  it('generates short-lived HMAC-SHA1 TURN credentials when TURN_SHARED_SECRET is configured', () => {
-    config.get.mockImplementation((key: string) => {
-      if (key === 'TURN_SERVER_URLS') return 'turn:turn.example.com:3478';
-      if (key === 'TURN_SHARED_SECRET') return 'super-secret-coturn-key';
-      return undefined;
-    });
-
-    const result = service.getIceServers('user-123');
-
-    expect(result.iceServers).toHaveLength(2);
-    expect(result.iceServers[1]).toEqual({
-      urls: ['turn:turn.example.com:3478'],
-      username: expect.stringMatching(/^\d+:user-123$/),
-      credential: expect.stringMatching(/^[A-Za-z0-9+/=]+$/),
-    });
   });
 
   it('prevents non-creator group managers from kicking the group creator or deleting the group', async () => {

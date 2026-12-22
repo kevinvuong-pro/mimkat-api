@@ -55,7 +55,6 @@ Authorization: Bearer {accessToken}
     "permissions": [
       "chat/read",
       "chat/send",
-      "chat/call",
       "notifications/read",
       "notifications/manage_devices"
     ],

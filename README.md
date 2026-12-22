@@ -44,7 +44,7 @@ Backend API for Mimkat application built with NestJS, PostgreSQL, and Prisma ORM
 - **[BullMQ](https://docs.bullmq.io/)** - Background job queue
 - **[Redis](https://redis.io/)** - Queue broker and job state storage
 - **[Firebase Admin SDK](https://firebase.google.com/docs/admin/setup)** - Firebase Cloud Messaging delivery
-- **[Socket.IO](https://socket.io/)** - Authenticated realtime chat and WebRTC signaling
+- **[Socket.IO](https://socket.io/)** - Authenticated realtime chat
 
 ### Security & Utilities
 
@@ -162,12 +162,6 @@ FIREBASE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY----
 # CORS
 CORS_ORIGIN="http://localhost:3001, http://localhost:3002"
 
-# WebRTC TURN (optional; recommended in production)
-TURN_SERVER_URLS="turn:turn.example.com:3478,turns:turn.example.com:5349"
-TURN_USERNAME="short-lived-turn-username"
-TURN_CREDENTIAL="short-lived-turn-credential"
-TURN_SHARED_SECRET="your-turn-shared-secret"
-
 # Server
 PORT=3000
 NODE_ENV="development"
@@ -273,7 +267,7 @@ mimkat-api/
 │   │   ├── guards/        # Auth guards (JWT, Google)
 │   │   ├── strategies/    # Passport strategies
 │   │   └── dto/           # Auth DTOs
-│   ├── chat/              # Realtime chat & WebRTC signaling
+│   ├── chat/              # Realtime chat
 │   ├── notifications/     # Notification inbox & FCM push delivery
 │   ├── rbac/              # Role-based access control
 │   ├── users/             # User management module

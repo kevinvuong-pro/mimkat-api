@@ -4,7 +4,6 @@ import {
   ForbiddenException,
   BadRequestException,
 } from '@nestjs/common';
-import * as crypto from 'crypto';
 import { ConfigService } from '@nestjs/config';
 
 import { RbacService } from '@/rbac/rbac.service';
@@ -200,43 +199,6 @@ export class ChatService {
       page,
       limit,
     );
-  }
-
-  getIceServers(userId?: string) {
-    const urls = this.config
-      .get<string>('TURN_SERVER_URLS')
-      ?.split(',')
-      .map((url) => url.trim())
-      .filter(Boolean);
-    const iceServers: { username?: string; credential?: string; urls: string | string[] }[] = [
-      { urls: 'stun:stun.l.google.com:19302' },
-    ];
-
-    if (urls?.length) {
-      const sharedSecret = this.config.get<string>('TURN_SHARED_SECRET')?.trim();
-      if (sharedSecret) {
-        const expiresAt = Math.floor(Date.now() / 1000) + 3600;
-        const turnUsername = `${expiresAt}:${userId ?? 'client'}`;
-        const turnCredential = crypto
-          .createHmac('sha1', sharedSecret)
-          .update(turnUsername)
-          .digest('base64');
-        iceServers.push({
-          urls,
-          username: turnUsername,
-          credential: turnCredential,
-        });
-      } else {
-        const username = this.config.get<string>('TURN_USERNAME');
-        const credential = this.config.get<string>('TURN_CREDENTIAL');
-        iceServers.push({
-          urls,
-          ...(username && credential ? { username, credential } : {}),
-        });
-      }
-    }
-
-    return { iceServers };
   }
 
   async createDirectConversation(userId: string, targetUserId: string) {
@@ -522,31 +484,6 @@ export class ChatService {
       where: { conversationId_userId: { userId, conversationId } },
     });
     if (!membership) throw new ForbiddenException('You are not a member of this conversation');
-  }
-
-  async getDirectCallParticipants(userId: string, conversationId: string) {
-    const conversation = await this.prisma.conversation.findFirst({
-      select: {
-        members: {
-          select: { userId: true, user: { select: USER_SELECT } },
-        },
-      },
-      where: {
-        id: conversationId,
-        members: { some: { userId } },
-        type: ConversationType.DIRECT,
-        AND: { members: { some: { userId: { not: userId }, user: { isActive: true } } } },
-      },
-    });
-    const peer = conversation?.members.find((member) => member.userId !== userId)?.user;
-    const caller = conversation?.members.find((member) => member.userId === userId)?.user;
-    if (!caller || !peer)
-      throw new ForbiddenException('Video calls are only available in private chats');
-
-    return {
-      peer: this.resolveUserAvatar(peer),
-      caller: this.resolveUserAvatar(caller),
-    };
   }
 
   private assertMemberInGroup(userId: string, members: { userId: string }[]) {

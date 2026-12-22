@@ -67,12 +67,6 @@ export class ChatController {
     return this.chatService.searchUsers(user.id, search, getPaginationParams(page, limit));
   }
 
-  @Get('ice-servers')
-  @RequirePermission('chat', 'call')
-  getIceServers(@CurrentUser() user: UserPayload) {
-    return this.chatService.getIceServers(user.id);
-  }
-
   @Post('conversations/direct')
   @RequirePermission('chat', 'send')
   async createDirectConversation(

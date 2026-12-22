@@ -10,9 +10,7 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 
 import {
   ChatEvents,
-  ChatCallOfferEvent,
   ChatMessageSentEvent,
-  type ChatCallOfferPayload,
   type ChatMessageSentPayload,
 } from '@/common/events/chat-events';
 import { ChatGateway } from '@/chat/chat.gateway';
@@ -30,7 +28,6 @@ const MAX_DELIVERY_ATTEMPTS = 5;
 const DELIVERY_BATCH_SIZE = 100;
 const DELIVERY_CONCURRENCY = 10;
 const BROADCAST_CHUNK_SIZE = 500;
-const CALL_PUSH_COOLDOWN_MS = 15_000;
 const INVALID_FCM_TOKEN_ERROR_CODES = new Set([
   'messaging/registration-token-not-registered',
   'messaging/invalid-registration-token',
@@ -41,15 +38,9 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(NotificationsService.name);
   private isProcessingDeliveries = false;
   private rerunDeliveriesRequested = false;
-  private readonly callPushCooldowns = new Map<string, number>();
   private readonly onChatMessageSent = (event: ChatMessageSentPayload) => {
     void this.handleChatMessageSent(event).catch((error: unknown) => {
       this.logger.error('Failed to process chat push notification', error);
-    });
-  };
-  private readonly onChatCallOffer = (event: ChatCallOfferPayload) => {
-    void this.handleChatCallOffer(event).catch((error: unknown) => {
-      this.logger.error('Failed to process incoming call push notification', error);
     });
   };
 
@@ -63,13 +54,10 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit() {
     ChatEvents.on(ChatMessageSentEvent, this.onChatMessageSent);
-    ChatEvents.on(ChatCallOfferEvent, this.onChatCallOffer);
   }
 
   onModuleDestroy() {
     ChatEvents.off(ChatMessageSentEvent, this.onChatMessageSent);
-    ChatEvents.off(ChatCallOfferEvent, this.onChatCallOffer);
-    this.callPushCooldowns.clear();
   }
 
   private async handleChatMessageSent(payload: ChatMessageSentPayload) {
@@ -116,68 +104,6 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
         },
       }),
       'Failed to send chat push notification to user ',
-    );
-  }
-
-  private async handleChatCallOffer(payload: ChatCallOfferPayload) {
-    if (!this.firebaseMessaging.isConfigured()) return;
-
-    const { peerId, callerId, callerName, conversationId } = payload;
-
-    const nowMs = Date.now();
-    const cooldownKey = `${callerId}:${conversationId}`;
-    const cooldownUntil = this.callPushCooldowns.get(cooldownKey);
-    if (cooldownUntil && cooldownUntil > nowMs) return;
-
-    if (this.callPushCooldowns.size >= 1000) {
-      for (const [key, expiresAt] of this.callPushCooldowns.entries()) {
-        if (expiresAt <= nowMs) this.callPushCooldowns.delete(key);
-      }
-    }
-    this.callPushCooldowns.set(cooldownKey, nowMs + CALL_PUSH_COOLDOWN_MS);
-
-    if (!(await this.rbacService.hasPermission(peerId, 'chat', 'call'))) return;
-
-    const tokens = await this.prisma.fcmToken.findMany({
-      where: this.buildActiveFcmTokenWhere(peerId),
-      select: { id: true, token: true, userId: true },
-    });
-    if (!tokens.length) return;
-
-    const apnsExpiration = String(Math.floor(Date.now() / 1000) + 60);
-
-    await this.sendPushToTokens(
-      tokens,
-      (token) => ({
-        token,
-        android: {
-          ttl: 60_000,
-          priority: 'high',
-        },
-        notification: {
-          title: callerName,
-          body: 'Incoming video call',
-        },
-        webpush: {
-          headers: {
-            TTL: '60',
-            Urgency: 'high',
-          },
-        },
-        apns: {
-          headers: {
-            'apns-priority': '10',
-            'apns-expiration': apnsExpiration,
-          },
-        },
-        data: {
-          callerName,
-          conversationId,
-          type: 'chat_call',
-          url: `/messages?conversation=${conversationId}&incomingCall=1`,
-        },
-      }),
-      'Failed to send incoming call push notification to user ',
     );
   }
 

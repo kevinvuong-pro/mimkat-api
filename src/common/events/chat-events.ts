@@ -7,7 +7,6 @@ import { EventEmitter } from 'events';
  */
 export const ChatEvents = new EventEmitter();
 
-export const ChatCallOfferEvent = 'chat.call.offer';
 export const ChatMessageSentEvent = 'chat.message.sent';
 
 export interface ChatMessageSentPayload {
@@ -15,13 +14,5 @@ export interface ChatMessageSentPayload {
   senderId: string;
   messageId: string;
   memberIds: string[];
-  conversationId: string;
-}
-
-export interface ChatCallOfferPayload {
-  peerId: string;
-  createdAt: Date;
-  callerId: string;
-  callerName: string;
   conversationId: string;
 }

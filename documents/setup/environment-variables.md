@@ -361,22 +361,7 @@ File JSON có dạng:
 }
 ```
 
-## 7. WebRTC TURN
-
-Chat video dùng STUN mặc định. Để kết nối ổn định qua NAT/firewall, cấu hình
-TURN server tùy chọn trên API:
-
-```env
-TURN_SERVER_URLS="turn:turn.example.com:3478,turns:turn.example.com:5349"
-TURN_SHARED_SECRET="shared-hmac-secret-matching-coturn"
-# Hoặc dùng cặp credential tĩnh nếu không bật TURN_SHARED_SECRET:
-TURN_USERNAME="short-lived-turn-username"
-TURN_CREDENTIAL="short-lived-turn-credential"
-```
-
-`TURN_SERVER_URLS` nhận một hoặc nhiều URL, phân tách bằng dấu phẩy. Khi cấu hình `TURN_SHARED_SECRET`, API tự sinh username/credential tạm thời chuẩn HMAC-SHA1 (coturn REST API, TTL 1 giờ) cho từng user; nếu không, API chỉ gửi credentials tĩnh khi cả `TURN_USERNAME` và `TURN_CREDENTIAL` đều được cấu hình. Không đặt thông tin TURN trong biến `NEXT_PUBLIC_*`. Trình duyệt cần HTTPS (ngoại trừ localhost) để truy cập camera/micro.
-
-## 8. CORS (Cross-Origin Resource Sharing)
+## 7. CORS (Cross-Origin Resource Sharing)
 
 ### CORS_ORIGIN
 
@@ -412,7 +397,7 @@ Không dùng `*` trong `NODE_ENV=production` (startup validation sẽ từ chố
 
 ---
 
-## 9. Server Configuration
+## 8. Server Configuration
 
 ### PORT
 
@@ -469,7 +454,7 @@ TRUST_PROXY=1
 
 ---
 
-## 10. AWS S3 Configuration
+## 9. AWS S3 Configuration
 
 ### AWS_REGION
 
@@ -684,12 +669,6 @@ FIREBASE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY----
 
 # CORS
 CORS_ORIGIN="http://localhost:3001, http://localhost:3002"
-
-# WebRTC TURN (optional)
-TURN_SERVER_URLS="turn:turn.example.com:3478,turns:turn.example.com:5349"
-TURN_SHARED_SECRET=""
-TURN_USERNAME="short-lived-turn-username"
-TURN_CREDENTIAL="short-lived-turn-credential"
 
 # Server
 PORT=3000

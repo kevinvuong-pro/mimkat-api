@@ -21,8 +21,7 @@ import { ChatService } from '@/chat/chat.service';
 import { RbacService } from '@/rbac/rbac.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { PresenceService } from '@/chat/presence.service';
-import { parseCallSignal, type CallSignalPayload } from '@/chat/chat-signal.util';
-import { ChatEvents, ChatCallOfferEvent, ChatMessageSentEvent } from '@/common/events/chat-events';
+import { ChatEvents, ChatMessageSentEvent } from '@/common/events/chat-events';
 
 interface SocketIdentity {
   exp: number;
@@ -39,20 +38,6 @@ interface SocketTimers {
   sessionCheck: NodeJS.Timeout;
 }
 
-interface PendingCall {
-  peerId: string;
-  callerId: string;
-  expiresAt: number;
-  callerSocketId: string;
-  conversationId: string;
-  timeout: NodeJS.Timeout;
-  description: { sdp: string; type: 'offer' };
-  caller: { id: string; fullName: null | string; username: null | string };
-  candidates: Array<{ candidate: string; sdpMid?: null | string; sdpMLineIndex?: null | number }>;
-}
-
-const PENDING_CALL_TTL_MS = 60_000;
-const MAX_PENDING_CANDIDATES = 50;
 const SESSION_CACHE_TTL_MS = 10_000;
 const MAX_SESSION_CACHE_ENTRIES = 5_000;
 const WS_RATE_LIMIT_WINDOW_MS = 10_000;
@@ -65,7 +50,6 @@ const conversationRoom = (conversationId: string) => `conversation:${conversatio
 const SOCKET_REQUIRED_PERMISSIONS = [
   { action: 'read', resource: 'chat' },
   { action: 'send', resource: 'chat' },
-  { action: 'call', resource: 'chat' },
   { action: 'read', resource: 'notifications' },
 ];
 
@@ -81,8 +65,6 @@ const SOCKET_REQUIRED_PERMISSIONS = [
 export class ChatGateway implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(ChatGateway.name);
   private readonly socketTimers = new Map<string, SocketTimers>();
-  private readonly pendingCalls = new Map<string, PendingCall>();
-  private readonly pendingCallsByPeer = new Map<string, Set<string>>();
   private readonly sessionActiveCache = new Map<
     string,
     { userId: string; active: boolean; expiresAt: number }
@@ -132,11 +114,6 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
       clearTimeout(timers.tokenExpiry);
     }
     this.socketTimers.clear();
-    for (const pending of this.pendingCalls.values()) {
-      clearTimeout(pending.timeout);
-    }
-    this.pendingCalls.clear();
-    this.pendingCallsByPeer.clear();
     this.sessionActiveCache.clear();
     this.sessionCheckInFlight.clear();
     this.socketRateWindows.clear();
@@ -206,13 +183,9 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
   }
 
   handleDisconnect(client: ChatSocket) {
-    this.clearPendingCallsBySocket(client.id);
     this.socketRateWindows.delete(client.id);
     if (client.data?.userId) {
       this.presence.remove(client.data.userId);
-      if (!this.presence.isOnline(client.data.userId)) {
-        this.clearPendingCallsByCaller(client.data.userId);
-      }
     }
     const timers = this.socketTimers.get(client.id);
     if (!timers) return;
@@ -366,176 +339,6 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy {
       sent.memberUnreadCounts,
     );
     return { data: sent.message, event: 'message:sent' };
-  }
-
-  @SubscribeMessage('call:signal')
-  async relayCallSignal(
-    @ConnectedSocket() client: ChatSocket,
-    @MessageBody() payload: CallSignalPayload,
-  ) {
-    const { kind, candidate, description, conversationId } = parseCallSignal(payload);
-    await this.assertPermission(client.data.userId, 'chat', 'call');
-    let participants: Awaited<ReturnType<ChatService['getDirectCallParticipants']>>;
-    try {
-      participants = await this.chat.getDirectCallParticipants(client.data.userId, conversationId);
-    } catch (error) {
-      throw this.toWsError(error);
-    }
-    const { peer, caller } = participants;
-    await this.assertPermission(peer.id, 'chat', 'call');
-
-    if (kind === 'offer' && description?.type === 'offer') {
-      this.storePendingCall({
-        caller,
-        conversationId,
-        peerId: peer.id,
-        callerSocketId: client.id,
-        callerId: client.data.userId,
-        description: { type: 'offer', sdp: description.sdp },
-      });
-      ChatEvents.emit(ChatCallOfferEvent, {
-        conversationId,
-        peerId: peer.id,
-        createdAt: new Date(),
-        callerId: client.data.userId,
-        callerName: caller.fullName || caller.username || 'User',
-      });
-    } else if (kind === 'ice-candidate' && candidate) {
-      this.bufferPendingCandidate(conversationId, client.data.userId, candidate);
-    } else if (kind === 'answer' || kind === 'end') {
-      this.clearPendingCall(conversationId);
-    }
-
-    this.server
-      .to(conversationRoom(conversationId))
-      .to(userRoom(peer.id))
-      .except(userRoom(client.data.userId))
-      .emit('call:signal', {
-        kind,
-        conversationId,
-        ...(description ? { description } : {}),
-        ...(candidate ? { candidate } : {}),
-        sender: caller,
-        senderId: client.data.userId,
-      });
-    return { data: { conversationId }, event: 'call:signal:sent' };
-  }
-
-  @SubscribeMessage('call:sync-pending')
-  async syncPendingCalls(@ConnectedSocket() client: ChatSocket) {
-    await this.assertPermission(client.data.userId, 'chat', 'call');
-    const peerConversationIds = this.pendingCallsByPeer.get(client.data.userId);
-    if (!peerConversationIds?.size) {
-      return { data: { count: 0 }, event: 'call:pending:synced' };
-    }
-    const now = Date.now();
-    let synced = 0;
-    for (const conversationId of [...peerConversationIds]) {
-      const pending = this.pendingCalls.get(conversationId);
-      if (!pending || pending.expiresAt <= now) {
-        this.clearPendingCall(conversationId);
-        continue;
-      }
-      client.emit('call:signal', {
-        kind: 'offer',
-        sender: pending.caller,
-        senderId: pending.callerId,
-        description: pending.description,
-        conversationId: pending.conversationId,
-      });
-      for (const candidate of pending.candidates) {
-        client.emit('call:signal', {
-          candidate,
-          kind: 'ice-candidate',
-          sender: pending.caller,
-          senderId: pending.callerId,
-          conversationId: pending.conversationId,
-        });
-      }
-      synced += 1;
-    }
-    return { data: { count: synced }, event: 'call:pending:synced' };
-  }
-
-  private storePendingCall(input: {
-    peerId: string;
-    callerId: string;
-    callerSocketId: string;
-    conversationId: string;
-    description: { sdp: string; type: 'offer' };
-    caller: { id: string; fullName: null | string; username: null | string };
-  }) {
-    this.clearPendingCall(input.conversationId);
-    const timeout = setTimeout(
-      () => this.clearPendingCall(input.conversationId),
-      PENDING_CALL_TTL_MS,
-    );
-    timeout.unref();
-    this.pendingCalls.set(input.conversationId, {
-      ...input,
-      timeout,
-      candidates: [],
-      expiresAt: Date.now() + PENDING_CALL_TTL_MS,
-    });
-    const peerSet = this.pendingCallsByPeer.get(input.peerId) ?? new Set<string>();
-    peerSet.add(input.conversationId);
-    this.pendingCallsByPeer.set(input.peerId, peerSet);
-  }
-
-  private bufferPendingCandidate(
-    conversationId: string,
-    senderId: string,
-    candidate: NonNullable<CallSignalPayload['candidate']>,
-  ) {
-    const pending = this.pendingCalls.get(conversationId);
-    if (!pending) return;
-    if (pending.expiresAt <= Date.now()) {
-      this.clearPendingCall(conversationId);
-      return;
-    }
-    if (pending.callerId !== senderId || pending.candidates.length >= MAX_PENDING_CANDIDATES) {
-      return;
-    }
-    pending.candidates.push(candidate);
-  }
-
-  private clearPendingCall(conversationId: string) {
-    const pending = this.pendingCalls.get(conversationId);
-    if (!pending) return;
-    clearTimeout(pending.timeout);
-    this.pendingCalls.delete(conversationId);
-    const peerSet = this.pendingCallsByPeer.get(pending.peerId);
-    if (peerSet) {
-      peerSet.delete(conversationId);
-      if (peerSet.size === 0) this.pendingCallsByPeer.delete(pending.peerId);
-    }
-  }
-
-  private clearPendingCallsBySocket(socketId: string) {
-    for (const [conversationId, pending] of this.pendingCalls.entries()) {
-      if (pending.callerSocketId === socketId) {
-        this.emitPendingCallEnded(pending);
-        this.clearPendingCall(conversationId);
-      }
-    }
-  }
-
-  private clearPendingCallsByCaller(callerId: string) {
-    for (const [conversationId, pending] of this.pendingCalls.entries()) {
-      if (pending.callerId === callerId) {
-        this.emitPendingCallEnded(pending);
-        this.clearPendingCall(conversationId);
-      }
-    }
-  }
-
-  private emitPendingCallEnded(pending: PendingCall) {
-    this.server?.to(userRoom(pending.peerId)).emit('call:signal', {
-      kind: 'end',
-      sender: pending.caller,
-      senderId: pending.callerId,
-      conversationId: pending.conversationId,
-    });
   }
 
   private toWsError(error: unknown): WsException {

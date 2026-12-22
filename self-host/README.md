@@ -33,10 +33,6 @@ as private Compose/Coolify secrets to enable push delivery. Set all three or
 leave all three empty. If they are empty, inbox messages are still stored but
 FCM delivery waits until the credentials are configured.
 
-Optionally set `TURN_SERVER_URLS`, `TURN_USERNAME`, and `TURN_CREDENTIAL` for
-WebRTC calls across NATs and restrictive firewalls. Leave them empty if using
-only the default STUN server.
-
 Configure `TRUST_PROXY` according to the number of reverse-proxy hops in front
 of the API. It defaults to `1` in production (for Traefik alone); set
 `TRUST_PROXY=2` when traffic passes through both Cloudflare and Traefik so rate
