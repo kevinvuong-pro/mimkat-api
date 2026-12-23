@@ -363,7 +363,7 @@ export class UsersService {
           signal: controller.signal,
           headers: {
             Accept: 'application/json',
-            'User-Agent': 'Mimkat/0.0.1',
+            'User-Agent': 'Gia Pha/0.0.1',
           },
         },
       );

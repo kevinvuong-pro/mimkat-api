@@ -4,7 +4,7 @@
     "node": ">=20"
   },
   "version": "0.0.1",
-  "name": "mimkat-api",
+  "name": "gia-pha-api",
   "overrides": {
     "multer": "$multer",
     "@prisma/config": {

@@ -18,7 +18,7 @@ Direct conversations have a unique canonical `privateKey`, preventing duplicate
 Apply the migration and regenerate Prisma Client:
 
 ```bash
-cd mimkat-api
+cd gia-pha-api
 npx prisma migrate deploy
 npx prisma generate
 ```
@@ -102,7 +102,7 @@ Additional server-pushed events on `/chat`:
 
 ## Web apps and PWA
 
-Both `mimkat-client` and `mimkat-admin` use `NEXT_PUBLIC_API_URL` for HTTP and
+Both `gia-pha-client` and `gia-pha-admin` use `NEXT_PUBLIC_API_URL` for HTTP and
 Socket.IO. The apps reconnect automatically and fall back to polling, and their
 _Find conversations_ dialog searches both people and group chats. Selecting a
 person calls `GET /chat/conversations/direct/:targetUserId` to open an existing
@@ -116,7 +116,7 @@ not alter FCM push subscriptions or notification handling.
 Run the API unit tests with:
 
 ```bash
-cd mimkat-api
+cd gia-pha-api
 npm test -- --runInBand
 ```
 

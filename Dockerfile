@@ -6,7 +6,7 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends openssl \
   && rm -rf /var/lib/apt/lists/*
 
-ENV DATABASE_URL=postgresql://localhost:5432/mimkat
+ENV DATABASE_URL=postgresql://localhost:5432/gia-pha
 
 COPY package*.json ./
 RUN npm ci

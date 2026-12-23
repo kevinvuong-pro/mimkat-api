@@ -7,7 +7,7 @@ describe('validateEnv', () => {
     JWT_REFRESH_SECRET: 'b'.repeat(32),
     REDIS_URL: 'redis://localhost:6379',
     CORS_ORIGIN: 'https://admin.example.com',
-    DATABASE_URL: 'postgresql://localhost:5432/mimkat',
+    DATABASE_URL: 'postgresql://localhost:5432/gia-pha',
   };
 
   it('accepts a valid production environment configuration and trims JWT secrets', () => {

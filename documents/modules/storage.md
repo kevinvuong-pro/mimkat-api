@@ -22,7 +22,7 @@ src/storage/
 
 `StorageService` chọn provider khi khởi tạo dựa trên biến môi trường `STORAGE_PROVIDER` (`s3` hoặc `cloudinary`, mặc định là `s3`). Chỉ provider đang được chọn mới được khởi tạo.
 
-- `STORAGE_FOLDER` (tùy chọn): tiền tố thư mục gốc dùng chung cho mọi provider (ví dụ `general`, `mimkat`). `StorageService` tự chuẩn hóa bỏ dấu `/` đầu/cuối, chặn `..` và ghép vào key khi `upload()` (ví dụ `avatars/user-123.webp` → `general/avatars/user-123.webp`).
+- `STORAGE_FOLDER` (tùy chọn): tiền tố thư mục gốc dùng chung cho mọi provider (ví dụ `general`, `gia-pha`). `StorageService` tự chuẩn hóa bỏ dấu `/` đầu/cuối, chặn `..` và ghép vào key khi `upload()` (ví dụ `avatars/user-123.webp` → `general/avatars/user-123.webp`).
 - `upload()` trả về full key (đã gồm `STORAGE_FOLDER` nếu có) để lưu DB, nên khi đổi `STORAGE_FOLDER` sau này, ảnh cũ vẫn dựng đúng URL và `delete(oldKey)` vẫn xóa đúng file.
 
 ### Cloudinary Environment Variables
@@ -113,8 +113,8 @@ Implementation cụ thể cho AWS S3 và S3-compatible services.
 S3_REGION="ap-southeast-1"
 S3_ACCESS_KEY_ID="your-access-key"
 S3_SECRET_ACCESS_KEY="your-secret-key"
-S3_BUCKET_NAME="mimkat-storage"
-S3_ENDPOINT="https://oss.s3.mimkat.vn"
+S3_BUCKET_NAME="gia-pha-storage"
+S3_ENDPOINT="https://oss.s3.gia-pha.vn"
 ```
 
 **Required variables:**

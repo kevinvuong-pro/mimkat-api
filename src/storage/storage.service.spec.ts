@@ -50,21 +50,21 @@ describe('StorageService', () => {
   });
 
   it('prepends normalized STORAGE_FOLDER on upload and leaves delete key untouched', async () => {
-    const service = new StorageService(makeConfigService({ STORAGE_FOLDER: ' /mimkat/ ' }));
+    const service = new StorageService(makeConfigService({ STORAGE_FOLDER: ' /gia-pha/ ' }));
     const provider = service['provider'] as unknown as {
       delete: jest.Mock;
       upload: jest.Mock;
     };
-    provider.upload.mockResolvedValue('mimkat/avatars/user-1.webp');
+    provider.upload.mockResolvedValue('gia-pha/avatars/user-1.webp');
     const buffer = Buffer.from('img');
 
     const result = await service.upload(buffer, '/avatars/user-1.webp', 'image/webp');
     expect(provider.upload).toHaveBeenCalledWith(
       buffer,
-      'mimkat/avatars/user-1.webp',
+      'gia-pha/avatars/user-1.webp',
       'image/webp',
     );
-    expect(result).toBe('mimkat/avatars/user-1.webp');
+    expect(result).toBe('gia-pha/avatars/user-1.webp');
 
     await service.delete('old-prefix/avatars/user-1.webp');
     expect(provider.delete).toHaveBeenCalledWith('old-prefix/avatars/user-1.webp');

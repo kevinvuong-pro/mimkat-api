@@ -5,17 +5,17 @@ services:
       - '127.0.0.1:5432:5432'
     image: postgres:16-alpine
     environment:
-      POSTGRES_DB: mimkat
+      POSTGRES_DB: gia-pha
       POSTGRES_USER: kwong2000
       POSTGRES_PASSWORD: 1234abcd
-    container_name: mimkat-postgres
+    container_name: gia-pha-postgres
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
       retries: 5
       timeout: 5s
       interval: 10s
-      test: ['CMD-SHELL', 'pg_isready -U kwong2000 -d mimkat']
+      test: ['CMD-SHELL', 'pg_isready -U kwong2000 -d gia-pha']
 
   redis:
     volumes:
@@ -24,7 +24,7 @@ services:
     image: redis:8.6-alpine
     ports:
       - '127.0.0.1:6379:6379'
-    container_name: mimkat-redis
+    container_name: gia-pha-redis
     healthcheck:
       retries: 5
       timeout: 5s

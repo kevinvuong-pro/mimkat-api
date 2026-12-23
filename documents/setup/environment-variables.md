@@ -1,6 +1,6 @@
 # Hướng dẫn lấy các biến môi trường
 
-Tài liệu này hướng dẫn cách lấy các biến môi trường cần thiết cho dự án mimkat-api.
+Tài liệu này hướng dẫn cách lấy các biến môi trường cần thiết cho dự án gia-pha-api.
 
 > **Startup Validation (`src/config/env.validation.ts`):** Ngoại trừ khi `NODE_ENV=test`, ứng dụng sẽ fail-fast ngay lúc khởi động nếu:
 >
@@ -94,12 +94,12 @@ DATABASE_URL="postgresql://username:password@host:port/database_name"
 - `password`: Mật khẩu của user
 - `host`: Địa chỉ server database (mặc định: `localhost`)
 - `port`: Cổng PostgreSQL (mặc định: `5432`)
-- `database_name`: Tên database (ví dụ: `mimkat`)
+- `database_name`: Tên database (ví dụ: `gia-pha`)
 
 **Ví dụ:**
 
 ```
-DATABASE_URL="postgresql://postgres:mypassword@localhost:5432/mimkat"
+DATABASE_URL="postgresql://postgres:mypassword@localhost:5432/gia-pha"
 ```
 
 ---
@@ -265,7 +265,7 @@ MAIL_USER="your-email@gmail.com"
 
 - Chọn "Select app" → "Mail"
 - Chọn "Select device" → "Other (Custom name)"
-- Nhập tên ứng dụng (ví dụ: "Mimkat API")
+- Nhập tên ứng dụng (ví dụ: "Gia Pha API")
 - Click "Generate"
 
 **Bước 4: Lấy mật khẩu**
@@ -294,7 +294,7 @@ MAIL_PASSWORD=abcdefghijklmnop
 **Ví dụ:**
 
 ```
-MAIL_FROM="noreply@mimkat.com"
+MAIL_FROM="noreply@gia-pha.com"
 ```
 
 **Lưu ý:**
@@ -344,7 +344,7 @@ Hai ứng dụng Next.js còn cần cấu hình Firebase Web App và VAPID key c
 1. Mở [Firebase Console](https://console.firebase.google.com/) → chọn project
 2. Vào **Project settings** (biểu tượng bánh răng) → tab **Service accounts**
 3. Chọn **Firebase Admin SDK** → nhấn **Generate new private key** → **Generate key**
-4. Tải file JSON (ví dụ: `mimkat-firebase-adminsdk-xxxxx.json`)
+4. Tải file JSON (ví dụ: `gia-pha-firebase-adminsdk-xxxxx.json`)
 
 File JSON có dạng:
 
@@ -390,7 +390,7 @@ CORS_ORIGIN="http://localhost:3001, http://localhost:3002"
 CORS_ORIGIN="http://localhost:3001, http://localhost:3002, http://localhost:3003"
 
 # Production
-CORS_ORIGIN="https://mimkat.com, https://admin.mimkat.com"
+CORS_ORIGIN="https://gia-pha.com, https://admin.gia-pha.com"
 
 # Development only - mở CORS (không dùng trong NODE_ENV=production và không dùng cho OAuth redirect allowlist)
 CORS_ORIGIN="*"
@@ -494,7 +494,7 @@ Credentials để truy cập AWS S3.
 **Bước 2: Tạo IAM User**
 
 - Click **Users** → **Add users**
-- Nhập username (ví dụ: `mimkat-api-user`)
+- Nhập username (ví dụ: `gia-pha-api-user`)
 - Chọn **Programmatic access**
 - Click **Next: Permissions**
 
@@ -584,7 +584,7 @@ Nếu client truy cập trực tiếp từ browser, thêm CORS policy:
 **Ví dụ:**
 
 ```
-S3_BUCKET_NAME="mimkat-storage"
+S3_BUCKET_NAME="gia-pha-storage"
 ```
 
 **Lưu ý:**
@@ -621,7 +621,7 @@ Format: `https://s3.{region}.amazonaws.com`
 S3_ENDPOINT="https://s3.ap-southeast-1.amazonaws.com"
 
 # MinIO self-hosted
-S3_ENDPOINT="https://oss.s3.mimkat.vn"
+S3_ENDPOINT="https://oss.s3.gia-pha.vn"
 
 # DigitalOcean Spaces
 S3_ENDPOINT="https://sgp1.digitaloceanspaces.com"
@@ -693,7 +693,7 @@ Sau khi lấy được tất cả các biến, thêm chúng vào file `.env` c�
 
 ```env
 # Database
-DATABASE_URL="postgresql://user:password@localhost:5432/mimkat"
+DATABASE_URL="postgresql://user:password@localhost:5432/gia-pha"
 
 # JWT
 JWT_SECRET="your-jwt-secret-key-at-least-32-chars"
@@ -709,7 +709,7 @@ MAIL_PORT=587
 # Optional: omit to auto-detect (true for port 465, false otherwise)
 # MAIL_SECURE=true
 MAIL_HOST="smtp.gmail.com"
-MAIL_FROM="noreply@mimkat.com"
+MAIL_FROM="noreply@gia-pha.com"
 MAIL_USER="your-email@gmail.com"
 MAIL_PASSWORD="your-app-password"
 ENABLE_SIGNUP_EMAIL_VERIFICATION=true
@@ -732,14 +732,14 @@ TRUST_PROXY=1
 
 # Storage Provider: "s3" (default) or "cloudinary"
 STORAGE_PROVIDER="s3"
-# Optional root folder prefix shared by all storage providers (e.g. "mimkat", "general")
+# Optional root folder prefix shared by all storage providers (e.g. "gia-pha", "general")
 STORAGE_FOLDER="general"
 
 # AWS S3 Configuration (required when STORAGE_PROVIDER="s3")
 S3_REGION="ap-southeast-1"
-S3_BUCKET_NAME="mimkat-storage"
+S3_BUCKET_NAME="gia-pha-storage"
 S3_ACCESS_KEY_ID="your-access-key"
-S3_ENDPOINT="https://oss.s3.mimkat.vn"
+S3_ENDPOINT="https://oss.s3.gia-pha.vn"
 S3_SECRET_ACCESS_KEY="your-secret-key"
 
 # Cloudinary Configuration (required when STORAGE_PROVIDER="cloudinary")
@@ -783,7 +783,7 @@ ps aux | grep postgres
 brew services start postgresql
 
 # Test connection
-psql -U postgres -d mimkat
+psql -U postgres -d gia-pha
 ```
 
 ### 2. Google OAuth không work
@@ -938,7 +938,7 @@ console.log(process.env.JWT_SECRET);
 ```bash
 # Tạo database trước
 psql -U postgres
-CREATE DATABASE mimkat;
+CREATE DATABASE gia-pha;
 \q
 
 # Run migration

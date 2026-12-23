@@ -1,6 +1,6 @@
-# Mimkat API
+# Gia Pha API
 
-Backend API for Mimkat application built with NestJS, PostgreSQL, and Prisma ORM.
+Backend API for Gia Pha application built with NestJS, PostgreSQL, and Prisma ORM.
 
 ## 📋 Table of Contents
 
@@ -68,8 +68,8 @@ Backend API for Mimkat application built with NestJS, PostgreSQL, and Prisma ORM
 ### 1. Clone repository
 
 ```bash
-git clone https://github.com/kevinvuong-pro/mimkat-api.git
-cd mimkat-api
+git clone https://github.com/kevinvuong-pro/gia-pha-api.git
+cd gia-pha-api
 ```
 
 ### 2. Install dependencies
@@ -98,8 +98,8 @@ docker compose -f dev-compose.yml up -d
 
 For local development, this starts:
 
-- PostgreSQL on port `5432` (username: `kwong2000`, password: `1234abcd`, database: `mimkat`)
-- Redis (`redis:8.6-alpine`, container `mimkat-redis`) on port `6379`
+- PostgreSQL on port `5432` (username: `kwong2000`, password: `1234abcd`, database: `gia-pha`)
+- Redis (`redis:8.6-alpine`, container `gia-pha-redis`) on port `6379`
 
 These credentials come from `dev-compose.yml` and are only for local
 development. Do not reuse them in a deployed environment.
@@ -130,7 +130,7 @@ Create a `.env` file in the root directory with the following environment variab
 
 ```env
 # Database
-DATABASE_URL="postgresql://kwong2000:1234abcd@localhost:5432/mimkat"
+DATABASE_URL="postgresql://kwong2000:1234abcd@localhost:5432/gia-pha"
 
 # JWT (required at startup; no default fallback)
 JWT_SECRET="your-jwt-secret-key-at-least-32-chars"
@@ -146,7 +146,7 @@ MAIL_PORT=587
 # Optional: omit to auto-detect (`true` for port 465, `false` otherwise); setting empty string forces `false`
 # MAIL_SECURE=true
 MAIL_HOST="smtp.gmail.com"
-MAIL_FROM="noreply@mimkat.com"
+MAIL_FROM="noreply@gia-pha.com"
 MAIL_USER="your-email@gmail.com"
 MAIL_PASSWORD="your-app-password"
 ENABLE_SIGNUP_EMAIL_VERIFICATION=true
@@ -170,9 +170,9 @@ TRUST_PROXY=1
 
 # AWS S3 Configuration
 S3_REGION="ap-southeast-1"
-S3_BUCKET_NAME="mimkat-storage"
+S3_BUCKET_NAME="gia-pha-storage"
 S3_ACCESS_KEY_ID="your-access-key"
-S3_ENDPOINT="https://oss.s3.mimkat.vn"
+S3_ENDPOINT="https://oss.s3.gia-pha.vn"
 S3_SECRET_ACCESS_KEY="your-secret-key"
 ```
 
@@ -248,7 +248,7 @@ docker compose -f dev-compose.yml down      # Stop PostgreSQL & Redis
 ## 📁 Project Structure
 
 ```
-mimkat-api/
+gia-pha-api/
 ├── documents/             # Project documentation
 │   ├── apis/              # API documentation
 │   │   ├── auth/          # Auth endpoints docs

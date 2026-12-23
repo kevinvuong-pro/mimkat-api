@@ -1,17 +1,17 @@
 # Push notifications (FCM)
 
-Mimkat stores notification inbox entries, browser registration tokens, and per-device delivery attempts in PostgreSQL. Firebase Cloud Messaging (FCM) delivers web push to both the regular web app and its installed PWA. The client asks for browser permission only after the user selects **Enable push**; once granted, a global `PushTokenSync` runs on login to silently register or sync the existing browser FCM token (unless the user has opted out). When a new inbox notification is created, the API also emits `notification:new` on the Socket.IO `/chat` namespace for real-time badge updates. In addition, incoming chat messages (`ChatMessageSentEvent`, emitted by both REST and Socket.IO message sends) trigger FCM pushes to offline, active recipients with `chat/read` permission and live sessions—revoking invalid tokens on failure—without creating inbox entries.
+Gia Pha stores notification inbox entries, browser registration tokens, and per-device delivery attempts in PostgreSQL. Firebase Cloud Messaging (FCM) delivers web push to both the regular web app and its installed PWA. The client asks for browser permission only after the user selects **Enable push**; once granted, a global `PushTokenSync` runs on login to silently register or sync the existing browser FCM token (unless the user has opted out). When a new inbox notification is created, the API also emits `notification:new` on the Socket.IO `/chat` namespace for real-time badge updates. In addition, incoming chat messages (`ChatMessageSentEvent`, emitted by both REST and Socket.IO message sends) trigger FCM pushes to offline, active recipients with `chat/read` permission and live sessions—revoking invalid tokens on failure—without creating inbox entries.
 
 ## Setup
 
 1. Enable Firebase Cloud Messaging in the Firebase project and register a Web App.
 2. In Firebase Console, create a Web Push certificate key pair and use its public VAPID key in both web applications.
 3. Configure `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, and `FIREBASE_PRIVATE_KEY` on the API from the downloaded service-account JSON. Keep all three values private and do not add them to source control.
-4. Configure the six `NEXT_PUBLIC_FIREBASE_*` values in both `mimkat-client` and `mimkat-admin` from the Firebase Web App configuration and VAPID key. These web-app settings are public; the service-account credential is not.
+4. Configure the six `NEXT_PUBLIC_FIREBASE_*` values in both `gia-pha-client` and `gia-pha-admin` from the Firebase Web App configuration and VAPID key. These web-app settings are public; the service-account credential is not.
 5. Apply the migration and regenerate Prisma Client:
 
    ```bash
-   cd mimkat-api
+   cd gia-pha-api
    npx prisma migrate deploy
    npx prisma generate
    ```

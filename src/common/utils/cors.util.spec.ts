@@ -8,7 +8,7 @@ describe('parseCorsOrigin', () => {
 
   it('splits comma-separated origins and strips trailing slashes', () => {
     expect(
-      parseCorsOrigin('https://admin.mimkat.com/, http://localhost:3001/', 'production'),
-    ).toEqual(['https://admin.mimkat.com', 'http://localhost:3001']);
+      parseCorsOrigin('https://admin.gia-pha.com/, http://localhost:3001/', 'production'),
+    ).toEqual(['https://admin.gia-pha.com', 'http://localhost:3001']);
   });
 });

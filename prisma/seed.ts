@@ -16,7 +16,7 @@ import {
 // ============================================================
 
 function seedUuid(namespace: string, key: number | string): string {
-  const hash = crypto.createHash('sha256').update(`mimkat-seed:${namespace}:${key}`).digest('hex');
+  const hash = crypto.createHash('sha256').update(`gia-pha-seed:${namespace}:${key}`).digest('hex');
   // Format as valid UUID v4 (version=4, variant=8) so @IsUUID('4') DTOs accept every seeded ID
   return [
     hash.slice(0, 8),
@@ -371,7 +371,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       phoneNumber: '+84912000101',
       roles: ['admin', 'auditor'],
       avatar: avatarUrl('minhnguyen'),
-      email: 'minh.nguyen@mimkat.dev',
+      email: 'minh.nguyen@gia-pha.dev',
     },
     {
       key: 'u02',
@@ -379,7 +379,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       fullName: 'Trần Khánh Linh',
       phoneNumber: '+84912000102',
       avatar: avatarUrl('linhtran'),
-      email: 'linh.tran@mimkat.dev',
+      email: 'linh.tran@gia-pha.dev',
       roles: ['moderator', 'community-manager'],
     },
     {
@@ -387,7 +387,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       username: 'huyle',
       fullName: 'Lê Quang Huy',
       avatar: avatarUrl('huyle'),
-      email: 'huy.le@mimkat.dev',
+      email: 'huy.le@gia-pha.dev',
       phoneNumber: '+84912000103',
       roles: ['operations-lead', 'notification-broadcaster'],
     },
@@ -397,7 +397,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       fullName: 'Phạm Phương Anh',
       phoneNumber: '+84912000104',
       avatar: avatarUrl('anhpham'),
-      email: 'anh.pham@mimkat.dev',
+      email: 'anh.pham@gia-pha.dev',
       roles: ['support-agent', 'user'],
     },
     {
@@ -406,7 +406,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       fullName: 'Hoàng Anh Tuấn',
       phoneNumber: '+84912000105',
       avatar: avatarUrl('tuanhoang'),
-      email: 'tuan.hoang@mimkat.dev',
+      email: 'tuan.hoang@gia-pha.dev',
       roles: ['qa-tester', 'group-host'],
     },
     {
@@ -414,7 +414,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       username: 'thaovu',
       fullName: 'Vũ Thu Thảo',
       avatar: avatarUrl('thaovu'),
-      email: 'thao.vu@mimkat.dev',
+      email: 'thao.vu@gia-pha.dev',
       phoneNumber: '+84912000106',
       roles: ['content-editor', 'notification-broadcaster'],
     },
@@ -424,7 +424,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       fullName: 'Đặng Hải Nam',
       phoneNumber: '+84912000107',
       avatar: avatarUrl('namdang'),
-      email: 'nam.dang@mimkat.dev',
+      email: 'nam.dang@gia-pha.dev',
       roles: ['auditor', 'billing-viewer'],
     },
     {
@@ -432,7 +432,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       username: 'vybui',
       fullName: 'Bùi Thảo Vy',
       avatar: avatarUrl('vybui'),
-      email: 'vy.bui@mimkat.dev',
+      email: 'vy.bui@gia-pha.dev',
       phoneNumber: '+84912000108',
       roles: ['group-host', 'user'],
     },
@@ -444,7 +444,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       username: 'duydo',
       fullName: 'Đỗ Bảo Duy',
       avatar: avatarUrl('duydo'),
-      email: 'duy.do@mimkat.dev',
+      email: 'duy.do@gia-pha.dev',
       phoneNumber: '+84912000109',
     },
     {
@@ -453,7 +453,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       username: 'ngocho',
       fullName: 'Hồ Minh Ngọc',
       avatar: avatarUrl('ngocho'),
-      email: 'ngoc.ho@mimkat.dev',
+      email: 'ngoc.ho@gia-pha.dev',
       phoneNumber: '+84912000110',
     },
     {
@@ -463,7 +463,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       fullName: 'Ngô Đăng Khoa',
       phoneNumber: '+84912000111',
       avatar: avatarUrl('khoango'),
-      email: 'khoa.ngo@mimkat.dev',
+      email: 'khoa.ngo@gia-pha.dev',
     },
     {
       key: 'u12',
@@ -472,7 +472,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       fullName: 'Dương Thanh Mai',
       phoneNumber: '+84912000112',
       avatar: avatarUrl('maiduong'),
-      email: 'mai.duong@mimkat.dev',
+      email: 'mai.duong@gia-pha.dev',
     },
     {
       key: 'u13',
@@ -480,7 +480,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       username: 'phucly',
       fullName: 'Lý Gia Phúc',
       avatar: avatarUrl('phucly'),
-      email: 'phuc.ly@mimkat.dev',
+      email: 'phuc.ly@gia-pha.dev',
       phoneNumber: '+84912000113',
     },
     {
@@ -490,7 +490,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       fullName: 'Võ Huyền Trang',
       phoneNumber: '+84912000114',
       avatar: avatarUrl('trangvo'),
-      email: 'trang.vo@mimkat.dev',
+      email: 'trang.vo@gia-pha.dev',
     },
     {
       key: 'u15',
@@ -499,7 +499,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       fullName: 'Trương Thái Sơn',
       phoneNumber: '+84912000115',
       avatar: avatarUrl('sontruong'),
-      email: 'son.truong@mimkat.dev',
+      email: 'son.truong@gia-pha.dev',
     },
     {
       key: 'u16',
@@ -508,7 +508,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       fullName: 'Đinh Yến Nhi',
       phoneNumber: '+84912000116',
       avatar: avatarUrl('nhidinh'),
-      email: 'nhi.dinh@mimkat.dev',
+      email: 'nhi.dinh@gia-pha.dev',
     },
     {
       key: 'u17',
@@ -517,7 +517,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       username: 'kientrinh',
       phoneNumber: '+84912000117',
       fullName: 'Trịnh Trung Kiên',
-      email: 'kien.trinh@mimkat.dev',
+      email: 'kien.trinh@gia-pha.dev',
     },
     {
       key: 'u18',
@@ -526,7 +526,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       username: 'hachu',
       fullName: 'Chu Thu Hà',
       avatar: avatarUrl('hachu'),
-      email: 'ha.chu@mimkat.dev',
+      email: 'ha.chu@gia-pha.dev',
     },
     {
       key: 'u19',
@@ -535,7 +535,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       fullName: 'Phan Thành Long',
       phoneNumber: '+84912000119',
       avatar: avatarUrl('longphan'),
-      email: 'long.phan@mimkat.dev',
+      email: 'long.phan@gia-pha.dev',
     },
     {
       key: 'u20',
@@ -544,7 +544,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       fullName: 'Lương Kim Chi',
       phoneNumber: '+84912000120',
       avatar: avatarUrl('chiluong'),
-      email: 'chi.luong@mimkat.dev',
+      email: 'chi.luong@gia-pha.dev',
     },
     {
       key: 'u21',
@@ -553,7 +553,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       fullName: 'Alex Chen',
       phoneNumber: '+14155550121',
       avatar: avatarUrl('alexchen'),
-      email: 'alex.chen@mimkat.dev',
+      email: 'alex.chen@gia-pha.dev',
     },
     {
       key: 'u22',
@@ -562,7 +562,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       fullName: 'Sarah Kim',
       phoneNumber: '+82105550122',
       avatar: avatarUrl('sarahkim'),
-      email: 'sarah.kim@mimkat.dev',
+      email: 'sarah.kim@gia-pha.dev',
     },
     {
       key: 'u23',
@@ -571,7 +571,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       fullName: 'Kenji Sato',
       phoneNumber: '+81905550123',
       avatar: avatarUrl('kenjisato'),
-      email: 'kenji.sato@mimkat.dev',
+      email: 'kenji.sato@gia-pha.dev',
     },
     {
       key: 'u24',
@@ -580,7 +580,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       fullName: 'Elena Rossi',
       phoneNumber: '+393405550124',
       avatar: avatarUrl('elenarossi'),
-      email: 'elena.rossi@mimkat.dev',
+      email: 'elena.rossi@gia-pha.dev',
     },
 
     // --- Google OAuth-only Users (password: null) ---
@@ -591,7 +591,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       hasPassword: false,
       username: 'googleonly1',
       avatar: avatarUrl('googleonly1'),
-      email: 'google.only1@mimkat.dev',
+      email: 'google.only1@gia-pha.dev',
       fullName: 'Lê Nhật Minh (Google)',
       googleId: '100000000000000000101',
     },
@@ -602,7 +602,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       hasPassword: false,
       username: 'googleonly2',
       avatar: avatarUrl('googleonly2'),
-      email: 'google.only2@mimkat.dev',
+      email: 'google.only2@gia-pha.dev',
       googleId: '100000000000000000102',
       fullName: 'Nguyễn Bảo Trâm (Google)',
     },
@@ -612,7 +612,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       roles: ['user'],
       phoneNumber: null,
       hasPassword: false,
-      email: 'google.only3@mimkat.dev',
+      email: 'google.only3@gia-pha.dev',
       avatar: avatarUrl('marcuswright'),
       googleId: '100000000000000000103',
       fullName: 'Marcus Wright (Google)',
@@ -624,7 +624,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       roles: ['support-agent'],
       phoneNumber: '+6591234567',
       avatar: avatarUrl('priyapatel'),
-      email: 'google.only4@mimkat.dev',
+      email: 'google.only4@gia-pha.dev',
       fullName: 'Priya Patel (Google)',
       googleId: '100000000000000000104',
     },
@@ -638,7 +638,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       phoneNumber: '+84912000129',
       roles: ['user', 'group-host'],
       avatar: avatarUrl('hybriduser1'),
-      email: 'hybrid.user1@mimkat.dev',
+      email: 'hybrid.user1@gia-pha.dev',
       googleId: '100000000000000000201',
     },
     {
@@ -649,7 +649,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       username: 'hybriduser2',
       phoneNumber: '+84912000130',
       avatar: avatarUrl('hybriduser2'),
-      email: 'hybrid.user2@mimkat.dev',
+      email: 'hybrid.user2@gia-pha.dev',
       googleId: '100000000000000000202',
     },
 
@@ -659,7 +659,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       phoneNumber: null,
       roles: ['chat-observer'],
       username: 'chatobserver1',
-      email: 'observer1@mimkat.dev',
+      email: 'observer1@gia-pha.dev',
       fullName: 'Trần Văn Giám Sát',
       avatar: avatarUrl('chatobserver1'),
     },
@@ -669,7 +669,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       roles: ['chat-observer'],
       username: 'chatobserver2',
       fullName: 'Lê Thị Quan Sát',
-      email: 'observer2@mimkat.dev',
+      email: 'observer2@gia-pha.dev',
       avatar: avatarUrl('chatobserver2'),
     },
 
@@ -683,7 +683,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       isEmailVerified: false,
       username: 'unverified1',
       fullName: 'Nguyễn Chưa Xác Thực 1',
-      email: 'unverified.new1@mimkat.dev',
+      email: 'unverified.new1@gia-pha.dev',
       verificationToken: { expiresAt: hoursFromNow(24), token: 'seed-verify-token-valid-1' },
     },
     {
@@ -695,7 +695,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       isEmailVerified: false,
       username: 'unverified2',
       fullName: 'Trần Chưa Xác Thực 2',
-      email: 'unverified.new2@mimkat.dev',
+      email: 'unverified.new2@gia-pha.dev',
       verificationToken: { expiresAt: hoursFromNow(12), token: 'seed-verify-token-valid-2' },
     },
 
@@ -709,7 +709,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       isEmailVerified: false,
       username: 'unverifiedstale1',
       fullName: 'Tài Khoản Quá Hạn 1',
-      email: 'unverified.stale1@mimkat.dev',
+      email: 'unverified.stale1@gia-pha.dev',
       verificationToken: { expiresAt: daysAgo(18), token: 'seed-verify-token-expired-1' },
     },
     {
@@ -721,7 +721,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       isEmailVerified: false,
       username: 'unverifiedstale2',
       fullName: 'Tài Khoản Quá Hạn 2',
-      email: 'unverified.stale2@mimkat.dev',
+      email: 'unverified.stale2@gia-pha.dev',
       verificationToken: { expiresAt: daysAgo(25), token: 'seed-verify-token-expired-2' },
     },
 
@@ -733,7 +733,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       phoneNumber: '+84912000137',
       fullName: 'Phạm Quên Mật Khẩu',
       avatar: avatarUrl('resetactive'),
-      email: 'reset.active@mimkat.dev',
+      email: 'reset.active@gia-pha.dev',
       passwordResetToken: { expiresAt: hoursFromNow(2), token: 'seed-reset-token-valid-1' },
     },
     {
@@ -743,7 +743,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       phoneNumber: '+84912000138',
       fullName: 'Đỗ Token Hết Hạn',
       avatar: avatarUrl('resetexpired'),
-      email: 'reset.expired@mimkat.dev',
+      email: 'reset.expired@gia-pha.dev',
       passwordResetToken: { expiresAt: daysAgo(1), token: 'seed-reset-token-expired-1' },
     },
 
@@ -756,7 +756,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       phoneNumber: null,
       username: 'inactive1',
       fullName: 'Tài Khoản Bị Khóa 1',
-      email: 'inactive.user1@mimkat.dev',
+      email: 'inactive.user1@gia-pha.dev',
     },
     {
       key: 'u40',
@@ -766,7 +766,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       roles: ['moderator'],
       username: 'inactive2',
       fullName: 'Tài Khoản Bị Khóa 2',
-      email: 'inactive.user2@mimkat.dev',
+      email: 'inactive.user2@gia-pha.dev',
     },
 
     // --- Active Verified Users with NO Roles / Guest Role (RBAC denial test) ---
@@ -776,7 +776,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       phoneNumber: null,
       username: 'noroleuser',
       avatar: avatarUrl('noroleuser'),
-      email: 'norole.user@mimkat.dev',
+      email: 'norole.user@gia-pha.dev',
       fullName: 'Người Dùng Chưa Phân Quyền',
     },
     {
@@ -786,7 +786,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       username: 'guestuser',
       fullName: 'Khách Trải Nghiệm',
       avatar: avatarUrl('guestuser'),
-      email: 'guest.user@mimkat.dev',
+      email: 'guest.user@gia-pha.dev',
     },
   ];
 }
@@ -905,7 +905,7 @@ const NOTIFICATION_TEMPLATES = [
   {
     type: 'announcement',
     url: '/notifications',
-    title: 'Cập nhật phiên bản Mimkat 2.4',
+    title: 'Cập nhật phiên bản Gia Pha 2.4',
     metadata: { version: '2.4.0', category: 'release' },
     body: 'Phiên bản mới bổ sung quản lý nhiều phiên đăng nhập và cải thiện tốc độ tải tin nhắn.',
   },
@@ -935,7 +935,7 @@ const NOTIFICATION_TEMPLATES = [
     type: 'chat.mention',
     metadata: { mention: true },
     title: 'Bạn được nhắc đến trong nhóm chat',
-    body: 'Nguyễn Đức Minh đã nhắc đến bạn trong cuộc hội thoại "Mimkat Core Engineering".',
+    body: 'Nguyễn Đức Minh đã nhắc đến bạn trong cuộc hội thoại "Gia Pha Core Engineering".',
   },
   {
     url: '/messages',
@@ -948,7 +948,7 @@ const NOTIFICATION_TEMPLATES = [
     url: '/profile',
     type: 'account.welcome',
     metadata: { onboarding: true },
-    title: 'Chào mừng bạn đến với Mimkat!',
+    title: 'Chào mừng bạn đến với Gia Pha!',
     body: 'Hãy hoàn thiện hồ sơ cá nhân và bật thông báo đẩy để không bỏ lỡ tin nhắn quan trọng.',
   },
   {
@@ -982,7 +982,7 @@ async function main() {
   });
 
   try {
-    console.warn('Starting Mimkat comprehensive Prisma seed...');
+    console.warn('Starting Gia Pha comprehensive Prisma seed...');
 
     // ----------------------------------------------------------
     // 1. ROLES & PERMISSIONS (RBAC)
@@ -1168,14 +1168,14 @@ async function main() {
     await prisma.user.createMany({ data: userRows });
     await prisma.userRole.createMany({ data: userRoleRows });
 
-    const minhId = userIdByEmail.get('minh.nguyen@mimkat.dev')!;
-    const linhId = userIdByEmail.get('linh.tran@mimkat.dev')!;
-    const huyId = userIdByEmail.get('huy.le@mimkat.dev')!;
-    const anhId = userIdByEmail.get('anh.pham@mimkat.dev')!;
-    const tuanId = userIdByEmail.get('tuan.hoang@mimkat.dev')!;
-    const thaoId = userIdByEmail.get('thao.vu@mimkat.dev')!;
-    const namId = userIdByEmail.get('nam.dang@mimkat.dev')!;
-    const vyId = userIdByEmail.get('vy.bui@mimkat.dev')!;
+    const minhId = userIdByEmail.get('minh.nguyen@gia-pha.dev')!;
+    const linhId = userIdByEmail.get('linh.tran@gia-pha.dev')!;
+    const huyId = userIdByEmail.get('huy.le@gia-pha.dev')!;
+    const anhId = userIdByEmail.get('anh.pham@gia-pha.dev')!;
+    const tuanId = userIdByEmail.get('tuan.hoang@gia-pha.dev')!;
+    const thaoId = userIdByEmail.get('thao.vu@gia-pha.dev')!;
+    const namId = userIdByEmail.get('nam.dang@gia-pha.dev')!;
+    const vyId = userIdByEmail.get('vy.bui@gia-pha.dev')!;
 
     // ----------------------------------------------------------
     // 3. SESSIONS (ACTIVE, MULTI-DEVICE, NEAR-LIMIT, EXPIRED)
@@ -1646,7 +1646,7 @@ async function main() {
         startDaysAgo: 29,
         key: 'grp-core-eng',
         createdById: kevinId,
-        title: 'Mimkat Core Engineering',
+        title: 'Gia Pha Core Engineering',
         id: seedUuid('conversation', 'grp-core-eng'),
         memberIds: [
           kevinId,
@@ -1749,7 +1749,7 @@ async function main() {
         startDaysAgo: 27,
         createdById: kevinId,
         key: 'grp-community-hall',
-        title: 'Mimkat Community Hall',
+        title: 'Gia Pha Community Hall',
         memberIds: allChatUsers.slice(0, 30), // Large 30-member group
         id: seedUuid('conversation', 'grp-community-hall'),
       },
@@ -1867,7 +1867,7 @@ async function main() {
             status = NotificationDeliveryStatus.ACCEPTED;
             attempts = 1;
             acceptedAt = new Date(createdAt.getTime() + 2_000);
-            providerMessageId = `projects/mimkat/messages/${sha256Hex(`${notifId}:${tokenInfo.id}`).slice(0, 24)}`;
+            providerMessageId = `projects/gia-pha/messages/${sha256Hex(`${notifId}:${tokenInfo.id}`).slice(0, 24)}`;
           }
 
           deliveryRows.push({

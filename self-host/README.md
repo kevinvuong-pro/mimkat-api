@@ -1,4 +1,4 @@
-# Mimkat API self-hosting
+# Gia Pha API self-hosting
 
 This directory is intentionally independent from the local development Compose
 configuration in the repository root.

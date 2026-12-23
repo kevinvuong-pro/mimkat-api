@@ -14,8 +14,8 @@ describe('buildAvatarUrl', () => {
 
   it('resolves relative S3 object keys to full URLs', () => {
     expect(
-      buildAvatarUrl('general/avatars/user-1.webp', 'https://s3.example.com/', '/mimkat/'),
-    ).toBe('https://s3.example.com/mimkat/general/avatars/user-1.webp');
+      buildAvatarUrl('general/avatars/user-1.webp', 'https://s3.example.com/', '/gia-pha/'),
+    ).toBe('https://s3.example.com/gia-pha/general/avatars/user-1.webp');
   });
 
   it('returns the original key if storage config is missing', () => {
@@ -26,11 +26,11 @@ describe('buildAvatarUrl', () => {
 
   it('resolves Cloudinary keys to Cloudinary CDN URLs when provider is cloudinary', () => {
     expect(
-      buildAvatarUrl('mimkat/general/avatars/user-1.webp', '', '', {
+      buildAvatarUrl('gia-pha/general/avatars/user-1.webp', '', '', {
         cloudinaryCloudName: 'demo',
         storageProvider: 'cloudinary',
       }),
-    ).toBe('https://res.cloudinary.com/demo/image/upload/mimkat/general/avatars/user-1.webp');
+    ).toBe('https://res.cloudinary.com/demo/image/upload/gia-pha/general/avatars/user-1.webp');
   });
 
   it('returns the original key when provider is cloudinary and cloud name is missing', () => {

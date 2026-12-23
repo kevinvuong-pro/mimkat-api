@@ -16,15 +16,15 @@ describe('FirebaseMessagingService', () => {
   });
 
   it('is configured when all required service-account fields are provided', () => {
-    values.FIREBASE_PROJECT_ID = 'mimkat-project';
-    values.FIREBASE_CLIENT_EMAIL = 'firebase-adminsdk@mimkat-project.iam.gserviceaccount.com';
+    values.FIREBASE_PROJECT_ID = 'gia-pha-project';
+    values.FIREBASE_CLIENT_EMAIL = 'firebase-adminsdk@gia-pha-project.iam.gserviceaccount.com';
     values.FIREBASE_PRIVATE_KEY = 'private-key';
 
     expect(service.isConfigured()).toBe(true);
   });
 
   it('reports not configured and rejects send on partial service-account configuration', async () => {
-    values.FIREBASE_PROJECT_ID = 'mimkat-project';
+    values.FIREBASE_PROJECT_ID = 'gia-pha-project';
 
     expect(service.isConfigured()).toBe(false);
     await expect(

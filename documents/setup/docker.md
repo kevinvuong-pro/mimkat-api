@@ -1,6 +1,6 @@
 # Hướng dẫn sử dụng Docker cho Database và Redis
 
-Tài liệu này hướng dẫn cách sử dụng Docker để chạy PostgreSQL và Redis cho dự án mimkat-api.
+Tài liệu này hướng dẫn cách sử dụng Docker để chạy PostgreSQL và Redis cho dự án gia-pha-api.
 
 ## Tại sao nên dùng Docker?
 
@@ -57,9 +57,9 @@ services:
       - '5432:5432'
     restart: unless-stopped
     image: postgres:16-alpine
-    container_name: mimkat-postgres
+    container_name: gia-pha-postgres
     environment:
-      POSTGRES_DB: mimkat
+      POSTGRES_DB: gia-pha
       POSTGRES_USER: kwong2000
       POSTGRES_PASSWORD: 1234abcd
     volumes:
@@ -68,14 +68,14 @@ services:
       retries: 5
       timeout: 5s
       interval: 10s
-      test: ['CMD-SHELL', 'pg_isready -U kwong2000 -d mimkat']
+      test: ['CMD-SHELL', 'pg_isready -U kwong2000 -d gia-pha']
 
   redis:
     ports:
       - '6379:6379'
     restart: unless-stopped
     image: redis:8.6-alpine
-    container_name: mimkat-redis
+    container_name: gia-pha-redis
     volumes:
       - redis_data:/data
     healthcheck:
@@ -99,7 +99,7 @@ Khi sử dụng Docker, các service sẽ có thông tin kết nối:
 
 - **Port**: `5432`
 - **Host**: `localhost`
-- **Database**: `mimkat`
+- **Database**: `gia-pha`
 - **Password**: `1234abcd`
 - **Username**: `kwong2000`
 
@@ -112,7 +112,7 @@ Khi sử dụng Docker, các service sẽ có thông tin kết nối:
 **Connection String cho .env:**
 
 ```env
-DATABASE_URL="postgresql://kwong2000:1234abcd@localhost:5432/mimkat"
+DATABASE_URL="postgresql://kwong2000:1234abcd@localhost:5432/gia-pha"
 REDIS_URL="redis://localhost:6379"
 ```
 
@@ -137,7 +137,7 @@ docker compose -f dev-compose.yml ps
 docker ps
 ```
 
-Bạn sẽ thấy 2 container `mimkat-postgres` và `mimkat-redis` đang chạy.
+Bạn sẽ thấy 2 container `gia-pha-postgres` và `gia-pha-redis` đang chạy.
 
 ### 3. Xem logs
 
@@ -191,10 +191,10 @@ PONG
 
 ```bash
 # Từ docker compose -f dev-compose.yml
-docker compose -f dev-compose.yml exec postgres psql -U kwong2000 -d mimkat
+docker compose -f dev-compose.yml exec postgres psql -U kwong2000 -d gia-pha
 
 # Hoặc từ docker
-docker exec -it mimkat-postgres psql -U kwong2000 -d mimkat
+docker exec -it gia-pha-postgres psql -U kwong2000 -d gia-pha
 ```
 
 Sau đó bạn có thể chạy SQL commands:
@@ -230,17 +230,17 @@ npm run prisma:migrate
 
 ```bash
 # Export database ra file
-docker compose -f dev-compose.yml exec postgres pg_dump -U kwong2000 mimkat > backup.sql
+docker compose -f dev-compose.yml exec postgres pg_dump -U kwong2000 gia-pha > backup.sql
 
 # Hoặc với timestamp
-docker compose -f dev-compose.yml exec postgres pg_dump -U kwong2000 mimkat > backup-$(date +%Y%m%d-%H%M%S).sql
+docker compose -f dev-compose.yml exec postgres pg_dump -U kwong2000 gia-pha > backup-$(date +%Y%m%d-%H%M%S).sql
 ```
 
 ### Restore database từ backup
 
 ```bash
 # Import từ file backup
-docker compose -f dev-compose.yml exec -T postgres psql -U kwong2000 mimkat < backup.sql
+docker compose -f dev-compose.yml exec -T postgres psql -U kwong2000 gia-pha < backup.sql
 ```
 
 ### Kết nối vào Redis CLI
@@ -278,7 +278,7 @@ docker compose -f dev-compose.yml up -d
 Và cập nhật `DATABASE_URL` trong `.env`:
 
 ```env
-DATABASE_URL="postgresql://kwong2000:your-new-password@localhost:5432/mimkat"
+DATABASE_URL="postgresql://kwong2000:your-new-password@localhost:5432/gia-pha"
 ```
 
 ## Troubleshooting
@@ -313,7 +313,7 @@ ports:
 Và cập nhật `DATABASE_URL`:
 
 ```env
-DATABASE_URL="postgresql://kwong2000:1234abcd@localhost:5433/mimkat"
+DATABASE_URL="postgresql://kwong2000:1234abcd@localhost:5433/gia-pha"
 ```
 
 ### Port 6379 đã được sử dụng
@@ -447,7 +447,7 @@ docker compose -f dev-compose.yml logs -f redis
 docker compose -f dev-compose.yml ps
 
 # Kết nối PostgreSQL CLI
-docker compose -f dev-compose.yml exec postgres psql -U kwong2000 -d mimkat
+docker compose -f dev-compose.yml exec postgres psql -U kwong2000 -d gia-pha
 
 # Kết nối Redis CLI
 docker compose -f dev-compose.yml exec redis redis-cli
@@ -456,10 +456,10 @@ docker compose -f dev-compose.yml exec redis redis-cli
 docker compose -f dev-compose.yml exec redis redis-cli ping
 
 # Backup
-docker compose -f dev-compose.yml exec postgres pg_dump -U kwong2000 mimkat > backup.sql
+docker compose -f dev-compose.yml exec postgres pg_dump -U kwong2000 gia-pha > backup.sql
 
 # Restore
-docker compose -f dev-compose.yml exec -T postgres psql -U kwong2000 mimkat < backup.sql
+docker compose -f dev-compose.yml exec -T postgres psql -U kwong2000 gia-pha < backup.sql
 ```
 
 ---

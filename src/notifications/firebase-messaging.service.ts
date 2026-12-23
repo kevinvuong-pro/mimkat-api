@@ -48,8 +48,8 @@ export class FirebaseMessagingService {
 
     if (!this.app) {
       this.app =
-        getApps().find((app) => app.name === 'mimkat-notifications') ??
-        initializeApp({ credential: cert(serviceAccount) }, 'mimkat-notifications');
+        getApps().find((app) => app.name === 'gia-pha-notifications') ??
+        initializeApp({ credential: cert(serviceAccount) }, 'gia-pha-notifications');
     }
 
     return getMessaging(this.app);

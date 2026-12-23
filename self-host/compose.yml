@@ -74,11 +74,11 @@ services:
     labels:
       - traefik.enable=true
       - traefik.docker.network=proxy
-      - traefik.http.routers.mimkat-api.tls=true
-      - traefik.http.routers.mimkat-api.entrypoints=websecure
-      - traefik.http.services.mimkat-api.loadbalancer.server.port=${PORT:-3000}
-      - traefik.http.routers.mimkat-api.rule=Host(`${API_HOST:?API_HOST is required}`)
-      - traefik.http.routers.mimkat-api.tls.certresolver=${TRAEFIK_CERTRESOLVER:?TRAEFIK_CERTRESOLVER is required}
+      - traefik.http.routers.gia-pha-api.tls=true
+      - traefik.http.routers.gia-pha-api.entrypoints=websecure
+      - traefik.http.services.gia-pha-api.loadbalancer.server.port=${PORT:-3000}
+      - traefik.http.routers.gia-pha-api.rule=Host(`${API_HOST:?API_HOST is required}`)
+      - traefik.http.routers.gia-pha-api.tls.certresolver=${TRAEFIK_CERTRESOLVER:?TRAEFIK_CERTRESOLVER is required}
     healthcheck:
       retries: 5
       timeout: 5s

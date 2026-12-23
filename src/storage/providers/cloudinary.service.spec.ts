@@ -91,9 +91,9 @@ describe('CloudinaryService', () => {
     (cloudinary.uploader.destroy as jest.Mock).mockResolvedValue({ result: 'ok' });
 
     const service = new CloudinaryService(makeConfigService());
-    await service.delete('mimkat/general/avatars/user-1.webp');
+    await service.delete('gia-pha/general/avatars/user-1.webp');
 
-    expect(cloudinary.uploader.destroy).toHaveBeenCalledWith('mimkat/general/avatars/user-1', {
+    expect(cloudinary.uploader.destroy).toHaveBeenCalledWith('gia-pha/general/avatars/user-1', {
       invalidate: true,
       resource_type: 'image',
     });
