@@ -1,5 +1,6 @@
 import {
   S3Client,
+  GetObjectCommand,
   PutObjectCommand,
   HeadBucketCommand,
   DeleteObjectCommand,
@@ -7,7 +8,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { Logger, Injectable } from '@nestjs/common';
 
-import type { DestroyableStorageProvider } from '@/storage/storage.interface';
+import type { StorageObjectStream, DestroyableStorageProvider } from '@/storage/storage.interface';
 
 const HEALTH_CACHE_TTL_MS = 15_000;
 const HEALTH_CHECK_TIMEOUT_MS = 3_000;
@@ -153,5 +154,25 @@ export class S3Service implements DestroyableStorageProvider {
         },
       );
     }
+  }
+
+  async getObjectStream(key: string): Promise<StorageObjectStream> {
+    if (!key || key.trim() === '' || key.includes('..')) {
+      throw new Error('Invalid storage key');
+    }
+    const response = await this.s3Client.send(
+      new GetObjectCommand({
+        Key: key,
+        Bucket: this.bucketName,
+      }),
+    );
+    if (!response.Body) {
+      throw new Error(`Empty response body for storage key "${key}"`);
+    }
+    return {
+      contentType: response.ContentType,
+      contentLength: response.ContentLength,
+      stream: response.Body as unknown as NodeJS.ReadableStream,
+    };
   }
 }

@@ -1,8 +1,10 @@
 import { ConfigService } from '@nestjs/config';
+import { createHmac, timingSafeEqual } from 'crypto';
 import { Logger, Injectable, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 
 import type {
   IStorageProvider,
+  StorageObjectStream,
   StorageProviderType,
   DestroyableStorageProvider,
 } from '@/storage/storage.interface';
@@ -76,5 +78,72 @@ export class StorageService implements IStorageProvider, OnModuleInit, OnModuleD
 
   async delete(key: string): Promise<void> {
     await this.provider.delete(key);
+  }
+
+  async getObjectStream(key: string): Promise<StorageObjectStream> {
+    if (!key || key.trim() === '' || key.includes('..')) {
+      throw new Error('Invalid storage key');
+    }
+    if (!this.provider.getObjectStream) {
+      throw new Error(
+        `Storage provider "${this.providerType}" does not support private stream proxy`,
+      );
+    }
+    return this.provider.getObjectStream(key);
+  }
+
+  private getSigningSecret(): string {
+    const secret =
+      this.configService.get<string>('MEDIA_SIGNING_SECRET') ||
+      this.configService.get<string>('JWT_SECRET');
+    if (secret) return secret;
+    if (this.configService.get<string>('NODE_ENV') === 'production') {
+      throw new Error('MEDIA_SIGNING_SECRET or JWT_SECRET is required in production');
+    }
+    return 'gia-pha-dev-media-secret';
+  }
+
+  createSignedMediaToken(
+    mediaId: string,
+    userId: string,
+    ttlSeconds = 300,
+  ): {
+    token: string;
+    expiresAt: string;
+  } {
+    const exp = Math.floor(Date.now() / 1000) + Math.min(Math.max(ttlSeconds, 30), 3600);
+    const payload = Buffer.from(JSON.stringify({ exp, uid: userId, mid: mediaId })).toString(
+      'base64url',
+    );
+    const sig = createHmac('sha256', this.getSigningSecret()).update(payload).digest('base64url');
+    return {
+      token: `${payload}.${sig}`,
+      expiresAt: new Date(exp * 1000).toISOString(),
+    };
+  }
+
+  verifySignedMediaToken(token: string): null | { userId: string; mediaId: string } {
+    const parts = token.split('.');
+    if (parts.length !== 2) return null;
+    const [payload, sig] = parts;
+    const expected = createHmac('sha256', this.getSigningSecret())
+      .update(payload)
+      .digest('base64url');
+    const sigBuf = Buffer.from(sig);
+    const expBuf = Buffer.from(expected);
+    if (sigBuf.length !== expBuf.length || !timingSafeEqual(sigBuf, expBuf)) return null;
+
+    try {
+      const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as {
+        exp?: number;
+        mid?: string;
+        uid?: string;
+      };
+      if (!parsed.mid || !parsed.uid || !parsed.exp) return null;
+      if (parsed.exp < Math.floor(Date.now() / 1000)) return null;
+      return { userId: parsed.uid, mediaId: parsed.mid };
+    } catch {
+      return null;
+    }
   }
 }

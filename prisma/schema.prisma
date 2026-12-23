@@ -64,6 +64,51 @@ model User {
   conversationsCreated    Conversation[]       @relation("ConversationCreator")
   sentMessages            ChatMessage[]
 
+  // GiaPha — Identity Links
+  personLinks               UserPerson[]
+  personLinksAssigned       UserPerson[]         @relation("UserPersonAssignedBy")
+  identityLinksProposed     PersonIdentityLink[] @relation("IdentityLinkProposer")
+  identityLinksApproved     PersonIdentityLink[] @relation("IdentityLinkApprover")
+
+  // GiaPha — Genealogy & Access
+  genealogiesCreated        Genealogy[]          @relation("GenealogyCreator")
+  genealogyMemberships      GenealogyMember[]    @relation("GenealogyMemberUser")
+  genealogyMembersInvited   GenealogyMember[]    @relation("GenealogyMemberInvitedBy")
+  genealogyAccesses         GenealogyAccess[]    @relation("GenealogyAccessUser")
+  genealogyAccessesGranted  GenealogyAccess[]    @relation("GenealogyAccessGranter")
+  branchAccesses            BranchAccess[]       @relation("BranchAccessUser")
+  branchAccessesGranted     BranchAccess[]       @relation("BranchAccessGranter")
+  personAccesses            PersonAccess[]       @relation("PersonAccessUser")
+  personAccessesGranted     PersonAccess[]       @relation("PersonAccessGranter")
+
+  // GiaPha — Relationships created / approved
+  marriagesCreated          Marriage[]                @relation("MarriageCreator")
+  marriagesApproved         Marriage[]                @relation("MarriageApprover")
+  parentChildCreated        ParentChildRelationship[] @relation("ParentChildCreator")
+  parentChildApproved       ParentChildRelationship[] @relation("ParentChildApprover")
+  siblingsCreated           SiblingRelationship[]     @relation("SiblingCreator")
+  siblingsApproved          SiblingRelationship[]     @relation("SiblingApprover")
+  evidencesCreated          RelationshipEvidence[]    @relation("EvidenceCreator")
+
+  // GiaPha — Governance
+  approvalsRequested        ApprovalRequest[]    @relation("ApprovalRequester")
+  approvalsReviewed         ApprovalRequest[]    @relation("ApprovalReviewer")
+  approvalHistoryActions    ApprovalHistory[]    @relation("ApprovalHistoryActor")
+  auditLogsAsActor          AuditLog[]           @relation("AuditActor")
+  auditLogsAsApprover       AuditLog[]           @relation("AuditApprover")
+
+  // GiaPha — Kinship
+  kinshipQueries            KinshipQueryHistory[]
+
+  // GiaPha — Content & Community
+  mediaUploaded             Media[]              @relation("MediaUploader")
+  albumsCreated             Album[]              @relation("AlbumCreator")
+  timelineEventsCreated     TimelineEvent[]      @relation("TimelineCreator")
+  eventsCreated             Event[]              @relation("EventCreator")
+  eventParticipations       EventParticipant[]
+  newsPostsAuthored         NewsPost[]           @relation("NewsAuthor")
+  commentsAuthored          Comment[]            @relation("CommentAuthor")
+
   // Indexes
   @@index([isEmailVerified, createdAt])
   @@index([verificationTokenExpiry])
@@ -213,17 +258,25 @@ model Conversation {
   // Creator
   createdById String?
 
+  // Optional GiaPha Scoping (clan / branch chat rooms)
+  genealogyId String?
+  branchId    String?
+
   // Timestamps
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   // Relations
   createdBy User?                @relation("ConversationCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  genealogy Genealogy?           @relation(fields: [genealogyId], references: [id], onDelete: SetNull)
+  branch    Branch?              @relation(fields: [branchId], references: [id], onDelete: SetNull)
   members   ConversationMember[]
   messages  ChatMessage[]
 
   // Indexes
   @@index([createdById])
+  @@index([genealogyId])
+  @@index([branchId])
   @@index([type, updatedAt])
   @@map("conversations")
 }
@@ -262,8 +315,9 @@ model ChatMessage {
   createdAt DateTime @default(now())
 
   // Relations
-  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  sender       User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  conversation Conversation     @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User             @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  attachments  ChatAttachment[]
 
   // Indexes
   @@index([conversationId, createdAt, id])
@@ -413,4 +467,1005 @@ model NotificationDelivery {
   @@index([status, updatedAt])
   @@index([fcmTokenId, status])
   @@map("notification_deliveries")
+}
+
+// ============================================================
+// GIAPHA — SHARED ENUMS
+// ============================================================
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+  UNKNOWN
+}
+
+enum LivingStatus {
+  ALIVE
+  DECEASED
+  UNKNOWN
+}
+
+enum CalendarType {
+  SOLAR
+  LUNAR
+}
+
+enum DatePrecision {
+  EXACT
+  MONTH
+  YEAR
+  APPROXIMATE
+  RANGE
+  BEFORE
+  AFTER
+  UNKNOWN
+}
+
+enum VerificationStatus {
+  CONFIRMED
+  INFERRED
+  POSSIBLE
+  UNKNOWN
+  CONFLICTED
+}
+
+enum UserPersonLinkType {
+  SELF
+  MANAGED
+}
+
+enum IdentityLinkStatus {
+  PENDING
+  CONFIRMED
+  REJECTED
+}
+
+enum GenealogyVisibility {
+  PRIVATE
+  UNLISTED
+  PUBLIC
+}
+
+enum GenealogyMemberRole {
+  GENEALOGY_ADMIN
+  BRANCH_ADMIN
+  EDITOR
+  MEMBER
+  GUEST
+}
+
+enum CrossGenealogyAccessLevel {
+  VIEW
+  PROPOSE
+  EDITOR
+  ADMIN
+}
+
+enum ParentChildType {
+  BIOLOGICAL_FATHER
+  BIOLOGICAL_MOTHER
+  ADOPTIVE_FATHER
+  ADOPTIVE_MOTHER
+  STEP_FATHER
+  STEP_MOTHER
+  UNKNOWN_PARENT
+  OTHER
+}
+
+enum MarriageStatus {
+  CURRENT
+  ENDED
+  WIDOWED
+  UNKNOWN
+}
+
+enum SiblingType {
+  FULL
+  PATERNAL_HALF
+  MATERNAL_HALF
+  ADOPTIVE
+  UNKNOWN
+}
+
+enum KinshipRuleSetScope {
+  NATIONAL_NORTH
+  NATIONAL_CENTRAL
+  NATIONAL_SOUTH
+  GENEALOGY_OVERRIDE
+  BRANCH_OVERRIDE
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum ApprovalActionType {
+  CREATE
+  UPDATE
+  DELETE
+  LINK_IDENTITY
+  MOVE_BRANCH
+  CHANGE_GENERATION
+  ADD_MEMBER
+  REMOVE_MEMBER
+}
+
+enum MediaVisibility {
+  PUBLIC
+  GENEALOGY
+  BRANCH
+  ADMIN_ONLY
+  PRIVATE
+}
+
+enum EventType {
+  ANCESTOR_WORSHIP
+  MEMORIAL_DAY
+  CLAN_MEETING
+  LONGEVITY_CELEBRATION
+  WEDDING
+  FUNERAL
+  BIRTH
+  FAMILY_EVENT
+  OTHER
+}
+
+enum RsvpStatus {
+  GOING
+  MAYBE
+  DECLINED
+}
+
+// ============================================================
+// GIAPHA — IDENTITY (PERSON, USER_PERSON, IDENTITY_LINK)
+// ============================================================
+
+model Person {
+  id String @id @default(uuid())
+
+  // Names (never used alone to auto-merge)
+  fullName     String
+  commonName   String?
+  courtesyName String? // Tên tự / tên hiệu / tên khác
+
+  // Demographics
+  gender       Gender       @default(UNKNOWN)
+  livingStatus LivingStatus @default(UNKNOWN)
+
+  // Fuzzy Birth Date (Solar / Lunar)
+  birthCalendar      CalendarType  @default(SOLAR)
+  birthDatePrecision DatePrecision @default(UNKNOWN)
+  birthYear          Int?
+  birthMonth         Int?
+  birthDay           Int?
+  birthIsLeapMonth   Boolean       @default(false)
+  birthYearEnd       Int?
+  birthDateText      String?
+
+  // Fuzzy Death Date (Solar / Lunar)
+  deathCalendar      CalendarType  @default(SOLAR)
+  deathDatePrecision DatePrecision @default(UNKNOWN)
+  deathYear          Int?
+  deathMonth         Int?
+  deathDay           Int?
+  deathIsLeapMonth   Boolean       @default(false)
+  deathYearEnd       Int?
+  deathDateText      String?
+
+  // Profile & Historical Details
+  avatarUrl       String?
+  biography       String?
+  hometown        String?
+  birthPlace      String?
+  burialPlace     String?
+  occupation      String?
+  historicalNotes String?
+  notes           String?
+  customFields    Json?
+
+  // Metadata
+  verificationStatus VerificationStatus @default(UNKNOWN)
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+  deletedAt          DateTime?
+
+  // Relations
+  userLinks              UserPerson[]
+  genealogyProfiles      GenealogyPerson[]
+  branchHeads            Branch[]                  @relation("BranchHead")
+  personAccesses         PersonAccess[]
+  identityLinksAsSource  PersonIdentityLink[]      @relation("IdentitySource")
+  identityLinksAsTarget  PersonIdentityLink[]      @relation("IdentityTarget")
+  parentRelationships    ParentChildRelationship[] @relation("ParentPerson")
+  childRelationships     ParentChildRelationship[] @relation("ChildPerson")
+  marriagesAsA           Marriage[]                @relation("MarriagePersonA")
+  marriagesAsB           Marriage[]                @relation("MarriagePersonB")
+  siblingsAsA            SiblingRelationship[]     @relation("SiblingPersonA")
+  siblingsAsB            SiblingRelationship[]     @relation("SiblingPersonB")
+  kinshipQueriesAsA      KinshipQueryHistory[]     @relation("KinshipPersonA")
+  kinshipQueriesAsB      KinshipQueryHistory[]     @relation("KinshipPersonB")
+  timelineEvents         TimelineEvent[]
+  mediaItems             Media[]
+  events                 Event[]
+
+  @@index([fullName])
+  @@index([birthYear])
+  @@index([deathYear])
+  @@index([gender, livingStatus])
+  @@index([deletedAt])
+  @@map("persons")
+}
+
+model UserPerson {
+  id String @id @default(uuid())
+
+  userId       String
+  personId     String
+  linkType     UserPersonLinkType @default(MANAGED)
+  isPrimary    Boolean            @default(false)
+  assignedById String?
+  notes        String?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  user       User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  person     Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+  assignedBy User?  @relation("UserPersonAssignedBy", fields: [assignedById], references: [id], onDelete: SetNull)
+
+  @@unique([userId, personId])
+  @@index([personId])
+  @@index([userId, linkType])
+  @@map("user_persons")
+}
+
+model PersonIdentityLink {
+  id String @id @default(uuid())
+
+  sourcePersonId String
+  targetPersonId String
+  status         IdentityLinkStatus @default(PENDING)
+  reason         String?
+  evidenceText   String?
+  proposedById   String?
+  approvedById   String?
+  approvedAt     DateTime?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  sourcePerson Person @relation("IdentitySource", fields: [sourcePersonId], references: [id], onDelete: Cascade)
+  targetPerson Person @relation("IdentityTarget", fields: [targetPersonId], references: [id], onDelete: Cascade)
+  proposedBy   User?  @relation("IdentityLinkProposer", fields: [proposedById], references: [id], onDelete: SetNull)
+  approvedBy   User?  @relation("IdentityLinkApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+
+  @@unique([sourcePersonId, targetPersonId])
+  @@index([targetPersonId])
+  @@index([status])
+  @@map("person_identity_links")
+}
+
+// ============================================================
+// GIAPHA — GENEALOGY, BRANCH & SCOPED ACCESS
+// ============================================================
+
+model Genealogy {
+  id String @id @default(uuid())
+
+  name        String
+  slug        String              @unique
+  description String?
+  originPlace String?
+  surname     String?
+  visibility  GenealogyVisibility @default(PRIVATE)
+
+  // Default addressing ruleset (e.g. North / Central / South)
+  defaultRuleSetId String?
+  settings         Json?
+
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  createdBy      User?              @relation("GenealogyCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  defaultRuleSet KinshipRuleSet?    @relation("GenealogyDefaultRuleSet", fields: [defaultRuleSetId], references: [id], onDelete: SetNull)
+  members        GenealogyMember[]
+  accessGrants   GenealogyAccess[]
+  branches       Branch[]
+  persons        GenealogyPerson[]
+  parentChildren ParentChildRelationship[]
+  marriages      Marriage[]
+  siblings       SiblingRelationship[]
+  evidences      RelationshipEvidence[]
+  ruleSets       KinshipRuleSet[]   @relation("GenealogyRuleSets")
+  approvals      ApprovalRequest[]
+  auditLogs      AuditLog[]
+  timelineEvents TimelineEvent[]
+  albums         Album[]
+  media          Media[]
+  events         Event[]
+  newsPosts      NewsPost[]
+  conversations  Conversation[]
+
+  @@index([visibility])
+  @@index([createdById])
+  @@index([deletedAt])
+  @@map("genealogies")
+}
+
+model Branch {
+  id String @id @default(uuid())
+
+  genealogyId    String
+  parentBranchId String?
+  headPersonId   String?
+
+  name         String
+  code         String?
+  description  String?
+  historyNotes String?
+  orderIndex   Int     @default(0)
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  genealogy     Genealogy         @relation(fields: [genealogyId], references: [id], onDelete: Cascade)
+  parentBranch  Branch?           @relation("BranchHierarchy", fields: [parentBranchId], references: [id], onDelete: SetNull)
+  childBranches Branch[]          @relation("BranchHierarchy")
+  headPerson    Person?           @relation("BranchHead", fields: [headPersonId], references: [id], onDelete: SetNull)
+  persons       GenealogyPerson[]
+  accessGrants  BranchAccess[]
+  ruleSets      KinshipRuleSet[]  @relation("BranchRuleSets")
+  approvals     ApprovalRequest[]
+  conversations Conversation[]
+  events        Event[]
+
+  @@unique([genealogyId, code])
+  @@index([genealogyId, parentBranchId])
+  @@index([genealogyId, orderIndex])
+  @@index([deletedAt])
+  @@map("branches")
+}
+
+model GenealogyPerson {
+  id String @id @default(uuid())
+
+  genealogyId String
+  personId    String
+  branchId    String?
+
+  // Genealogy-specific metadata (isolated from other genealogies)
+  localName          String?
+  generationIndex    Int?
+  branchRole         String?
+  birthOrderInFamily Int?
+  isPatrilineal      Boolean            @default(true)
+  isPrimaryAncestor  Boolean            @default(false)
+  privacyLevel       MediaVisibility    @default(GENEALOGY)
+  notes              String?
+  customFields       Json?
+  verificationStatus VerificationStatus @default(UNKNOWN)
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  genealogy Genealogy @relation(fields: [genealogyId], references: [id], onDelete: Cascade)
+  person    Person    @relation(fields: [personId], references: [id], onDelete: Cascade)
+  branch    Branch?   @relation(fields: [branchId], references: [id], onDelete: SetNull)
+
+  @@unique([genealogyId, personId])
+  @@index([personId])
+  @@index([genealogyId, branchId, generationIndex])
+  @@index([genealogyId, generationIndex])
+  @@index([deletedAt])
+  @@map("genealogy_persons")
+}
+
+model GenealogyMember {
+  id String @id @default(uuid())
+
+  genealogyId String
+  userId      String
+  role        GenealogyMemberRole @default(MEMBER)
+  invitedById String?
+  joinedAt    DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  genealogy Genealogy @relation(fields: [genealogyId], references: [id], onDelete: Cascade)
+  user      User      @relation("GenealogyMemberUser", fields: [userId], references: [id], onDelete: Cascade)
+  invitedBy User?     @relation("GenealogyMemberInvitedBy", fields: [invitedById], references: [id], onDelete: SetNull)
+
+  @@unique([genealogyId, userId])
+  @@index([userId, role])
+  @@map("genealogy_members")
+}
+
+model GenealogyAccess {
+  id String @id @default(uuid())
+
+  genealogyId  String
+  userId       String
+  accessLevel  CrossGenealogyAccessLevel @default(VIEW)
+  relationNote String? // e.g. "bên ngoại", "gia phả vợ", "bà nội"
+  grantedById  String?
+  expiresAt    DateTime?
+  createdAt    DateTime                  @default(now())
+  updatedAt    DateTime                  @updatedAt
+
+  genealogy Genealogy @relation(fields: [genealogyId], references: [id], onDelete: Cascade)
+  user      User      @relation("GenealogyAccessUser", fields: [userId], references: [id], onDelete: Cascade)
+  grantedBy User?     @relation("GenealogyAccessGranter", fields: [grantedById], references: [id], onDelete: SetNull)
+
+  @@unique([genealogyId, userId])
+  @@index([userId, accessLevel])
+  @@map("genealogy_accesses")
+}
+
+model BranchAccess {
+  id String @id @default(uuid())
+
+  branchId    String
+  userId      String
+  accessLevel CrossGenealogyAccessLevel @default(VIEW)
+  grantedById String?
+  createdAt   DateTime                  @default(now())
+  updatedAt   DateTime                  @updatedAt
+
+  branch    Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  user      User   @relation("BranchAccessUser", fields: [userId], references: [id], onDelete: Cascade)
+  grantedBy User?  @relation("BranchAccessGranter", fields: [grantedById], references: [id], onDelete: SetNull)
+
+  @@unique([branchId, userId])
+  @@index([userId])
+  @@map("branch_accesses")
+}
+
+model PersonAccess {
+  id String @id @default(uuid())
+
+  personId    String
+  userId      String
+  accessLevel CrossGenealogyAccessLevel @default(VIEW)
+  grantedById String?
+  createdAt   DateTime                  @default(now())
+  updatedAt   DateTime                  @updatedAt
+
+  person    Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+  user      User   @relation("PersonAccessUser", fields: [userId], references: [id], onDelete: Cascade)
+  grantedBy User?  @relation("PersonAccessGranter", fields: [grantedById], references: [id], onDelete: SetNull)
+
+  @@unique([personId, userId])
+  @@index([userId])
+  @@map("person_accesses")
+}
+
+// ============================================================
+// GIAPHA — RELATIONSHIPS (FLEXIBLE GRAPH MODEL)
+// ============================================================
+
+model Marriage {
+  id String @id @default(uuid())
+
+  genealogyId String
+  personAId   String
+  personBId   String
+
+  marriageOrderA Int?
+  marriageOrderB Int?
+  status         MarriageStatus @default(UNKNOWN)
+
+  // Fuzzy Start Date
+  startCalendar      CalendarType  @default(SOLAR)
+  startDatePrecision DatePrecision @default(UNKNOWN)
+  startYear          Int?
+  startMonth         Int?
+  startDay           Int?
+  startDateText      String?
+
+  // Fuzzy End Date
+  endCalendar      CalendarType  @default(SOLAR)
+  endDatePrecision DatePrecision @default(UNKNOWN)
+  endYear          Int?
+  endMonth         Int?
+  endDay           Int?
+  endDateText      String?
+
+  source             String?
+  notes              String?
+  verificationStatus VerificationStatus @default(UNKNOWN)
+  createdById        String?
+  approvedById       String?
+  approvedAt         DateTime?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+  deletedAt          DateTime?
+
+  genealogy  Genealogy                 @relation(fields: [genealogyId], references: [id], onDelete: Cascade)
+  personA    Person                    @relation("MarriagePersonA", fields: [personAId], references: [id], onDelete: Cascade)
+  personB    Person                    @relation("MarriagePersonB", fields: [personBId], references: [id], onDelete: Cascade)
+  createdBy  User?                     @relation("MarriageCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  approvedBy User?                     @relation("MarriageApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  children   ParentChildRelationship[]
+  evidences  RelationshipEvidence[]
+
+  @@index([genealogyId, personAId])
+  @@index([genealogyId, personBId])
+  @@index([personAId])
+  @@index([personBId])
+  @@index([deletedAt])
+  @@map("marriages")
+}
+
+model ParentChildRelationship {
+  id String @id @default(uuid())
+
+  genealogyId  String
+  parentId     String
+  childId      String
+  marriageId   String?
+  relationType ParentChildType    @default(UNKNOWN_PARENT)
+  birthOrder   Int?
+  source       String?
+  notes        String?
+  status       VerificationStatus @default(UNKNOWN)
+  createdById  String?
+  approvedById String?
+  approvedAt   DateTime?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+  deletedAt    DateTime?
+
+  genealogy  Genealogy              @relation(fields: [genealogyId], references: [id], onDelete: Cascade)
+  parent     Person                 @relation("ParentPerson", fields: [parentId], references: [id], onDelete: Cascade)
+  child      Person                 @relation("ChildPerson", fields: [childId], references: [id], onDelete: Cascade)
+  marriage   Marriage?              @relation(fields: [marriageId], references: [id], onDelete: SetNull)
+  createdBy  User?                  @relation("ParentChildCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  approvedBy User?                  @relation("ParentChildApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  evidences  RelationshipEvidence[]
+
+  @@unique([genealogyId, parentId, childId, relationType])
+  @@index([genealogyId, parentId])
+  @@index([genealogyId, childId])
+  @@index([parentId])
+  @@index([childId])
+  @@index([marriageId])
+  @@index([deletedAt])
+  @@map("parent_child_relationships")
+}
+
+model SiblingRelationship {
+  id String @id @default(uuid())
+
+  genealogyId  String
+  personAId    String
+  personBId    String
+  siblingType  SiblingType        @default(UNKNOWN)
+  source       String?
+  notes        String?
+  status       VerificationStatus @default(UNKNOWN)
+  createdById  String?
+  approvedById String?
+  approvedAt   DateTime?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+  deletedAt    DateTime?
+
+  genealogy  Genealogy              @relation(fields: [genealogyId], references: [id], onDelete: Cascade)
+  personA    Person                 @relation("SiblingPersonA", fields: [personAId], references: [id], onDelete: Cascade)
+  personB    Person                 @relation("SiblingPersonB", fields: [personBId], references: [id], onDelete: Cascade)
+  createdBy  User?                  @relation("SiblingCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  approvedBy User?                  @relation("SiblingApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  evidences  RelationshipEvidence[]
+
+  @@unique([genealogyId, personAId, personBId])
+  @@index([genealogyId, personAId])
+  @@index([genealogyId, personBId])
+  @@index([deletedAt])
+  @@map("sibling_relationships")
+}
+
+model RelationshipEvidence {
+  id String @id @default(uuid())
+
+  genealogyId   String
+  parentChildId String?
+  marriageId    String?
+  siblingId     String?
+  mediaId       String?
+
+  title       String
+  description String?
+  sourceRef   String?
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  genealogy   Genealogy                @relation(fields: [genealogyId], references: [id], onDelete: Cascade)
+  parentChild ParentChildRelationship? @relation(fields: [parentChildId], references: [id], onDelete: Cascade)
+  marriage    Marriage?                @relation(fields: [marriageId], references: [id], onDelete: Cascade)
+  sibling     SiblingRelationship?     @relation(fields: [siblingId], references: [id], onDelete: Cascade)
+  media       Media?                   @relation(fields: [mediaId], references: [id], onDelete: SetNull)
+  createdBy   User?                    @relation("EvidenceCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([genealogyId])
+  @@index([parentChildId])
+  @@index([marriageId])
+  @@index([siblingId])
+  @@map("relationship_evidences")
+}
+
+// ============================================================
+// GIAPHA — KINSHIP RULES & ADDRESSING CONVENTIONS
+// ============================================================
+
+model KinshipRuleSet {
+  id String @id @default(uuid())
+
+  code            String              @unique
+  name            String
+  region          String?
+  description     String?
+  scope           KinshipRuleSetScope @default(NATIONAL_NORTH)
+  genealogyId     String?
+  branchId        String?
+  parentRuleSetId String?
+  version         Int                 @default(1)
+  isDefault       Boolean             @default(false)
+  isActive        Boolean             @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  genealogy     Genealogy?       @relation("GenealogyRuleSets", fields: [genealogyId], references: [id], onDelete: Cascade)
+  branch        Branch?          @relation("BranchRuleSets", fields: [branchId], references: [id], onDelete: Cascade)
+  parentRuleSet KinshipRuleSet?  @relation("RuleSetInheritance", fields: [parentRuleSetId], references: [id], onDelete: SetNull)
+  childRuleSets KinshipRuleSet[] @relation("RuleSetInheritance")
+  usedBy        Genealogy[]      @relation("GenealogyDefaultRuleSet")
+  rules         KinshipRule[]
+
+  @@index([scope, isActive])
+  @@index([genealogyId])
+  @@index([branchId])
+  @@map("kinship_rule_sets")
+}
+
+model KinshipRule {
+  id String @id @default(uuid())
+
+  ruleSetId           String
+  ruleKey             String // Stable semantic key e.g. "PATERNAL_UNCLE_OLDER"
+  lineageSide         String // DIRECT | PATERNAL | MATERNAL | AFFINAL | IN_LAW_PARENTS | EXTENDED
+  generationDelta     Int    // Target gen relative to anchor (+1 = parent, -1 = child)
+  targetGender        Gender @default(UNKNOWN)
+  seniorityCondition  String? // OLDER | YOUNGER | SAME | ANY
+  pathPattern         String? // Symbolic signature e.g. "UP:FATHER,SIDE:BROTHER_OLDER"
+  relationLabel       String // e.g. "bác ruột bên nội"
+  callTarget          String // e.g. "bác"
+  callSelf            String // e.g. "cháu"
+  reverseRelationLabel String
+  reverseCallTarget   String
+  reverseCallSelf     String
+  explanationTemplate String?
+  priority            Int    @default(100)
+  isActive            Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  ruleSet KinshipRuleSet @relation(fields: [ruleSetId], references: [id], onDelete: Cascade)
+
+  @@unique([ruleSetId, ruleKey])
+  @@index([ruleSetId, lineageSide, generationDelta])
+  @@index([ruleSetId, priority])
+  @@map("kinship_rules")
+}
+
+model KinshipQueryHistory {
+  id String @id @default(uuid())
+
+  userId      String
+  personAId   String
+  personBId   String
+  genealogyId String?
+  ruleSetId   String?
+  confidence  VerificationStatus
+  summary     String
+  createdAt   DateTime           @default(now())
+
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  personA Person @relation("KinshipPersonA", fields: [personAId], references: [id], onDelete: Cascade)
+  personB Person @relation("KinshipPersonB", fields: [personBId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([personAId, personBId])
+  @@map("kinship_query_history")
+}
+
+// ============================================================
+// GIAPHA — APPROVAL WORKFLOW & IMMUTABLE AUDIT LOG
+// ============================================================
+
+model ApprovalRequest {
+  id String @id @default(uuid())
+
+  genealogyId    String?
+  branchId       String?
+  entityType     String
+  entityId       String?
+  actionType     ApprovalActionType
+  beforeSnapshot Json?
+  proposedData   Json
+  reason         String?
+  status         ApprovalStatus     @default(PENDING)
+
+  requesterId    String
+  reviewerId     String?
+  reviewNote     String?
+  reviewedAt     DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  genealogy Genealogy?        @relation(fields: [genealogyId], references: [id], onDelete: Cascade)
+  branch    Branch?           @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  requester User              @relation("ApprovalRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  reviewer  User?             @relation("ApprovalReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+  history   ApprovalHistory[]
+
+  @@index([genealogyId, status, createdAt])
+  @@index([requesterId, status])
+  @@index([entityType, entityId])
+  @@map("approval_requests")
+}
+
+model ApprovalHistory {
+  id String @id @default(uuid())
+
+  requestId  String
+  fromStatus ApprovalStatus?
+  toStatus   ApprovalStatus
+  actorId    String?
+  note       String?
+  createdAt  DateTime        @default(now())
+
+  request ApprovalRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  actor   User?           @relation("ApprovalHistoryActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([requestId, createdAt])
+  @@map("approval_history")
+}
+
+model AuditLog {
+  id String @id @default(uuid())
+
+  genealogyId String?
+  actorId     String?
+  approverId  String?
+  entityType  String
+  entityId    String
+  action      String
+  beforeData  Json?
+  afterData   Json?
+  reason      String?
+  source      String?
+  ipAddress   String?
+  createdAt   DateTime @default(now())
+
+  genealogy Genealogy? @relation(fields: [genealogyId], references: [id], onDelete: SetNull)
+  actor     User?      @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+  approver  User?      @relation("AuditApprover", fields: [approverId], references: [id], onDelete: SetNull)
+
+  @@index([genealogyId, createdAt])
+  @@index([entityType, entityId, createdAt])
+  @@index([actorId, createdAt])
+  @@map("audit_logs")
+}
+
+// ============================================================
+// GIAPHA — TIMELINE, MEDIA/ARCHIVE, EVENTS, COMMUNITY
+// ============================================================
+
+model TimelineEvent {
+  id String @id @default(uuid())
+
+  genealogyId String
+  personId    String?
+  title       String
+  description String?
+  category    String?
+
+  calendar      CalendarType  @default(SOLAR)
+  datePrecision DatePrecision @default(UNKNOWN)
+  eventYear     Int?
+  eventMonth    Int?
+  eventDay      Int?
+  isLeapMonth   Boolean       @default(false)
+  dateText      String?
+
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  genealogy Genealogy @relation(fields: [genealogyId], references: [id], onDelete: Cascade)
+  person    Person?   @relation(fields: [personId], references: [id], onDelete: SetNull)
+  createdBy User?     @relation("TimelineCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([genealogyId, eventYear])
+  @@index([personId, eventYear])
+  @@index([deletedAt])
+  @@map("timeline_events")
+}
+
+model Album {
+  id String @id @default(uuid())
+
+  genealogyId String
+  title       String
+  description String?
+  visibility  MediaVisibility @default(GENEALOGY)
+  createdById String?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  deletedAt   DateTime?
+
+  genealogy Genealogy @relation(fields: [genealogyId], references: [id], onDelete: Cascade)
+  createdBy User?     @relation("AlbumCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  media     Media[]
+
+  @@index([genealogyId, visibility])
+  @@index([deletedAt])
+  @@map("albums")
+}
+
+model Media {
+  id String @id @default(uuid())
+
+  genealogyId String
+  albumId     String?
+  personId    String?
+
+  title       String?
+  description String?
+  storageKey  String
+  mimeType    String
+  sizeBytes   Int
+  visibility  MediaVisibility @default(GENEALOGY)
+  isDocument  Boolean         @default(false)
+
+  uploadedById String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
+
+  genealogy       Genealogy              @relation(fields: [genealogyId], references: [id], onDelete: Cascade)
+  album           Album?                 @relation(fields: [albumId], references: [id], onDelete: SetNull)
+  person          Person?                @relation(fields: [personId], references: [id], onDelete: SetNull)
+  uploadedBy      User?                  @relation("MediaUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
+  evidences       RelationshipEvidence[]
+  chatAttachments ChatAttachment[]
+
+  @@index([genealogyId, visibility])
+  @@index([albumId])
+  @@index([personId])
+  @@index([deletedAt])
+  @@map("media")
+}
+
+model ChatAttachment {
+  id String @id @default(uuid())
+
+  messageId String
+  mediaId   String
+  createdAt DateTime @default(now())
+
+  message ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  media   Media       @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, mediaId])
+  @@index([mediaId])
+  @@map("chat_attachments")
+}
+
+model Event {
+  id String @id @default(uuid())
+
+  genealogyId String
+  branchId    String?
+  personId    String?
+
+  title       String
+  description String?
+  location    String?
+  type        EventType @default(FAMILY_EVENT)
+
+  calendar    CalendarType @default(SOLAR)
+  eventYear   Int?
+  eventMonth  Int?
+  eventDay    Int?
+  isLeapMonth Boolean      @default(false)
+  isRecurring Boolean      @default(false)
+  startsAt    DateTime?
+  endsAt      DateTime?
+  reminderDaysBefore Int?  @default(3)
+
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  genealogy    Genealogy          @relation(fields: [genealogyId], references: [id], onDelete: Cascade)
+  branch       Branch?            @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  person       Person?            @relation(fields: [personId], references: [id], onDelete: SetNull)
+  createdBy    User?              @relation("EventCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  participants EventParticipant[]
+
+  @@index([genealogyId, startsAt])
+  @@index([genealogyId, calendar, eventMonth, eventDay])
+  @@index([branchId])
+  @@index([deletedAt])
+  @@map("events")
+}
+
+model EventParticipant {
+  eventId   String
+  userId    String
+  status    RsvpStatus @default(GOING)
+  note      String?
+  updatedAt DateTime   @updatedAt
+  createdAt DateTime   @default(now())
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([eventId, userId])
+  @@index([userId])
+  @@map("event_participants")
+}
+
+model NewsPost {
+  id String @id @default(uuid())
+
+  genealogyId String
+  authorId    String?
+  title       String
+  content     String
+  isPinned    Boolean         @default(false)
+  visibility  MediaVisibility @default(GENEALOGY)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  deletedAt   DateTime?
+
+  genealogy Genealogy @relation(fields: [genealogyId], references: [id], onDelete: Cascade)
+  author    User?     @relation("NewsAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  comments  Comment[]
+
+  @@index([genealogyId, isPinned, createdAt])
+  @@index([deletedAt])
+  @@map("news_posts")
+}
+
+model Comment {
+  id String @id @default(uuid())
+
+  postId    String
+  authorId  String?
+  content   String
+  parentId  String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  post    NewsPost  @relation(fields: [postId], references: [id], onDelete: Cascade)
+  author  User?     @relation("CommentAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  parent  Comment?  @relation("CommentReplies", fields: [parentId], references: [id], onDelete: SetNull)
+  replies Comment[] @relation("CommentReplies")
+
+  @@index([postId, createdAt])
+  @@index([deletedAt])
+  @@map("comments")
 }
