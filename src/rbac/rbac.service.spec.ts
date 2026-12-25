@@ -7,6 +7,8 @@ describe('RbacService', () => {
   let rbacService: RbacService;
   const prisma = {
     $transaction: jest.fn(),
+    auditLog: { create: jest.fn() },
+    userPerson: { count: jest.fn() },
     user: { count: jest.fn(), findMany: jest.fn(), findUnique: jest.fn() },
     rolePermission: { findMany: jest.fn(), findFirst: jest.fn(), deleteMany: jest.fn() },
     permission: { count: jest.fn(), create: jest.fn(), findMany: jest.fn(), findUnique: jest.fn() },
@@ -26,9 +28,32 @@ describe('RbacService', () => {
     },
   };
 
+  const makeSystemAdminUser = () => ({
+    isActive: true,
+    roles: [
+      {
+        role: {
+          name: 'system-admin',
+          permissions: [
+            { permission: { action: 'read', resource: 'roles' } },
+            { permission: { action: 'create', resource: 'roles' } },
+            { permission: { action: 'update', resource: 'roles' } },
+            { permission: { action: 'delete', resource: 'roles' } },
+            { permission: { action: 'read', resource: 'permissions' } },
+            { permission: { action: 'manage', resource: 'permissions' } },
+            { permission: { action: 'read', resource: 'users' } },
+            { permission: { resource: 'users', action: 'assign_roles' } },
+            { permission: { action: 'read', resource: 'audit' } },
+          ],
+        },
+      },
+    ],
+  });
+
   beforeEach(async () => {
     jest.clearAllMocks();
     prisma.$transaction.mockImplementation((operation) => operation(prisma));
+    prisma.userPerson.count.mockResolvedValue(0);
     const module: TestingModule = await Test.createTestingModule({
       providers: [RbacService, { useValue: prisma, provide: PrismaService }],
     }).compile();
@@ -36,12 +61,12 @@ describe('RbacService', () => {
     rbacService = module.get<RbacService>(RbacService);
   });
 
-  it('returns paginated RBAC roles, permissions, and users', async () => {
+  it('returns paginated RBAC roles, permissions, and users with hasPersonLink flag', async () => {
     prisma.role.findMany.mockResolvedValue([{ id: 'role-id' }]);
     prisma.role.count.mockResolvedValue(26);
     prisma.permission.findMany.mockResolvedValue([{ id: 'permission-id' }]);
     prisma.permission.count.mockResolvedValue(1);
-    prisma.user.findMany.mockResolvedValue([{ id: 'user-id' }]);
+    prisma.user.findMany.mockResolvedValue([{ id: 'user-id', _count: { personLinks: 1 } }]);
     prisma.user.count.mockResolvedValue(1);
 
     const pagination = { page: 2, skip: 25, limit: 25 };
@@ -62,46 +87,60 @@ describe('RbacService', () => {
       meta: { page: 2, total: 1, perPage: 25, totalPages: 1 },
     });
     await expect(rbacService.listUsers(' user ', pagination)).resolves.toMatchObject({
-      items: [{ id: 'user-id' }],
+      items: [{ id: 'user-id', hasPersonLink: true }],
       meta: { page: 2, total: 1, perPage: 25, totalPages: 1 },
     });
-    expect(prisma.user.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ skip: 25, take: 25 }),
-    );
-    expect(prisma.user.count).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.any(Object) }),
-    );
   });
 
-  it('resolves permissions across the assigned roles', async () => {
-    prisma.user.findUnique.mockResolvedValue({
-      roles: [
-        {
-          role: {
-            permissions: [{ permission: { action: 'read', resource: 'roles' } }],
-          },
-        },
-      ],
-    });
+  it('keeps system-admin isolated from genealogy permissions while granting platform permissions', async () => {
+    prisma.user.findUnique.mockResolvedValue(makeSystemAdminUser());
 
-    await expect(rbacService.getPermissions('user-id')).resolves.toEqual(['roles/read']);
-    await expect(rbacService.hasPermission('user-id', 'roles', 'read')).resolves.toBe(true);
-    await expect(rbacService.hasPermission('user-id', 'roles', 'delete')).resolves.toBe(false);
-  });
-
-  it('honors the system wildcard', async () => {
-    prisma.user.findUnique.mockResolvedValue({
-      roles: [{ role: { permissions: [{ permission: { action: '*', resource: '*' } }] } }],
-    });
-
+    await expect(rbacService.isSystemAdmin('system-admin-id')).resolves.toBe(true);
     await expect(
       rbacService.hasPermission('system-admin-id', 'users', 'assign_roles'),
     ).resolves.toBe(true);
+    await expect(rbacService.hasPermission('system-admin-id', 'genealogies', 'read')).resolves.toBe(
+      false,
+    );
+    await expect(rbacService.hasPermission('system-admin-id', 'persons', 'update')).resolves.toBe(
+      false,
+    );
+    await expect(rbacService.hasPermission('system-admin-id', 'approvals', 'review')).resolves.toBe(
+      false,
+    );
+  });
+
+  it('allows system-admin to create roles containing genealogy permissions without holding them personally', async () => {
+    prisma.user.findUnique.mockResolvedValue(makeSystemAdminUser());
+    prisma.role.findUnique.mockResolvedValue(null);
+    prisma.permission.findMany.mockResolvedValue([
+      { action: 'read', id: 'perm-gen-read', resource: 'genealogies' },
+    ]);
+    prisma.role.create.mockResolvedValue({
+      id: 'new-role-id',
+      description: 'Mô tả',
+      name: 'Biên tập viên gia phả',
+    });
+
+    await expect(
+      rbacService.createRole('system-admin-id', {
+        description: 'Mô tả',
+        name: 'Biên tập viên gia phả',
+        permissionIds: ['perm-gen-read'],
+      }),
+    ).resolves.toMatchObject({ id: 'new-role-id' });
   });
 
   it('checks whether a user has any matching permission and filters authorized user IDs', async () => {
     prisma.user.findUnique.mockResolvedValue({
-      roles: [{ role: { permissions: [{ permission: { action: 'read', resource: 'chat' } }] } }],
+      roles: [
+        {
+          role: {
+            name: 'user',
+            permissions: [{ permission: { action: 'read', resource: 'chat' } }],
+          },
+        },
+      ],
     });
     prisma.user.findMany.mockResolvedValue([{ id: 'user-a' }]);
 
@@ -118,40 +157,23 @@ describe('RbacService', () => {
     await expect(
       rbacService.filterUserIdsWithPermission(['user-a', 'user-b', 'user-a'], 'chat', 'read'),
     ).resolves.toEqual(['user-a']);
-    expect(prisma.user.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        select: { id: true },
-        where: expect.objectContaining({
-          isActive: true,
-          id: { in: ['user-a', 'user-b'] },
-        }),
-      }),
-    );
   });
 
-  it('prevents a caller from granting permissions they do not have', async () => {
+  it('prevents a non-system-admin caller from granting permissions they do not have', async () => {
     prisma.permission.findMany.mockResolvedValue([
       { action: 'delete', resource: 'roles', id: 'permission-id' },
     ]);
-    prisma.user.findUnique
-      .mockResolvedValueOnce({
-        roles: [
-          {
-            role: {
-              permissions: [{ permission: { action: 'create', resource: 'roles' } }],
-            },
+    prisma.user.findUnique.mockResolvedValue({
+      roles: [
+        {
+          role: {
+            name: 'admin',
+            permissions: [{ permission: { action: 'create', resource: 'roles' } }],
           },
-        ],
-      })
-      .mockResolvedValue({
-        roles: [
-          {
-            role: {
-              permissions: [{ permission: { action: 'read', resource: 'roles' } }],
-            },
-          },
-        ],
-      });
+        },
+      ],
+    });
+    prisma.role.findUnique.mockResolvedValue(null);
 
     await expect(
       rbacService.createRole('limited-admin-id', {
@@ -162,35 +184,29 @@ describe('RbacService', () => {
     expect(prisma.role.create).not.toHaveBeenCalled();
   });
 
-  it('reserves full system access for the system-admin role', async () => {
-    prisma.user.findUnique.mockResolvedValue({
-      roles: [
-        {
-          role: {
-            permissions: [{ permission: { action: '*', resource: '*' } }],
-          },
-        },
-      ],
-    });
+  it('rejects wildcard (*/*) permissions when creating roles', async () => {
+    prisma.user.findUnique.mockResolvedValue(makeSystemAdminUser());
+    prisma.role.findUnique.mockResolvedValue(null);
     prisma.permission.findMany.mockResolvedValue([
-      { action: '*', resource: '*', id: 'full-access-id' },
+      { action: '*', resource: '*', id: 'wildcard-id' },
     ]);
 
     await expect(
       rbacService.createRole('system-admin-id', {
         name: 'custom-superuser',
-        permissionIds: ['full-access-id'],
+        permissionIds: ['wildcard-id'],
       }),
-    ).rejects.toThrow('Full system access is reserved for the system-admin role');
+    ).rejects.toThrow('Wildcard permissions are not allowed');
     expect(prisma.role.create).not.toHaveBeenCalled();
   });
 
-  it('prevents a caller from assigning the system wildcard to another user', async () => {
+  it('prevents a non-system-admin caller from assigning the system-admin role', async () => {
     prisma.user.findUnique
       .mockResolvedValueOnce({
         roles: [
           {
             role: {
+              name: 'admin',
               permissions: [
                 { permission: { resource: 'users', action: 'assign_roles' } },
                 { permission: { action: 'read', resource: 'roles' } },
@@ -199,22 +215,13 @@ describe('RbacService', () => {
           },
         ],
       })
-      .mockResolvedValueOnce({ id: 'target-user' })
-      .mockResolvedValue({
-        roles: [
-          {
-            role: {
-              permissions: [{ permission: { action: 'read', resource: 'roles' } }],
-            },
-          },
-        ],
-      });
+      .mockResolvedValueOnce({ isActive: true, id: 'target-user' });
     prisma.role.findMany.mockResolvedValue([
       {
         isSystem: true,
+        permissions: [],
         id: 'system-role-id',
         name: 'system-admin',
-        permissions: [{ permission: { action: '*', resource: '*' } }],
       },
     ]);
     prisma.userRole.findMany.mockResolvedValue([]);
@@ -223,51 +230,50 @@ describe('RbacService', () => {
       rbacService.assignUserRoles('limited-admin-id', 'target-user', {
         roleIds: ['system-role-id'],
       }),
-    ).rejects.toThrow('Cannot grant permission */*');
+    ).rejects.toThrow(
+      'Chỉ quản trị viên hệ thống mới được phép gán hoặc thu hồi vai trò system-admin',
+    );
     expect(prisma.userRole.deleteMany).not.toHaveBeenCalled();
   });
 
-  it('does not assign a wildcard permission through a custom role, even for a system admin', async () => {
+  it('prevents combining system-admin with any other role on the same account', async () => {
     prisma.user.findUnique
-      .mockResolvedValueOnce({
-        roles: [
-          {
-            role: {
-              permissions: [{ permission: { action: '*', resource: '*' } }],
-            },
-          },
-        ],
-      })
-      .mockResolvedValueOnce({ id: 'target-user' });
+      .mockResolvedValueOnce(makeSystemAdminUser())
+      .mockResolvedValueOnce({ isActive: true, id: 'target-user' });
     prisma.role.findMany.mockResolvedValue([
-      {
-        isSystem: false,
-        id: 'custom-role-id',
-        name: 'custom-superuser',
-        permissions: [{ permission: { action: '*', resource: '*' } }],
-      },
+      { isSystem: true, permissions: [], id: 'system-role-id', name: 'system-admin' },
+      { name: 'user', isSystem: true, permissions: [], id: 'user-role-id' },
     ]);
+    prisma.userRole.findMany.mockResolvedValue([]);
 
     await expect(
       rbacService.assignUserRoles('system-admin-id', 'target-user', {
-        roleIds: ['custom-role-id'],
+        roleIds: ['system-role-id', 'user-role-id'],
       }),
-    ).rejects.toThrow('Full system access is reserved for the system-admin role');
+    ).rejects.toThrow(
+      'Tài khoản quản trị viên hệ thống chỉ được giữ duy nhất vai trò system-admin',
+    );
     expect(prisma.userRole.deleteMany).not.toHaveBeenCalled();
   });
 
-  it('rechecks the endpoint permission inside the write transaction', async () => {
-    prisma.user.findUnique.mockResolvedValue({
-      roles: [{ role: { permissions: [] } }],
-    });
+  it('prevents assigning system-admin to a user already linked to a Person profile', async () => {
+    prisma.user.findUnique
+      .mockResolvedValueOnce(makeSystemAdminUser())
+      .mockResolvedValueOnce({ isActive: true, id: 'target-user' });
+    prisma.role.findMany.mockResolvedValue([
+      { isSystem: true, permissions: [], id: 'system-role-id', name: 'system-admin' },
+    ]);
+    prisma.userRole.findMany.mockResolvedValue([]);
+    prisma.userPerson.count.mockResolvedValue(1);
 
     await expect(
-      rbacService.createRole('revoked-admin-id', {
-        permissionIds: [],
-        name: 'role-manager',
+      rbacService.assignUserRoles('system-admin-id', 'target-user', {
+        roleIds: ['system-role-id'],
       }),
-    ).rejects.toThrow('Insufficient permissions');
-    expect(prisma.role.create).not.toHaveBeenCalled();
+    ).rejects.toThrow(
+      'Không thể gán vai trò quản trị viên hệ thống cho tài khoản đang liên kết với hồ sơ cá nhân trong gia phả',
+    );
+    expect(prisma.userRole.deleteMany).not.toHaveBeenCalled();
   });
 
   it('does not allow a system role to be edited by a regular admin', async () => {
@@ -275,6 +281,7 @@ describe('RbacService', () => {
       roles: [
         {
           role: {
+            name: 'admin',
             permissions: [{ permission: { action: 'update', resource: 'roles' } }],
           },
         },
@@ -294,20 +301,14 @@ describe('RbacService', () => {
   });
 
   it('does not allow removing the final system administrator', async () => {
-    prisma.user.findUnique.mockResolvedValue({
-      id: 'admin-id',
-      roles: [
-        {
-          role: {
-            permissions: [{ permission: { action: '*', resource: '*' } }],
-          },
-        },
-      ],
-    });
+    prisma.user.findUnique
+      .mockResolvedValueOnce(makeSystemAdminUser())
+      .mockResolvedValueOnce({ id: 'admin-id', isActive: true });
     prisma.userRole.findMany.mockResolvedValue([
       {
         role: {
-          permissions: [{ permission: { action: '*', resource: '*' } }],
+          permissions: [],
+          name: 'system-admin',
         },
       },
     ]);

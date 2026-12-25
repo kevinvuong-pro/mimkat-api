@@ -1011,33 +1011,43 @@ ALTER TABLE "comments" ADD CONSTRAINT "comments_parentId_fkey" FOREIGN KEY ("par
 -- Seed Global RBAC Roles & Permissions for Genealogy features
 INSERT INTO "roles" ("id", "name", "description", "isSystem", "updatedAt")
 VALUES
-    ('00000000-0000-4000-8000-000000000004', 'genealogy-editor', 'Manage genealogy trees, persons, relationships, and clan content', false, CURRENT_TIMESTAMP)
+    ('00000000-0000-4000-8000-000000000004', 'Biên tập viên gia phả', 'Biên soạn sổ gia phả, chi nhánh, hồ sơ tộc nhân, quan hệ huyết thống – hôn nhân, quy tắc xưng hô và tư liệu dòng họ', false, CURRENT_TIMESTAMP)
 ON CONFLICT ("name") DO NOTHING;
 
 INSERT INTO "permissions" ("id", "action", "resource", "description", "updatedAt")
 VALUES
-    ('00000000-0000-4000-8000-000000000401', 'read', 'genealogies', 'View genealogies, branches, family trees, and relationship graphs', CURRENT_TIMESTAMP),
-    ('00000000-0000-4000-8000-000000000402', 'create', 'genealogies', 'Create new genealogies', CURRENT_TIMESTAMP),
-    ('00000000-0000-4000-8000-000000000403', 'update', 'genealogies', 'Update genealogy settings, branches, and genealogy person profiles', CURRENT_TIMESTAMP),
-    ('00000000-0000-4000-8000-000000000404', 'delete', 'genealogies', 'Delete branches or remove persons from genealogies', CURRENT_TIMESTAMP),
-    ('00000000-0000-4000-8000-000000000501', 'read', 'persons', 'View person profiles and identity links', CURRENT_TIMESTAMP),
-    ('00000000-0000-4000-8000-000000000502', 'create', 'persons', 'Create person profiles and propose identity links', CURRENT_TIMESTAMP),
-    ('00000000-0000-4000-8000-000000000503', 'update', 'persons', 'Update person profiles and link user accounts', CURRENT_TIMESTAMP),
-    ('00000000-0000-4000-8000-000000000504', 'delete', 'persons', 'Archive (soft-delete) person profiles', CURRENT_TIMESTAMP),
-    ('00000000-0000-4000-8000-000000000601', 'read', 'relationships', 'View family relationships and marriages', CURRENT_TIMESTAMP),
-    ('00000000-0000-4000-8000-000000000602', 'create', 'relationships', 'Create relationships, marriages, siblings, and attach evidence', CURRENT_TIMESTAMP),
-    ('00000000-0000-4000-8000-000000000603', 'update', 'relationships', 'Update parent-child relationships and marriages', CURRENT_TIMESTAMP),
-    ('00000000-0000-4000-8000-000000000604', 'delete', 'relationships', 'Delete relationships, marriages, and siblings', CURRENT_TIMESTAMP),
-    ('00000000-0000-4000-8000-000000000701', 'read', 'kinship', 'Resolve kinship addressing and view kinship rulesets', CURRENT_TIMESTAMP),
-    ('00000000-0000-4000-8000-000000000702', 'manage_rules', 'kinship', 'Configure custom genealogy kinship rules', CURRENT_TIMESTAMP),
-    ('00000000-0000-4000-8000-000000000801', 'read', 'approvals', 'View approval requests', CURRENT_TIMESTAMP),
-    ('00000000-0000-4000-8000-000000000802', 'create', 'approvals', 'Submit and cancel own approval proposals', CURRENT_TIMESTAMP),
-    ('00000000-0000-4000-8000-000000000803', 'review', 'approvals', 'Approve or reject pending approval requests', CURRENT_TIMESTAMP),
-    ('00000000-0000-4000-8000-000000000901', 'read', 'content', 'View timeline milestones, clan events, albums, and archive media', CURRENT_TIMESTAMP),
-    ('00000000-0000-4000-8000-000000000902', 'manage', 'content', 'Create and manage timeline events, clan events, albums, and media', CURRENT_TIMESTAMP),
-    ('00000000-0000-4000-8000-000000000903', 'rsvp', 'content', 'RSVP to clan events', CURRENT_TIMESTAMP),
-    ('00000000-0000-4000-8000-000000000a01', 'read', 'audit', 'View genealogy and system audit logs', CURRENT_TIMESTAMP)
+    ('00000000-0000-4000-8000-000000000401', 'read', 'genealogies', 'Xem sổ gia phả, chi nhánh, phả đồ truyền thống và sơ đồ họ hàng', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000402', 'create', 'genealogies', 'Khởi tạo sổ gia phả mới cho dòng họ', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000403', 'update', 'genealogies', 'Cập nhật thông tin sổ gia phả, chi nhánh và ghi danh tộc nhân', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000404', 'delete', 'genealogies', 'Xóa chi nhánh hoặc gỡ hồ sơ cá nhân khỏi sổ gia phả', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000501', 'read', 'persons', 'Xem danh mục hồ sơ cá nhân, tiểu sử và liên kết danh tính', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000502', 'create', 'persons', 'Tạo hồ sơ cá nhân mới và đề xuất đối chiếu hồ sơ trùng', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000503', 'update', 'persons', 'Chỉnh sửa tiểu sử cá nhân và liên kết tài khoản thành viên', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000504', 'delete', 'persons', 'Lưu trữ ẩn hồ sơ cá nhân khỏi danh sách tra cứu', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000601', 'read', 'relationships', 'Xem quan hệ huyết thống cha mẹ – con, anh chị em và hôn nhân', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000602', 'create', 'relationships', 'Tạo quan hệ cha mẹ – con, hôn nhân, anh chị em và đính kèm tư liệu chứng cứ', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000603', 'update', 'relationships', 'Cập nhật thông tin quan hệ cha mẹ – con và hôn nhân', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000604', 'delete', 'relationships', 'Xóa quan hệ cha mẹ – con, hôn nhân và anh chị em', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000701', 'read', 'kinship', 'Tra cứu vai vế, xưng hô hai chiều và xem bộ quy tắc vùng miền', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000702', 'manage_rules', 'kinship', 'Thiết lập quy tắc xưng hô riêng cho từng dòng họ hoặc chi nhánh', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000801', 'read', 'approvals', 'Xem danh sách đề xuất bổ sung và chỉnh sửa gia phả', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000802', 'create', 'approvals', 'Gửi và rút lại đề xuất cập nhật thông tin gia phả', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000803', 'review', 'approvals', 'Phê duyệt hoặc từ chối các đề xuất thay đổi gia phả', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000901', 'read', 'content', 'Xem mốc lịch sử dòng họ, lịch giỗ tổ, sự kiện, bộ sưu tập và tư liệu', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000902', 'manage', 'content', 'Tạo và quản lý mốc lịch sử, sự kiện việc họ, bộ sưu tập và tư liệu lưu trữ', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000903', 'rsvp', 'content', 'Đăng ký xác nhận tham dự giỗ tổ và sự kiện dòng họ', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000a01', 'read', 'audit', 'Xem nhật ký lịch sử thay đổi theo phạm vi phân quyền', CURRENT_TIMESTAMP)
 ON CONFLICT ("resource", "action") DO NOTHING;
+
+-- Grant system audit/read to system-admin (no genealogy permissions)
+INSERT INTO "role_permissions" ("roleId", "permissionId")
+SELECT r."id", p."id"
+FROM "roles" AS r
+CROSS JOIN "permissions" AS p
+WHERE r."name" = 'system-admin'
+  AND p."resource" = 'audit'
+  AND p."action" = 'read'
+ON CONFLICT DO NOTHING;
 
 -- Grant full genealogy permissions to admin
 INSERT INTO "role_permissions" ("roleId", "permissionId")
@@ -1064,14 +1074,16 @@ WHERE r."name" = 'user'
   )
 ON CONFLICT DO NOTHING;
 
--- Grant genealogy editing permissions to genealogy-editor
+-- Grant genealogy editing, chat, and notification permissions to Biên tập viên gia phả
 INSERT INTO "role_permissions" ("roleId", "permissionId")
 SELECT r."id", p."id"
 FROM "roles" AS r
 CROSS JOIN "permissions" AS p
-WHERE r."name" = 'genealogy-editor'
+WHERE r."name" = 'Biên tập viên gia phả'
   AND (
-    (p."resource" = 'genealogies' AND p."action" IN ('read', 'create', 'update'))
+    (p."resource" = 'notifications' AND p."action" IN ('read', 'manage_devices'))
+    OR (p."resource" = 'chat' AND p."action" IN ('read', 'send'))
+    OR (p."resource" = 'genealogies' AND p."action" IN ('read', 'create', 'update'))
     OR (p."resource" = 'persons' AND p."action" IN ('read', 'create', 'update'))
     OR (p."resource" = 'relationships' AND p."action" IN ('read', 'create', 'update', 'delete'))
     OR (p."resource" = 'kinship' AND p."action" IN ('read', 'manage_rules'))

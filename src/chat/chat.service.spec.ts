@@ -31,11 +31,12 @@ describe('ChatService', () => {
     },
   };
   const config = { get: jest.fn() };
-  const rbacService = { hasPermission: jest.fn() };
+  const rbacService = { hasPermission: jest.fn(), isSystemAdmin: jest.fn() };
   let service: ChatService;
 
   beforeEach(() => {
     jest.clearAllMocks();
+    rbacService.isSystemAdmin.mockResolvedValue(false);
     prisma.$transaction.mockImplementation((fn: (tx: typeof prisma) => unknown) => fn(prisma));
     service = new ChatService(
       config as unknown as ConfigService,

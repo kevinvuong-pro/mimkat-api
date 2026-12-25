@@ -52,16 +52,16 @@ ALTER TABLE "chat_messages" ADD CONSTRAINT "chat_messages_senderId_fkey"
 
 INSERT INTO "permissions" ("id", "action", "resource", "description", "updatedAt")
 VALUES
-    ('00000000-0000-4000-8000-000000000301', 'read', 'chat', 'View chat conversations and messages', CURRENT_TIMESTAMP),
-    ('00000000-0000-4000-8000-000000000302', 'send', 'chat', 'Send chat messages and start direct chats', CURRENT_TIMESTAMP),
-    ('00000000-0000-4000-8000-000000000304', 'manage_groups', 'chat', 'Create and manage group conversations', CURRENT_TIMESTAMP)
+    ('00000000-0000-4000-8000-000000000301', 'read', 'chat', 'Xem danh sách hội thoại và đọc tin nhắn trực tuyến', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000302', 'send', 'chat', 'Gửi tin nhắn và bắt đầu cuộc trò chuyện trực tiếp', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000304', 'manage_groups', 'chat', 'Tạo nhóm trò chuyện, đổi tên nhóm và quản lý thành viên nhóm', CURRENT_TIMESTAMP)
 ON CONFLICT ("resource", "action") DO NOTHING;
 
 INSERT INTO "role_permissions" ("roleId", "permissionId")
 SELECT r."id", p."id"
 FROM "roles" AS r
 CROSS JOIN "permissions" AS p
-WHERE r."name" IN ('admin', 'user')
+WHERE r."name" IN ('system-admin', 'admin', 'user')
   AND p."resource" = 'chat'
   AND p."action" IN ('read', 'send')
 ON CONFLICT DO NOTHING;
@@ -70,7 +70,7 @@ INSERT INTO "role_permissions" ("roleId", "permissionId")
 SELECT r."id", p."id"
 FROM "roles" AS r
 CROSS JOIN "permissions" AS p
-WHERE r."name" = 'admin'
+WHERE r."name" IN ('system-admin', 'admin')
   AND p."resource" = 'chat'
   AND p."action" = 'manage_groups'
 ON CONFLICT DO NOTHING;

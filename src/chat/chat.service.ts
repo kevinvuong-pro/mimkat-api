@@ -378,7 +378,7 @@ export class ChatService {
   async deleteGroupConversation(userId: string, conversationId: string) {
     const conversation = await this.requireManagedGroup(userId, conversationId);
     if (conversation.createdById && conversation.createdById !== userId) {
-      const isSystemAdmin = await this.rbacService.hasPermission(userId, '*', '*');
+      const isSystemAdmin = await this.rbacService.isSystemAdmin(userId);
       if (!isSystemAdmin) {
         throw new ForbiddenException(
           'Only the group creator or a system admin can delete this group',

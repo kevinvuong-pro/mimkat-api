@@ -19,9 +19,9 @@ import {
   IdentityLinkStatus,
   VerificationStatus,
 } from '@/generated/prisma/client';
-import { RbacService } from '@/rbac/rbac.service';
 import { AuditService } from '@/audit/audit.service';
 import { PrismaService } from '@/prisma/prisma.service';
+import { RbacService, SYSTEM_ADMIN_ROLE_NAME } from '@/rbac/rbac.service';
 import { TreeService, type MaternalGenealogyTarget } from '@/tree/tree.service';
 import { createPaginatedData, type PaginationParams } from '@/common/utils/pagination.util';
 import { isVisibilityAllowed, sanitizeLivingPerson } from '@/common/utils/genealogy-privacy.util';
@@ -351,10 +351,25 @@ export class PersonsService {
         select: { id: true },
         where: { id: personId, deletedAt: null },
       }),
-      this.prisma.user.findUnique({ select: { id: true }, where: { id: dto.userId } }),
+      this.prisma.user.findUnique({
+        where: { id: dto.userId },
+        select: {
+          id: true,
+          roles: { select: { role: { select: { name: true } } } },
+        },
+      }),
     ]);
     if (!person) throw new NotFoundException('Person not found');
     if (!targetUser) throw new NotFoundException('Target user not found');
+
+    const isTargetSystemAdmin = targetUser.roles?.some(
+      ({ role }) => role.name === SYSTEM_ADMIN_ROLE_NAME,
+    );
+    if (isTargetSystemAdmin) {
+      throw new BadRequestException(
+        'Tài khoản quản trị viên hệ thống không được phép liên kết với hồ sơ cá nhân trong gia phả',
+      );
+    }
 
     const link = await this.prisma.userPerson.upsert({
       where: { userId_personId: { personId, userId: dto.userId } },

@@ -84,16 +84,29 @@ cần gán một Role chứa những Permission tương ứng.
 
 Ví dụ, hệ thống có ba Role mặc định:
 
-**system-admin**
+**system-admin (Quản trị viên hệ thống)**
 
-Đây là vai trò quản trị viên hệ thống, sở hữu toàn bộ quyền thông qua
-Permission đặc biệt `*/*`.
+Đây là vai trò quản trị viên nền tảng hệ thống. Vai trò này **không dùng quyền
+wildcard `*/*`** và **không có quyền truy cập hoặc can thiệp vào dữ liệu gia phả**
+(`genealogies`, `persons`, `relationships`, `kinship`, `approvals`, `content`).
 
-**admin**
+Phạm vi của `system-admin` bao gồm:
 
-Đây là vai trò quản trị viên thông thường, được cấp các quyền cần thiết để
-quản lý hệ thống, người dùng và các chức năng nghiệp vụ theo Permission được
-gán.
+- Quản trị phân quyền và tài khoản: `roles/*`, `permissions/*`, `users/*`
+- Thông báo và tin nhắn trên hệ thống: `notifications/*`, `chat/*`
+- Xem nhật ký hệ thống (phạm vi quản trị phân quyền): `audit/read`
+- Đặc quyền quản trị RBAC: được phép chỉnh sửa các vai trò hệ thống khác (ngoài
+  `system-admin`), tạo/sửa/xóa mọi vai trò và gán bất kỳ vai trò nào cho người
+  dùng.
+- Ràng buộc tách biệt danh tính: tài khoản `system-admin` **không được liên kết
+  với bất kỳ hồ sơ cá nhân (`Person`) nào** trong gia phả và **chỉ giữ duy nhất
+  vai trò `system-admin`** (không gộp chung với các vai trò khác).
+
+**admin (Quản trị viên gia phả)**
+
+Đây là vai trò quản trị viên nghiệp vụ gia phả, được cấp các quyền để quản lý
+các sổ gia phả, hồ sơ cá nhân, quan hệ huyết thống – hôn nhân, phê duyệt đề
+xuất, tư liệu – sự kiện dòng họ, tin nhắn, thông báo và phân quyền thành viên.
 
 Ví dụ:
 

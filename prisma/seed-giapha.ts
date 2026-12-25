@@ -1432,33 +1432,100 @@ async function main() {
       },
     });
 
-    console.log('6/8 Linking primary user to SELF person profile...');
-    const primaryUser =
-      (await prisma.user.findUnique({ where: { email: 'kevinvuong.work@gmail.com' } })) ??
-      (await prisma.user.findFirst({ orderBy: { createdAt: 'asc' } }));
+    console.log('6/8 Linking non-system-admin clan accounts to Person profiles...');
+    // System admin must NEVER be linked to any Person profile
+    await prisma.userPerson.deleteMany({
+      where: {
+        user: {
+          roles: {
+            some: {
+              role: { name: 'system-admin' },
+            },
+          },
+        },
+      },
+    });
 
-    if (primaryUser) {
+    const memberUser =
+      (await prisma.user.findFirst({
+        where: {
+          email: 'tacuong.vuong@gmail.com',
+          roles: { none: { role: { name: 'system-admin' } } },
+        },
+      })) ??
+      (await prisma.user.findFirst({
+        orderBy: { createdAt: 'asc' },
+        where: {
+          isActive: true,
+          roles: { none: { role: { name: 'system-admin' } } },
+        },
+      }));
+
+    const clanAdminUser =
+      (await prisma.user.findFirst({
+        where: {
+          email: 'hey.tacuong@gmail.com',
+          roles: { none: { role: { name: 'system-admin' } } },
+        },
+      })) ??
+      (await prisma.user.findFirst({
+        orderBy: { createdAt: 'asc' },
+        where: {
+          isActive: true,
+          roles: {
+            some: { role: { name: 'admin' } },
+            none: { role: { name: 'system-admin' } },
+          },
+        },
+      })) ??
+      memberUser;
+
+    if (memberUser) {
+      const approverId = clanAdminUser?.id ?? memberUser.id;
+
       await prisma.userPerson.upsert({
-        update: { isPrimary: true, linkType: UserPersonLinkType.SELF },
-        where: { userId_personId: { personId: IDS.toi, userId: primaryUser.id } },
+        where: { userId_personId: { personId: IDS.toi, userId: memberUser.id } },
+        update: { isPrimary: true, assignedById: approverId, linkType: UserPersonLinkType.SELF },
         create: {
           isPrimary: true,
           personId: IDS.toi,
-          userId: primaryUser.id,
-          assignedById: primaryUser.id,
+          userId: memberUser.id,
+          assignedById: approverId,
           linkType: UserPersonLinkType.SELF,
+          notes: 'Hồ sơ cá nhân chính của thành viên dòng họ',
         },
       });
 
+      if (clanAdminUser && clanAdminUser.id !== memberUser.id) {
+        await prisma.userPerson.upsert({
+          where: { userId_personId: { personId: IDS.anhTrai, userId: clanAdminUser.id } },
+          update: {
+            isPrimary: true,
+            assignedById: clanAdminUser.id,
+            linkType: UserPersonLinkType.SELF,
+          },
+          create: {
+            isPrimary: true,
+            personId: IDS.anhTrai,
+            userId: clanAdminUser.id,
+            assignedById: clanAdminUser.id,
+            linkType: UserPersonLinkType.SELF,
+            notes: 'Hồ sơ cá nhân của Quản trị viên gia phả',
+          },
+        });
+      }
+
       console.log('7/8 Seeding approvals & audit logs...');
       await prisma.approvalRequest.upsert({
-        update: {},
         where: { id: IDS.approvalPending },
+        update: {
+          requesterId: memberUser.id,
+        },
         create: {
           genealogyId: IDS.gNoi,
           id: IDS.approvalPending,
           branchId: IDS.bChiTruong,
-          requesterId: primaryUser.id,
+          requesterId: memberUser.id,
           status: ApprovalStatus.PENDING,
           actionType: ApprovalActionType.UPDATE,
           entityType: 'ParentChildRelationship',
@@ -1468,15 +1535,18 @@ async function main() {
         },
       });
       await prisma.approvalRequest.upsert({
-        update: {},
         where: { id: IDS.approvalDone },
+        update: {
+          reviewerId: approverId,
+          requesterId: memberUser.id,
+        },
         create: {
           id: IDS.approvalDone,
           genealogyId: IDS.gNoi,
           entityType: 'Marriage',
           reviewedAt: new Date(),
-          reviewerId: primaryUser.id,
-          requesterId: primaryUser.id,
+          reviewerId: approverId,
+          requesterId: memberUser.id,
           status: ApprovalStatus.APPROVED,
           actionType: ApprovalActionType.CREATE,
           reason: 'Xác nhận cuộc hôn nhân thứ hai của ông Nguyễn Văn Minh.',
@@ -1484,17 +1554,20 @@ async function main() {
         },
       });
       await prisma.auditLog.upsert({
-        update: {},
         where: { id: IDS.audit1 },
+        update: {
+          actorId: approverId,
+          approverId: approverId,
+        },
         create: {
           id: IDS.audit1,
           source: 'SEED',
           entityId: IDS.gNoi,
           action: 'SEED_INIT',
+          actorId: approverId,
           genealogyId: IDS.gNoi,
-          actorId: primaryUser.id,
+          approverId: approverId,
           entityType: 'Genealogy',
-          approverId: primaryUser.id,
           reason: 'Khởi tạo dữ liệu mẫu đa gia phả 7 đời',
         },
       });
@@ -1575,12 +1648,12 @@ async function main() {
     for (const ev of events) {
       await prisma.event.upsert({ create: ev, update: {}, where: { id: ev.id } });
     }
-    if (primaryUser) {
+    if (memberUser) {
       await prisma.eventParticipant.upsert({
         update: {},
-        where: { eventId_userId: { userId: primaryUser.id, eventId: IDS.eventGioTo } },
+        where: { eventId_userId: { userId: memberUser.id, eventId: IDS.eventGioTo } },
         create: {
-          userId: primaryUser.id,
+          userId: memberUser.id,
           eventId: IDS.eventGioTo,
           status: RsvpStatus.GOING,
           note: 'Cả gia đình tham dự',

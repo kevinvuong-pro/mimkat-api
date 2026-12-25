@@ -87,33 +87,27 @@ ALTER TABLE "role_permissions" ADD CONSTRAINT "role_permissions_permissionId_fke
 
 INSERT INTO "roles" ("id", "name", "description", "isSystem", "updatedAt")
 VALUES
-    ('00000000-0000-4000-8000-000000000001', 'system-admin', 'Full system access', true, CURRENT_TIMESTAMP),
-    ('00000000-0000-4000-8000-000000000002', 'admin', 'Business administration access', true, CURRENT_TIMESTAMP),
-    ('00000000-0000-4000-8000-000000000003', 'user', 'Standard user access', true, CURRENT_TIMESTAMP);
+    ('00000000-0000-4000-8000-000000000001', 'system-admin', 'Quản trị viên hệ thống: quản lý tài khoản, vai trò, danh mục quyền, thông báo hệ thống, nhóm trò chuyện và nhật ký hệ thống (không can thiệp dữ liệu gia phả)', true, CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000002', 'admin', 'Quản trị viên gia phả: quản lý toàn diện các sổ gia phả, phê duyệt đề xuất, tư liệu sự kiện, tin nhắn, thông báo và phân quyền thành viên', true, CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000003', 'user', 'Thành viên dòng họ: tra cứu gia phả, vai vế xưng hô, gửi đề xuất bổ sung, báo danh sự kiện, nhắn tin và nhận thông báo', true, CURRENT_TIMESTAMP);
 
 INSERT INTO "permissions" ("id", "action", "resource", "description", "updatedAt")
 VALUES
-    ('00000000-0000-4000-8000-000000000101', 'read', 'roles', 'View roles', CURRENT_TIMESTAMP),
-    ('00000000-0000-4000-8000-000000000102', 'create', 'roles', 'Create roles', CURRENT_TIMESTAMP),
-    ('00000000-0000-4000-8000-000000000103', 'update', 'roles', 'Update roles', CURRENT_TIMESTAMP),
-    ('00000000-0000-4000-8000-000000000104', 'delete', 'roles', 'Delete roles', CURRENT_TIMESTAMP),
-    ('00000000-0000-4000-8000-000000000105', 'read', 'permissions', 'View permissions', CURRENT_TIMESTAMP),
-    ('00000000-0000-4000-8000-000000000106', 'manage', 'permissions', 'Manage permissions', CURRENT_TIMESTAMP),
-    ('00000000-0000-4000-8000-000000000107', 'read', 'users', 'View users for role assignment', CURRENT_TIMESTAMP),
-    ('00000000-0000-4000-8000-000000000108', 'assign_roles', 'users', 'Assign roles to users', CURRENT_TIMESTAMP),
-    ('00000000-0000-4000-8000-000000000109', '*', '*', 'Full system access', CURRENT_TIMESTAMP);
+    ('00000000-0000-4000-8000-000000000101', 'read', 'roles', 'Xem danh sách và chi tiết các vai trò phân quyền', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000102', 'create', 'roles', 'Tạo vai trò phân quyền mới', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000103', 'update', 'roles', 'Chỉnh sửa mô tả và danh sách quyền của vai trò', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000104', 'delete', 'roles', 'Xóa vai trò tùy chỉnh khỏi hệ thống', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000105', 'read', 'permissions', 'Xem danh mục quyền hạn trong hệ thống', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000106', 'manage', 'permissions', 'Thêm mới, cập nhật và xóa quyền hạn trong danh mục', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000107', 'read', 'users', 'Xem danh sách tài khoản người dùng để quản trị và phân quyền', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000108', 'assign_roles', 'users', 'Gán và thu hồi vai trò truy cập cho tài khoản người dùng', CURRENT_TIMESTAMP);
 
 INSERT INTO "role_permissions" ("roleId", "permissionId")
-VALUES
-    ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000109'),
-    ('00000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-000000000101'),
-    ('00000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-000000000102'),
-    ('00000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-000000000103'),
-    ('00000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-000000000104'),
-    ('00000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-000000000105'),
-    ('00000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-000000000106'),
-    ('00000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-000000000107'),
-    ('00000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-000000000108');
+SELECT r."id", p."id"
+FROM "roles" AS r
+CROSS JOIN "permissions" AS p
+WHERE r."name" IN ('system-admin', 'admin')
+  AND p."resource" IN ('roles', 'permissions', 'users');
 
 INSERT INTO "user_roles" ("userId", "roleId")
 SELECT "id", '00000000-0000-4000-8000-000000000003'

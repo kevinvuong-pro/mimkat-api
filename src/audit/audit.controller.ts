@@ -1,8 +1,8 @@
 import { Get, Query, Controller } from '@nestjs/common';
 
 import { AuditService } from '@/audit/audit.service';
-import { RequirePermission } from '@/common/decorators';
 import { getPaginationParams } from '@/common/utils/pagination.util';
+import { CurrentUser, type UserPayload, RequirePermission } from '@/common/decorators';
 
 @Controller('audit-logs')
 export class AuditController {
@@ -11,6 +11,7 @@ export class AuditController {
   @Get()
   @RequirePermission('audit', 'read')
   list(
+    @CurrentUser() user: undefined | UserPayload,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
     @Query('genealogyId') genealogyId?: string,
@@ -18,11 +19,15 @@ export class AuditController {
     @Query('entityId') entityId?: string,
     @Query('actorId') actorId?: string,
   ) {
-    return this.auditService.list(getPaginationParams(page, limit), {
-      actorId,
-      entityId,
-      entityType,
-      genealogyId,
-    });
+    return this.auditService.list(
+      getPaginationParams(page, limit),
+      {
+        actorId,
+        entityId,
+        entityType,
+        genealogyId,
+      },
+      user?.id,
+    );
   }
 }

@@ -299,18 +299,15 @@ describe('GiaPha HTTP API Integration (Global RBAC, Tree, Per-Mother Maternal Na
 
     const userPermissions: Record<string, string[]> = {
       guest: [],
-      'sys-admin': ['*/*'],
       'user-y1': ['genealogies/read', 'kinship/read'],
       'user-z1': ['genealogies/read', 'kinship/read'],
+      'clan-admin': ['genealogies/read', 'audit/read'],
+      'sys-admin': ['roles/read', 'users/read', 'audit/read', 'chat/read', 'notifications/read'],
     };
 
     const hasPerm = (uid: string, resource: string, action: string) => {
       const grants = userPermissions[uid] ?? [];
-      return (
-        grants.includes('*/*') ||
-        grants.includes(`${resource}/*`) ||
-        grants.includes(`${resource}/${action}`)
-      );
+      return grants.includes(`${resource}/*`) || grants.includes(`${resource}/${action}`);
     };
 
     const moduleRef = await Test.createTestingModule({
@@ -349,7 +346,7 @@ describe('GiaPha HTTP API Integration (Global RBAC, Tree, Per-Mother Maternal Na
     await app.close();
   });
 
-  it('Global RbacGuard rejects guest without genealogies/read or audit/read with 403 Forbidden', async () => {
+  it('Global RbacGuard blocks guest and system-admin from genealogy trees while allowing audit/read', async () => {
     currentTestUserId = 'guest';
 
     await request(app.getHttpServer()).get(`/tree/genealogy/${IDS.gX}/traditional`).expect(403);
@@ -357,7 +354,13 @@ describe('GiaPha HTTP API Integration (Global RBAC, Tree, Per-Mother Maternal Na
     currentTestUserId = 'user-y1';
     await request(app.getHttpServer()).get('/audit-logs').expect(403);
 
+    // system-admin cannot access genealogy trees (403) and only views system audit logs (200)
     currentTestUserId = 'sys-admin';
+    await request(app.getHttpServer()).get(`/tree/genealogy/${IDS.gX}/traditional`).expect(403);
+    await request(app.getHttpServer()).get('/audit-logs').expect(200);
+
+    currentTestUserId = 'clan-admin';
+    await request(app.getHttpServer()).get(`/tree/genealogy/${IDS.gX}/traditional`).expect(200);
     await request(app.getHttpServer()).get('/audit-logs').expect(200);
   });
 

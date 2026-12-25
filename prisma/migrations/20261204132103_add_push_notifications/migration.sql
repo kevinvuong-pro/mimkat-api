@@ -115,15 +115,15 @@ ALTER TABLE "notification_deliveries" ADD CONSTRAINT "notification_deliveries_fc
 
 INSERT INTO "permissions" ("id", "action", "resource", "description", "updatedAt")
 VALUES
-    ('00000000-0000-4000-8000-000000000201', 'read', 'notifications', 'View own notifications', CURRENT_TIMESTAMP),
-    ('00000000-0000-4000-8000-000000000202', 'manage_devices', 'notifications', 'Manage own push notification devices', CURRENT_TIMESTAMP),
-    ('00000000-0000-4000-8000-000000000203', 'create', 'notifications', 'Send notifications to users', CURRENT_TIMESTAMP);
+    ('00000000-0000-4000-8000-000000000201', 'read', 'notifications', 'Xem hộp thư thông báo của tài khoản cá nhân', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000202', 'manage_devices', 'notifications', 'Quản lý thiết bị nhận thông báo đẩy của cá nhân', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000203', 'create', 'notifications', 'Gửi thông báo hệ thống hoặc thông báo dòng họ tới người dùng', CURRENT_TIMESTAMP);
 
 INSERT INTO "role_permissions" ("roleId", "permissionId")
 SELECT r."id", p."id"
 FROM "roles" AS r
 CROSS JOIN "permissions" AS p
-WHERE r."name" IN ('admin', 'user')
+WHERE r."name" IN ('system-admin', 'admin', 'user')
   AND p."resource" = 'notifications'
   AND p."action" IN ('read', 'manage_devices');
 
@@ -131,6 +131,6 @@ INSERT INTO "role_permissions" ("roleId", "permissionId")
 SELECT r."id", p."id"
 FROM "roles" AS r
 CROSS JOIN "permissions" AS p
-WHERE r."name" = 'admin'
+WHERE r."name" IN ('system-admin', 'admin')
   AND p."resource" = 'notifications'
   AND p."action" = 'create';
