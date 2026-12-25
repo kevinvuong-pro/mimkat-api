@@ -568,9 +568,9 @@ const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
 const PRIMARY_USERS = [
   {
     username: 'kevinvuong',
+    fullName: 'Vương Cương',
     roles: ['system-admin'],
     phoneNumber: '+84901234567',
-    fullName: 'Vương Cương (QTHT)',
     googleId: '118289335179566927292',
     email: 'kevinvuong.work@gmail.com',
     id: '5f3adb76-cc50-4f3c-ac18-77fae230e017',
