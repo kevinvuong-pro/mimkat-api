@@ -1,24 +1,27 @@
-import { ForbiddenException, BadRequestException } from '@nestjs/common';
+import { BadRequestException } from '@nestjs/common';
 
+import { RbacService } from '@/rbac/rbac.service';
 import { AuditService } from '@/audit/audit.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { ParentChildType } from '@/generated/prisma/client';
 import { RelationshipsService } from '@/relationships/relationships.service';
-import { ScopedAuthorizationService } from '@/scoped-authz/scoped-authorization.service';
 
-describe('RelationshipsService (Marriage-Child Integrity, Cycle Checks & Branch Scope)', () => {
+describe('RelationshipsService (Marriage-Child Integrity, Cycle Checks & Global RBAC Privacy)', () => {
   const mockTx = {
     genealogyPerson: { findMany: jest.fn() },
     marriage: { create: jest.fn(), findFirst: jest.fn() },
     parentChildRelationship: { create: jest.fn(), findMany: jest.fn() },
   };
   const mockPrisma = {
+    marriage: { findMany: jest.fn() },
+    genealogyPerson: { findMany: jest.fn() },
+    siblingRelationship: { findMany: jest.fn() },
+    parentChildRelationship: { findMany: jest.fn() },
     $transaction: jest.fn((cb: (tx: typeof mockTx) => unknown) => cb(mockTx)),
   };
   const mockAudit = { record: jest.fn() };
-  const mockAuthz = {
-    assertGenealogyAccess: jest.fn(),
-    assertPersonsInEditableScope: jest.fn(),
+  const mockRbac = {
+    hasAnyPermission: jest.fn(),
   };
 
   let service: RelationshipsService;
@@ -28,12 +31,11 @@ describe('RelationshipsService (Marriage-Child Integrity, Cycle Checks & Branch 
     service = new RelationshipsService(
       mockPrisma as unknown as PrismaService,
       mockAudit as unknown as AuditService,
-      mockAuthz as unknown as ScopedAuthorizationService,
+      mockRbac as unknown as RbacService,
     );
   });
 
   it('blocks creating parent-child edge if either person is not in the genealogy', async () => {
-    mockAuthz.assertPersonsInEditableScope.mockResolvedValue(undefined);
     mockTx.genealogyPerson.findMany.mockResolvedValue([{ personId: 'p1' }]);
 
     await expect(
@@ -49,7 +51,6 @@ describe('RelationshipsService (Marriage-Child Integrity, Cycle Checks & Branch 
   });
 
   it('blocks creating a parent-child cycle', async () => {
-    mockAuthz.assertPersonsInEditableScope.mockResolvedValue(undefined);
     mockTx.genealogyPerson.findMany.mockResolvedValue([
       { personId: 'child' },
       { personId: 'parent' },
@@ -69,7 +70,6 @@ describe('RelationshipsService (Marriage-Child Integrity, Cycle Checks & Branch 
   });
 
   it('blocks linking a child to a marriageId that does not belong to the specified parent', async () => {
-    mockAuthz.assertPersonsInEditableScope.mockResolvedValue(undefined);
     mockTx.genealogyPerson.findMany.mockResolvedValue([
       { personId: 'father-x' },
       { personId: 'child-y1' },
@@ -92,7 +92,6 @@ describe('RelationshipsService (Marriage-Child Integrity, Cycle Checks & Branch 
   });
 
   it('allows multiple marriages for the same person and binds each child to its exact marriage + records AuditLog', async () => {
-    mockAuthz.assertPersonsInEditableScope.mockResolvedValue(undefined);
     mockTx.genealogyPerson.findMany.mockResolvedValue([
       { personId: 'father-x' },
       { personId: 'child-y1' },
@@ -130,17 +129,25 @@ describe('RelationshipsService (Marriage-Child Integrity, Cycle Checks & Branch 
     );
   });
 
-  it('blocks Branch Admin when target persons belong to an unauthorized branch', async () => {
-    mockAuthz.assertPersonsInEditableScope.mockRejectedValue(
-      new ForbiddenException('Branch Admin cannot modify persons outside assigned branch'),
-    );
+  it('hides relationships involving PRIVATE / ADMIN_ONLY profiles for read-only RBAC users', async () => {
+    mockRbac.hasAnyPermission.mockResolvedValue(false);
+    mockPrisma.genealogyPerson.findMany.mockResolvedValue([
+      { personId: 'p-public', privacyLevel: 'GENEALOGY' },
+      { personId: 'p-private', privacyLevel: 'PRIVATE' },
+    ]);
+    mockPrisma.parentChildRelationship.findMany.mockResolvedValue([
+      {
+        id: 'pc-secret',
+        childId: 'p-private',
+        parentId: 'p-public',
+        child: { gender: 'MALE', id: 'p-private', fullName: 'Hidden' },
+        parent: { gender: 'MALE', id: 'p-public', fullName: 'Visible' },
+      },
+    ]);
+    mockPrisma.marriage.findMany.mockResolvedValue([]);
+    mockPrisma.siblingRelationship.findMany.mockResolvedValue([]);
 
-    await expect(
-      service.createMarriage('branch-admin', {
-        genealogyId: 'g1',
-        personAId: 'p-other-1',
-        personBId: 'p-other-2',
-      }),
-    ).rejects.toThrow(ForbiddenException);
+    const res = await service.listByGenealogy('reader-user', 'g1');
+    expect(res.parentChildren).toHaveLength(0);
   });
 });

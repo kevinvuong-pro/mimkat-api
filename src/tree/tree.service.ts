@@ -1,11 +1,24 @@
 import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
 
 import {
-  ScopedAuthorizationService,
-  type MaternalGenealogyTarget,
-} from '@/scoped-authz/scoped-authorization.service';
+  Gender,
+  ParentChildType,
+  UserPersonLinkType,
+  GenealogyVisibility,
+} from '@/generated/prisma/client';
+import { RbacService } from '@/rbac/rbac.service';
 import { PrismaService } from '@/prisma/prisma.service';
-import { Gender, ParentChildType } from '@/generated/prisma/client';
+import { isVisibilityAllowed, sanitizeLivingPerson } from '@/common/utils/genealogy-privacy.util';
+
+export interface MaternalGenealogyTarget {
+  slug: string;
+  genealogyId: string;
+  connectorName: string;
+  genealogyName: string;
+  surname: null | string;
+  connectorPersonId: string;
+  visibility: GenealogyVisibility;
+}
 
 export interface TreeSpouseView {
   gender: Gender;
@@ -52,26 +65,304 @@ export interface TraditionalTreeNode {
 export class TreeService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly scopedAuthz: ScopedAuthorizationService,
+    private readonly rbacService: RbacService,
   ) {}
+
+  private canManageGenealogies(userId: string): Promise<boolean> {
+    return this.rbacService.hasAnyPermission(userId, [
+      { action: 'update', resource: 'genealogies' },
+      { action: 'delete', resource: 'genealogies' },
+    ]);
+  }
+
+  private canViewSensitivePersons(userId: string): Promise<boolean> {
+    return this.rbacService.hasAnyPermission(userId, [
+      { action: 'update', resource: 'genealogies' },
+      { action: 'update', resource: 'persons' },
+      { action: 'delete', resource: 'persons' },
+    ]);
+  }
+
+  /**
+   * Pure graph algorithm computing which connector Person IDs inside `sourceGenealogyId`
+   * belong to `selfPersonIds`'s TRUE maternal lineage (mother, paternal grandmother,
+   * paternal great-grandmother, etc.) or own/descendant marriages.
+   *
+   * Multi-wife rule:
+   * If Father X has wives Y (mother of Y1) and Z (mother of Z1, Z2):
+   * - Y1's upward traversal from Y1 only accepts Y (via mother ParentChild edge or
+   *   Father->Y1 edge's `marriageId` matching Marriage(X, Y)).
+   * - Co-wife Z (and any co-wife of grandfather / great-grandfather at higher generations)
+   *   is NEVER added to Y1's eligible connectors.
+   */
+  computeEligibleRelatedConnectors(
+    selfPersonIds: string[],
+    personsById: Map<string, { id: string; gender: Gender }>,
+    parentChildEdges: Array<{
+      childId: string;
+      parentId: string;
+      marriageId: null | string;
+      relationType: ParentChildType;
+    }>,
+    marriages: Array<{
+      id: string;
+      personAId: string;
+      personBId: string;
+    }>,
+  ): Set<string> {
+    const eligible = new Set<string>(selfPersonIds);
+    const marriageById = new Map(marriages.map((m) => [m.id, m]));
+    const marriagesByPerson = new Map<string, typeof marriages>();
+    for (const m of marriages) {
+      const listA = marriagesByPerson.get(m.personAId) ?? [];
+      listA.push(m);
+      marriagesByPerson.set(m.personAId, listA);
+      const listB = marriagesByPerson.get(m.personBId) ?? [];
+      listB.push(m);
+      marriagesByPerson.set(m.personBId, listB);
+    }
+
+    const parentEdgesByChild = new Map<string, typeof parentChildEdges>();
+    const childEdgesByParent = new Map<string, typeof parentChildEdges>();
+    for (const edge of parentChildEdges) {
+      const pList = parentEdgesByChild.get(edge.childId) ?? [];
+      pList.push(edge);
+      parentEdgesByChild.set(edge.childId, pList);
+
+      const cList = childEdgesByParent.get(edge.parentId) ?? [];
+      cList.push(edge);
+      childEdgesByParent.set(edge.parentId, cList);
+    }
+
+    // 1. Upward ancestor traversal: strictly follow true biological/adoptive parents & marriageId
+    const visitedUp = new Set<string>();
+    const upQueue = [...selfPersonIds];
+
+    while (upQueue.length > 0) {
+      const childId = upQueue.shift()!;
+      if (visitedUp.has(childId)) continue;
+      visitedUp.add(childId);
+
+      const pEdges = parentEdgesByChild.get(childId) ?? [];
+      const trueParentsForChild = new Set<string>();
+
+      for (const edge of pEdges) {
+        if (
+          edge.relationType === ParentChildType.STEP_MOTHER ||
+          edge.relationType === ParentChildType.STEP_FATHER
+        ) {
+          continue;
+        }
+
+        const parent = personsById.get(edge.parentId);
+        const isMotherEdge =
+          edge.relationType === ParentChildType.BIOLOGICAL_MOTHER ||
+          edge.relationType === ParentChildType.ADOPTIVE_MOTHER ||
+          (edge.relationType === ParentChildType.UNKNOWN_PARENT &&
+            parent?.gender === Gender.FEMALE);
+
+        const isFatherEdge =
+          edge.relationType === ParentChildType.BIOLOGICAL_FATHER ||
+          edge.relationType === ParentChildType.ADOPTIVE_FATHER ||
+          (edge.relationType === ParentChildType.UNKNOWN_PARENT && parent?.gender === Gender.MALE);
+
+        if (isMotherEdge) {
+          eligible.add(edge.parentId);
+          trueParentsForChild.add(edge.parentId);
+        } else if (isFatherEdge) {
+          trueParentsForChild.add(edge.parentId);
+          if (edge.marriageId) {
+            const marriage = marriageById.get(edge.marriageId);
+            if (marriage) {
+              const otherSpouseId =
+                marriage.personAId === edge.parentId
+                  ? marriage.personBId
+                  : marriage.personBId === edge.parentId
+                    ? marriage.personAId
+                    : null;
+              if (otherSpouseId) {
+                eligible.add(otherSpouseId);
+                trueParentsForChild.add(otherSpouseId);
+              }
+            }
+          }
+        }
+      }
+
+      for (const pid of trueParentsForChild) {
+        if (!visitedUp.has(pid)) {
+          upQueue.push(pid);
+        }
+      }
+    }
+
+    // 2. Own spouses & direct descendants' spouses (never touches ancestors' co-wives)
+    const visitedDown = new Set<string>();
+    const downQueue = [...selfPersonIds];
+    while (downQueue.length > 0) {
+      const currId = downQueue.shift()!;
+      if (visitedDown.has(currId)) continue;
+      visitedDown.add(currId);
+      eligible.add(currId);
+
+      for (const m of marriagesByPerson.get(currId) ?? []) {
+        const spouseId = m.personAId === currId ? m.personBId : m.personAId;
+        eligible.add(spouseId);
+      }
+
+      for (const cEdge of childEdgesByParent.get(currId) ?? []) {
+        if (
+          cEdge.relationType !== ParentChildType.STEP_FATHER &&
+          cEdge.relationType !== ParentChildType.STEP_MOTHER &&
+          !visitedDown.has(cEdge.childId)
+        ) {
+          downQueue.push(cEdge.childId);
+        }
+      }
+    }
+
+    return eligible;
+  }
+
+  /**
+   * Resolves maternal/natal genealogy navigation targets from `sourceGenealogyId`:
+   * - If caller has a verified `UserPerson(SELF)` link in `sourceGenealogyId`, strictly
+   *   enforces the per-mother bloodline rule (`computeEligibleRelatedConnectors`) so co-wives
+   *   are never suggested as the caller's maternal genealogy.
+   * - Users with genealogy edit/manage RBAC permissions (`genealogies/update` | `genealogies/delete`)
+   *   without a personal `SELF` link in `sourceGenealogyId` can inspect all linked clans.
+   */
+  async getAuthorizedMaternalTargetsMap(
+    userId: string,
+    sourceGenealogyId: string,
+  ): Promise<Map<string, MaternalGenealogyTarget>> {
+    const [canManage, sourceProfiles, selfLinks] = await Promise.all([
+      this.canManageGenealogies(userId),
+      this.prisma.genealogyPerson.findMany({
+        where: { deletedAt: null, genealogyId: sourceGenealogyId },
+        include: { person: { select: { id: true, gender: true, fullName: true } } },
+      }),
+      this.prisma.userPerson.findMany({
+        select: { personId: true },
+        where: { userId, linkType: UserPersonLinkType.SELF },
+      }),
+    ]);
+
+    const personsById = new Map(sourceProfiles.map((gp) => [gp.personId, gp.person]));
+    const selfIdsInSource = selfLinks.map((l) => l.personId).filter((pid) => personsById.has(pid));
+
+    let eligibleConnectorIds: Set<string>;
+    if (selfIdsInSource.length > 0) {
+      const [pcEdges, marriages] = await Promise.all([
+        this.prisma.parentChildRelationship.findMany({
+          where: { deletedAt: null, genealogyId: sourceGenealogyId },
+          select: { childId: true, parentId: true, marriageId: true, relationType: true },
+        }),
+        this.prisma.marriage.findMany({
+          select: { id: true, personAId: true, personBId: true },
+          where: { deletedAt: null, genealogyId: sourceGenealogyId },
+        }),
+      ]);
+      eligibleConnectorIds = this.computeEligibleRelatedConnectors(
+        selfIdsInSource,
+        personsById,
+        pcEdges,
+        marriages,
+      );
+    } else if (canManage) {
+      eligibleConnectorIds = new Set(personsById.keys());
+    } else {
+      return new Map();
+    }
+
+    if (eligibleConnectorIds.size === 0) {
+      return new Map();
+    }
+
+    const canonicalConnectorByLookupId = new Map<string, string>();
+    for (const id of eligibleConnectorIds) {
+      canonicalConnectorByLookupId.set(id, id);
+    }
+    const confirmedLinks =
+      (await this.prisma.personIdentityLink?.findMany({
+        select: { sourcePersonId: true, targetPersonId: true },
+        where: {
+          status: 'CONFIRMED',
+          OR: [
+            { sourcePersonId: { in: [...eligibleConnectorIds] } },
+            { targetPersonId: { in: [...eligibleConnectorIds] } },
+          ],
+        },
+      })) ?? [];
+    for (const link of confirmedLinks) {
+      if (
+        eligibleConnectorIds.has(link.sourcePersonId) &&
+        !canonicalConnectorByLookupId.has(link.targetPersonId)
+      ) {
+        canonicalConnectorByLookupId.set(link.targetPersonId, link.sourcePersonId);
+      } else if (
+        eligibleConnectorIds.has(link.targetPersonId) &&
+        !canonicalConnectorByLookupId.has(link.sourcePersonId)
+      ) {
+        canonicalConnectorByLookupId.set(link.sourcePersonId, link.targetPersonId);
+      }
+    }
+
+    const externalProfiles = await this.prisma.genealogyPerson.findMany({
+      include: {
+        person: { select: { id: true, fullName: true } },
+        genealogy: {
+          select: { id: true, name: true, slug: true, surname: true, visibility: true },
+        },
+      },
+      where: {
+        deletedAt: null,
+        isPatrilineal: true,
+        genealogy: { deletedAt: null },
+        genealogyId: { not: sourceGenealogyId },
+        personId: { in: [...canonicalConnectorByLookupId.keys()] },
+      },
+    });
+
+    const result = new Map<string, MaternalGenealogyTarget>();
+    for (const ext of externalProfiles) {
+      if (!isVisibilityAllowed(ext.privacyLevel, canManage)) continue;
+      const sourceConnectorId = canonicalConnectorByLookupId.get(ext.personId) ?? ext.personId;
+      if (result.has(sourceConnectorId)) continue;
+      result.set(sourceConnectorId, {
+        slug: ext.genealogy.slug,
+        genealogyId: ext.genealogy.id,
+        surname: ext.genealogy.surname,
+        genealogyName: ext.genealogy.name,
+        connectorName: ext.person.fullName,
+        connectorPersonId: sourceConnectorId,
+        visibility: ext.genealogy.visibility,
+      });
+    }
+
+    return result;
+  }
 
   async checkMaternalNavigation(
     userId: string,
     sourceGenealogyId: string,
     connectorPersonId: string,
   ): Promise<MaternalGenealogyTarget> {
-    return this.scopedAuthz.checkMaternalGenealogyNavigation(
-      userId,
-      sourceGenealogyId,
-      connectorPersonId,
-    );
+    const map = await this.getAuthorizedMaternalTargetsMap(userId, sourceGenealogyId);
+    const target = map.get(connectorPersonId);
+    if (!target) {
+      throw new ForbiddenException(
+        'Bạn không có quyền điều hướng tới gia phả dòng họ qua cá nhân này',
+      );
+    }
+    return target;
   }
 
   async listRelatedGenealogies(
     userId: string,
     sourceGenealogyId: string,
   ): Promise<MaternalGenealogyTarget[]> {
-    const map = await this.scopedAuthz.getAuthorizedMaternalTargetsMap(userId, sourceGenealogyId);
+    const map = await this.getAuthorizedMaternalTargetsMap(userId, sourceGenealogyId);
     return [...map.values()];
   }
 
@@ -81,17 +372,30 @@ export class TreeService {
    * - Sons are internal expandable nodes displaying all wives/marriages and children grouped per marriage.
    * - Daughters are visually marked as leaf nodes (`children: []`, `recordedChildrenCount` preserved)
    *   showing husband(s) if married and linking to full Person profile.
-   * - Attaches `maternalGenealogy` ONLY to eligible mothers/grandmothers/wives the caller is authorized to open.
+   * - Attaches `maternalGenealogy` ONLY to eligible mothers/grandmothers/wives.
    */
   async getTraditionalTree(
     userId: string,
     genealogyId: string,
     options?: { branchId?: string; maxDepth?: number; rootPersonId?: string },
   ) {
-    const accessLevel = await this.scopedAuthz.assertGenealogyAccess(userId, genealogyId, 'VIEW');
     const maxDepth = Math.min(Math.max(options?.maxDepth ?? 8, 1), 15);
 
-    const [rawProfiles, parentChildren, marriages, maternalTargetsMap] = await Promise.all([
+    const [
+      canManage,
+      canViewSensitive,
+      userPersonLinks,
+      rawProfiles,
+      parentChildren,
+      marriages,
+      maternalTargetsMap,
+    ] = await Promise.all([
+      this.canManageGenealogies(userId),
+      this.canViewSensitivePersons(userId),
+      this.prisma.userPerson?.findMany({
+        where: { userId },
+        select: { personId: true },
+      }) ?? Promise.resolve([]),
       this.prisma.genealogyPerson.findMany({
         include: {
           person: true,
@@ -112,12 +416,11 @@ export class TreeService {
         include: { personA: true, personB: true },
         orderBy: [{ marriageOrderA: 'asc' }, { startYear: 'asc' }],
       }),
-      this.scopedAuthz.getAuthorizedMaternalTargetsMap(userId, genealogyId),
+      this.getAuthorizedMaternalTargetsMap(userId, genealogyId),
     ]);
 
-    const profiles = rawProfiles.filter((gp) =>
-      this.scopedAuthz.isProfileVisibleForAccessLevel(gp.privacyLevel, accessLevel),
-    );
+    const directPersonIds = new Set(userPersonLinks.map((l) => l.personId));
+    const profiles = rawProfiles.filter((gp) => isVisibilityAllowed(gp.privacyLevel, canManage));
 
     const rawProfileIds = new Set(rawProfiles.map((p) => p.personId));
     const profileMap = new Map(profiles.map((p) => [p.personId, p]));
@@ -161,7 +464,6 @@ export class TreeService {
         }
       }
 
-      // Fallback: check if child also has a biological/adoptive parent edge to one of `parentId`'s spouses
       const childParentEdges = parentsByChild.get(edge.childId) ?? [];
       for (const otherEdge of childParentEdges) {
         if (otherEdge.parentId === parentId) continue;
@@ -201,7 +503,11 @@ export class TreeService {
       const nextVisited = new Set(visited);
       nextVisited.add(personId);
 
-      const safePerson = this.scopedAuthz.sanitizePersonForAccessLevel(gp.person, accessLevel);
+      const safePerson = sanitizeLivingPerson(
+        gp.person,
+        canViewSensitive,
+        directPersonIds.has(gp.personId),
+      );
       const isDaughterLeaf = gp.person.gender === Gender.FEMALE && !gp.isPrimaryAncestor;
       const personMarriages = marriagesByPerson.get(personId) ?? [];
       const childEdges = childrenByParent.get(personId) ?? [];
@@ -230,14 +536,16 @@ export class TreeService {
         .filter((m) => {
           const rawSpouse = m.personAId === personId ? m.personB : m.personA;
           if (rawSpouse.deletedAt) return false;
-          // If spouse has a GenealogyPerson profile in this genealogy, respect its visibility;
-          // if they were soft-deleted from this genealogy or marked hidden, exclude them.
           if (rawProfileIds.has(rawSpouse.id) && !profileMap.has(rawSpouse.id)) return false;
           return true;
         })
         .map((m) => {
           const rawSpouse = m.personAId === personId ? m.personB : m.personA;
-          const spouse = this.scopedAuthz.sanitizePersonForAccessLevel(rawSpouse, accessLevel);
+          const spouse = sanitizeLivingPerson(
+            rawSpouse,
+            canViewSensitive,
+            directPersonIds.has(rawSpouse.id),
+          );
           const order = m.personAId === personId ? m.marriageOrderA : m.marriageOrderB;
           spouseNameByMarriage.set(m.id, spouse.fullName);
           return {
@@ -306,7 +614,6 @@ export class TreeService {
       if (primary.length) {
         rootIds = primary;
       } else {
-        // Exclude married-in non-patrilineal spouses (dâu/rể) from becoming standalone root nodes
         const patrilinealRoots = profiles
           .filter((p) => p.isPatrilineal && !hasParentInSet.has(p.personId))
           .map((p) => p.personId);
@@ -329,9 +636,7 @@ export class TreeService {
   }
 
   /**
-   * Relationship Graph centered around a person (or entire accessible genealogy).
-   * Unlike Traditional Tree, daughters are expanded fully and cross-genealogy edges
-   * are included ONLY for genealogies the user is allowed to read.
+   * Relationship Graph centered around a person (or across all genealogies).
    */
   async getRelationshipGraph(
     userId: string,
@@ -343,23 +648,54 @@ export class TreeService {
       includeCrossGenealogy?: boolean;
     },
   ) {
-    const readableIds = await this.scopedAuthz.getReadableGenealogyIds(userId);
+    const [canManage, canViewSensitive, userPersonLinks, centerPerson, allGenealogies] =
+      await Promise.all([
+        this.canManageGenealogies(userId),
+        this.canViewSensitivePersons(userId),
+        this.prisma.userPerson?.findMany({
+          where: { userId },
+          select: { personId: true },
+        }) ?? Promise.resolve([]),
+        this.prisma.person.findFirst({
+          select: { id: true },
+          where: { deletedAt: null, id: centerPersonId },
+        }),
+        this.prisma.genealogy.findMany({
+          select: { id: true },
+          where: { deletedAt: null },
+        }),
+      ]);
+
+    if (!centerPerson) {
+      throw new NotFoundException('Center person not found');
+    }
+
+    const directPersonIds = new Set(userPersonLinks.map((l) => l.personId));
+    const allIds = allGenealogies.map((g) => g.id);
     const scopeIds = options?.includeCrossGenealogy
-      ? readableIds
+      ? allIds
       : options?.genealogyId
-        ? readableIds.includes(options.genealogyId)
+        ? allIds.includes(options.genealogyId)
           ? [options.genealogyId]
           : []
-        : readableIds;
+        : allIds;
 
     if (!scopeIds.length) {
       return { edges: [], nodes: [], centerPersonId };
     }
 
-    // Prevent IDOR: ensure caller is authorized to view the center person
-    const canViewCenter = await this.scopedAuthz.canAccessPerson(userId, centerPersonId);
-    if (!canViewCenter) {
-      throw new ForbiddenException('Insufficient permissions for the center person');
+    // Ensure center person is not restricted to PRIVATE / ADMIN_ONLY profiles when caller is read-only
+    if (!canManage && !directPersonIds.has(centerPersonId)) {
+      const centerProfiles = await this.prisma.genealogyPerson.findMany({
+        select: { privacyLevel: true },
+        where: { deletedAt: null, personId: centerPersonId },
+      });
+      if (
+        centerProfiles.length > 0 &&
+        !centerProfiles.some((gp) => isVisibilityAllowed(gp.privacyLevel, canManage))
+      ) {
+        throw new ForbiddenException('Insufficient permissions for the center person');
+      }
     }
 
     const maxDepth = Math.min(Math.max(options?.depth ?? 2, 1), 5);
@@ -482,7 +818,7 @@ export class TreeService {
         },
       }),
       this.prisma.genealogyPerson.findMany({
-        select: { personId: true, genealogyId: true, privacyLevel: true },
+        select: { personId: true, privacyLevel: true },
         where: {
           deletedAt: null,
           genealogyId: { in: scopeIds },
@@ -491,47 +827,16 @@ export class TreeService {
       }),
     ]);
 
-    const accessLevelByGenealogy = new Map<
-      string,
-      Awaited<ReturnType<ScopedAuthorizationService['getGenealogyAccessLevel']>>
-    >();
-    await Promise.all(
-      scopeIds.map(async (gid) => {
-        accessLevelByGenealogy.set(
-          gid,
-          await this.scopedAuthz.getGenealogyAccessLevel(userId, gid),
-        );
-      }),
-    );
-
-    const bestAccessByPersonId = new Map<
-      string,
-      Awaited<ReturnType<ScopedAuthorizationService['getGenealogyAccessLevel']>>
-    >();
-    const accessRank: Record<string, number> = {
-      NONE: 0,
-      VIEW: 1,
-      ADMIN: 4,
-      EDITOR: 3,
-      PROPOSE: 2,
-    };
     const visiblePersonIds = new Set<string>([centerPersonId]);
     for (const gp of gpProfiles) {
-      const level = accessLevelByGenealogy.get(gp.genealogyId) ?? 'NONE';
-      if (this.scopedAuthz.isProfileVisibleForAccessLevel(gp.privacyLevel, level)) {
+      if (isVisibilityAllowed(gp.privacyLevel, canManage)) {
         visiblePersonIds.add(gp.personId);
-        const prev = bestAccessByPersonId.get(gp.personId) ?? 'NONE';
-        if ((accessRank[level] ?? 0) > (accessRank[prev] ?? 0)) {
-          bestAccessByPersonId.set(gp.personId, level);
-        }
       }
     }
 
     const filteredNodes = nodeRecords
       .filter((n) => visiblePersonIds.has(n.id))
-      .map((n) =>
-        this.scopedAuthz.sanitizePersonForAccessLevel(n, bestAccessByPersonId.get(n.id) ?? 'VIEW'),
-      );
+      .map((n) => sanitizeLivingPerson(n, canViewSensitive, directPersonIds.has(n.id)));
     const filteredEdges = edges.filter(
       (e) => visiblePersonIds.has(e.source) && visiblePersonIds.has(e.target),
     );

@@ -26,7 +26,6 @@ import { StorageModule } from '@/storage/storage.module';
 import { JwtAuthGuard } from '@/auth/guards/jwt-auth.guard';
 import { ApprovalsModule } from '@/approvals/approvals.module';
 import { GenealogiesModule } from '@/genealogies/genealogies.module';
-import { ScopedAuthzModule } from '@/scoped-authz/scoped-authz.module';
 import { VerificationModule } from '@/verification/verification.module';
 import { NotificationsModule } from '@/notifications/notifications.module';
 import { RelationshipsModule } from '@/relationships/relationships.module';
@@ -71,7 +70,6 @@ import { ImageProcessingModule } from '@/image-processing/image-processing.modul
     NotificationsModule,
     ImageProcessingModule,
     AuditModule,
-    ScopedAuthzModule,
     ApprovalsModule,
     PersonsModule,
     GenealogiesModule,

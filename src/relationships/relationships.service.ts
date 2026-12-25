@@ -8,18 +8,27 @@ import {
   CreateParentChildDto,
   UpdateParentChildDto,
 } from '@/relationships/dto/relationship.dto';
+import { RbacService } from '@/rbac/rbac.service';
 import { AuditService } from '@/audit/audit.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { Prisma, VerificationStatus } from '@/generated/prisma/client';
-import { ScopedAuthorizationService } from '@/scoped-authz/scoped-authorization.service';
+import { isVisibilityAllowed } from '@/common/utils/genealogy-privacy.util';
 
 @Injectable()
 export class RelationshipsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
-    private readonly scopedAuthz: ScopedAuthorizationService,
+    private readonly rbacService: RbacService,
   ) {}
+
+  private canManageRelationships(userId: string): Promise<boolean> {
+    return this.rbacService.hasAnyPermission(userId, [
+      { action: 'update', resource: 'relationships' },
+      { action: 'delete', resource: 'relationships' },
+      { action: 'update', resource: 'genealogies' },
+    ]);
+  }
 
   /**
    * Detects whether adding edge (parentId -> childId) introduces a cycle
@@ -103,10 +112,6 @@ export class RelationshipsService {
     if (dto.parentId === dto.childId) {
       throw new BadRequestException('A person cannot be their own parent');
     }
-    await this.scopedAuthz.assertPersonsInEditableScope(userId, dto.genealogyId, [
-      dto.parentId,
-      dto.childId,
-    ]);
 
     return this.prisma.$transaction(async (tx) => {
       await this.assertPersonsInGenealogy(tx, dto.genealogyId, [dto.parentId, dto.childId]);
@@ -160,11 +165,6 @@ export class RelationshipsService {
     });
     if (!existing) throw new NotFoundException('Parent-child relationship not found');
 
-    await this.scopedAuthz.assertPersonsInEditableScope(userId, existing.genealogyId, [
-      existing.parentId,
-      existing.childId,
-    ]);
-
     return this.prisma.$transaction(async (tx) => {
       if (dto.marriageId) {
         await this.assertValidParentMarriage(
@@ -200,11 +200,6 @@ export class RelationshipsService {
     });
     if (!existing) throw new NotFoundException('Parent-child relationship not found');
 
-    await this.scopedAuthz.assertPersonsInEditableScope(userId, existing.genealogyId, [
-      existing.parentId,
-      existing.childId,
-    ]);
-
     return this.prisma.$transaction(async (tx) => {
       const deleted = await tx.parentChildRelationship.update({
         where: { id },
@@ -230,10 +225,6 @@ export class RelationshipsService {
     if (dto.personAId === dto.personBId) {
       throw new BadRequestException('A person cannot marry themselves');
     }
-    await this.scopedAuthz.assertPersonsInEditableScope(userId, dto.genealogyId, [
-      dto.personAId,
-      dto.personBId,
-    ]);
 
     return this.prisma.$transaction(async (tx) => {
       await this.assertPersonsInGenealogy(tx, dto.genealogyId, [dto.personAId, dto.personBId]);
@@ -289,11 +280,6 @@ export class RelationshipsService {
     });
     if (!existing) throw new NotFoundException('Marriage not found');
 
-    await this.scopedAuthz.assertPersonsInEditableScope(userId, existing.genealogyId, [
-      existing.personAId,
-      existing.personBId,
-    ]);
-
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.marriage.update({
         data: dto,
@@ -321,11 +307,6 @@ export class RelationshipsService {
     });
     if (!existing) throw new NotFoundException('Marriage not found');
 
-    await this.scopedAuthz.assertPersonsInEditableScope(userId, existing.genealogyId, [
-      existing.personAId,
-      existing.personBId,
-    ]);
-
     return this.prisma.$transaction(async (tx) => {
       const deleted = await tx.marriage.update({
         where: { id },
@@ -352,7 +333,6 @@ export class RelationshipsService {
       throw new BadRequestException('A person cannot be their own sibling');
     }
     const [first, second] = [dto.personAId, dto.personBId].sort();
-    await this.scopedAuthz.assertPersonsInEditableScope(userId, dto.genealogyId, [first, second]);
 
     return this.prisma.$transaction(async (tx) => {
       await this.assertPersonsInGenealogy(tx, dto.genealogyId, [first, second]);
@@ -394,11 +374,6 @@ export class RelationshipsService {
     });
     if (!existing) throw new NotFoundException('Sibling relationship not found');
 
-    await this.scopedAuthz.assertPersonsInEditableScope(userId, existing.genealogyId, [
-      existing.personAId,
-      existing.personBId,
-    ]);
-
     return this.prisma.$transaction(async (tx) => {
       const deleted = await tx.siblingRelationship.update({
         where: { id },
@@ -421,8 +396,8 @@ export class RelationshipsService {
   }
 
   async listByGenealogy(userId: string, genealogyId: string) {
-    const accessLevel = await this.scopedAuthz.assertGenealogyAccess(userId, genealogyId, 'VIEW');
-    const [profiles, rawParentChildren, rawMarriages, rawSiblings] = await Promise.all([
+    const [canManage, profiles, rawParentChildren, rawMarriages, rawSiblings] = await Promise.all([
+      this.canManageRelationships(userId),
       this.prisma.genealogyPerson.findMany({
         where: { genealogyId, deletedAt: null },
         select: { personId: true, privacyLevel: true },
@@ -466,9 +441,7 @@ export class RelationshipsService {
 
     const visiblePersonIds = new Set(
       profiles
-        .filter((gp) =>
-          this.scopedAuthz.isProfileVisibleForAccessLevel(gp.privacyLevel, accessLevel),
-        )
+        .filter((gp) => isVisibilityAllowed(gp.privacyLevel, canManage))
         .map((gp) => gp.personId),
     );
 
@@ -489,8 +462,6 @@ export class RelationshipsService {
   }
 
   async addEvidence(userId: string, dto: AddEvidenceDto) {
-    await this.scopedAuthz.assertGenealogyAccess(userId, dto.genealogyId, 'PROPOSE');
-
     if (!dto.parentChildId && !dto.marriageId && !dto.siblingId) {
       throw new BadRequestException(
         'Evidence must be attached to at least one parent-child, marriage, or sibling relationship',

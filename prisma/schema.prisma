@@ -70,16 +70,8 @@ model User {
   identityLinksProposed     PersonIdentityLink[] @relation("IdentityLinkProposer")
   identityLinksApproved     PersonIdentityLink[] @relation("IdentityLinkApprover")
 
-  // GiaPha — Genealogy & Access
+  // GiaPha — Genealogy
   genealogiesCreated        Genealogy[]          @relation("GenealogyCreator")
-  genealogyMemberships      GenealogyMember[]    @relation("GenealogyMemberUser")
-  genealogyMembersInvited   GenealogyMember[]    @relation("GenealogyMemberInvitedBy")
-  genealogyAccesses         GenealogyAccess[]    @relation("GenealogyAccessUser")
-  genealogyAccessesGranted  GenealogyAccess[]    @relation("GenealogyAccessGranter")
-  branchAccesses            BranchAccess[]       @relation("BranchAccessUser")
-  branchAccessesGranted     BranchAccess[]       @relation("BranchAccessGranter")
-  personAccesses            PersonAccess[]       @relation("PersonAccessUser")
-  personAccessesGranted     PersonAccess[]       @relation("PersonAccessGranter")
 
   // GiaPha — Relationships created / approved
   marriagesCreated          Marriage[]                @relation("MarriageCreator")
@@ -527,21 +519,6 @@ enum GenealogyVisibility {
   PUBLIC
 }
 
-enum GenealogyMemberRole {
-  GENEALOGY_ADMIN
-  BRANCH_ADMIN
-  EDITOR
-  MEMBER
-  GUEST
-}
-
-enum CrossGenealogyAccessLevel {
-  VIEW
-  PROPOSE
-  EDITOR
-  ADMIN
-}
-
 enum ParentChildType {
   BIOLOGICAL_FATHER
   BIOLOGICAL_MOTHER
@@ -590,8 +567,6 @@ enum ApprovalActionType {
   LINK_IDENTITY
   MOVE_BRANCH
   CHANGE_GENERATION
-  ADD_MEMBER
-  REMOVE_MEMBER
 }
 
 enum MediaVisibility {
@@ -677,7 +652,6 @@ model Person {
   userLinks              UserPerson[]
   genealogyProfiles      GenealogyPerson[]
   branchHeads            Branch[]                  @relation("BranchHead")
-  personAccesses         PersonAccess[]
   identityLinksAsSource  PersonIdentityLink[]      @relation("IdentitySource")
   identityLinksAsTarget  PersonIdentityLink[]      @relation("IdentityTarget")
   parentRelationships    ParentChildRelationship[] @relation("ParentPerson")
@@ -748,7 +722,7 @@ model PersonIdentityLink {
 }
 
 // ============================================================
-// GIAPHA — GENEALOGY, BRANCH & SCOPED ACCESS
+// GIAPHA — GENEALOGY & BRANCH
 // ============================================================
 
 model Genealogy {
@@ -772,8 +746,6 @@ model Genealogy {
 
   createdBy      User?              @relation("GenealogyCreator", fields: [createdById], references: [id], onDelete: SetNull)
   defaultRuleSet KinshipRuleSet?    @relation("GenealogyDefaultRuleSet", fields: [defaultRuleSetId], references: [id], onDelete: SetNull)
-  members        GenealogyMember[]
-  accessGrants   GenealogyAccess[]
   branches       Branch[]
   persons        GenealogyPerson[]
   parentChildren ParentChildRelationship[]
@@ -818,7 +790,6 @@ model Branch {
   childBranches Branch[]          @relation("BranchHierarchy")
   headPerson    Person?           @relation("BranchHead", fields: [headPersonId], references: [id], onDelete: SetNull)
   persons       GenealogyPerson[]
-  accessGrants  BranchAccess[]
   ruleSets      KinshipRuleSet[]  @relation("BranchRuleSets")
   approvals     ApprovalRequest[]
   conversations Conversation[]
@@ -864,84 +835,6 @@ model GenealogyPerson {
   @@index([genealogyId, generationIndex])
   @@index([deletedAt])
   @@map("genealogy_persons")
-}
-
-model GenealogyMember {
-  id String @id @default(uuid())
-
-  genealogyId String
-  userId      String
-  role        GenealogyMemberRole @default(MEMBER)
-  invitedById String?
-  joinedAt    DateTime            @default(now())
-  updatedAt   DateTime            @updatedAt
-
-  genealogy Genealogy @relation(fields: [genealogyId], references: [id], onDelete: Cascade)
-  user      User      @relation("GenealogyMemberUser", fields: [userId], references: [id], onDelete: Cascade)
-  invitedBy User?     @relation("GenealogyMemberInvitedBy", fields: [invitedById], references: [id], onDelete: SetNull)
-
-  @@unique([genealogyId, userId])
-  @@index([userId, role])
-  @@map("genealogy_members")
-}
-
-model GenealogyAccess {
-  id String @id @default(uuid())
-
-  genealogyId  String
-  userId       String
-  accessLevel  CrossGenealogyAccessLevel @default(VIEW)
-  relationNote String? // e.g. "bên ngoại", "gia phả vợ", "bà nội"
-  grantedById  String?
-  expiresAt    DateTime?
-  createdAt    DateTime                  @default(now())
-  updatedAt    DateTime                  @updatedAt
-
-  genealogy Genealogy @relation(fields: [genealogyId], references: [id], onDelete: Cascade)
-  user      User      @relation("GenealogyAccessUser", fields: [userId], references: [id], onDelete: Cascade)
-  grantedBy User?     @relation("GenealogyAccessGranter", fields: [grantedById], references: [id], onDelete: SetNull)
-
-  @@unique([genealogyId, userId])
-  @@index([userId, accessLevel])
-  @@map("genealogy_accesses")
-}
-
-model BranchAccess {
-  id String @id @default(uuid())
-
-  branchId    String
-  userId      String
-  accessLevel CrossGenealogyAccessLevel @default(VIEW)
-  grantedById String?
-  createdAt   DateTime                  @default(now())
-  updatedAt   DateTime                  @updatedAt
-
-  branch    Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
-  user      User   @relation("BranchAccessUser", fields: [userId], references: [id], onDelete: Cascade)
-  grantedBy User?  @relation("BranchAccessGranter", fields: [grantedById], references: [id], onDelete: SetNull)
-
-  @@unique([branchId, userId])
-  @@index([userId])
-  @@map("branch_accesses")
-}
-
-model PersonAccess {
-  id String @id @default(uuid())
-
-  personId    String
-  userId      String
-  accessLevel CrossGenealogyAccessLevel @default(VIEW)
-  grantedById String?
-  createdAt   DateTime                  @default(now())
-  updatedAt   DateTime                  @updatedAt
-
-  person    Person @relation(fields: [personId], references: [id], onDelete: Cascade)
-  user      User   @relation("PersonAccessUser", fields: [userId], references: [id], onDelete: Cascade)
-  grantedBy User?  @relation("PersonAccessGranter", fields: [grantedById], references: [id], onDelete: SetNull)
-
-  @@unique([personId, userId])
-  @@index([userId])
-  @@map("person_accesses")
 }
 
 // ============================================================

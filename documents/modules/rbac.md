@@ -410,7 +410,10 @@ cấu hình kiểm tra quyền.
 
 Hiện tại, RBAC (`RbacGuard` / `@RequirePermission`) đã được áp dụng cho các
 endpoint quản trị `/admin/rbac/*`, các endpoint thông báo `/notifications/*`,
-`/admin/notifications`, và toàn bộ module chat `/chat/*` (cả REST và Socket.IO).
-Các endpoint xác thực và hồ sơ cá nhân (`/auth/*`, `/verification/*`,
+`/admin/notifications`, toàn bộ module chat `/chat/*` (cả REST và Socket.IO),
+và toàn bộ các module gia phả (`/genealogies/*`, `/persons/*`,
+`/relationships/*`, `/tree/*`, `/kinship/*`, `/approvals/*`, `/content/*`,
+`/audit-logs/*`).
+Các endpoint xác thực và hồ sơ tài khoản cá nhân (`/auth/*`, `/verification/*`,
 `/users/*`) vẫn sử dụng `JwtAuthGuard` hoặc `@Public()` theo phạm vi của người
 dùng hiện tại.

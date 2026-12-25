@@ -1,24 +1,25 @@
 import request from 'supertest';
 import { Test } from '@nestjs/testing';
+import { APP_GUARD } from '@nestjs/core';
 import { ValidationPipe, type INestApplication } from '@nestjs/common';
 
 import { RbacService } from '@/rbac/rbac.service';
 import { TreeService } from '@/tree/tree.service';
 import { AuditService } from '@/audit/audit.service';
+import { RbacGuard } from '@/common/guards/rbac.guard';
 import { PrismaService } from '@/prisma/prisma.service';
 import { TreeController } from '@/tree/tree.controller';
 import { AuditController } from '@/audit/audit.controller';
 import { KinshipService } from '@/kinship/kinship.service';
 import { KinshipController } from '@/kinship/kinship.controller';
 import { Gender, ParentChildType, GenealogyVisibility } from '@/generated/prisma/client';
-import { ScopedAuthorizationService } from '@/scoped-authz/scoped-authorization.service';
 
 /**
  * HTTP API Integration Test Suite:
- * Exercises actual NestJS HTTP routing, ParseUUIDPipe, ValidationPipe,
- * Controllers, and Domain Services via Supertest.
+ * Exercises actual NestJS HTTP routing, Global RbacGuard, ParseUUIDPipe,
+ * ValidationPipe, Controllers, and Domain Services via Supertest.
  */
-describe('GiaPha HTTP API Integration (Tree, Per-Mother Maternal Navigation, Kinship & Audit)', () => {
+describe('GiaPha HTTP API Integration (Global RBAC, Tree, Per-Mother Maternal Navigation, Kinship & Audit)', () => {
   let app: INestApplication;
   let currentTestUserId = 'user-y1';
 
@@ -226,9 +227,12 @@ describe('GiaPha HTTP API Integration (Tree, Per-Mother Maternal Navigation, Kin
         count: jest.fn(() => Promise.resolve(0)),
         findMany: jest.fn(() => Promise.resolve([])),
       },
-      genealogyAccess: {
-        findMany: jest.fn(() => Promise.resolve([])),
+      genealogy: {
         findUnique: jest.fn(() => Promise.resolve(null)),
+        findMany: jest.fn(() => Promise.resolve(genealogies)),
+        findFirst: jest.fn(({ where }: any) =>
+          Promise.resolve(genealogies.find((g) => g.id === where.id) ?? null),
+        ),
       },
       userPerson: {
         findMany: jest.fn(({ where }: any) => {
@@ -259,54 +263,54 @@ describe('GiaPha HTTP API Integration (Tree, Per-Mother Maternal Navigation, Kin
           ),
         ),
       },
-      genealogy: {
-        findUnique: jest.fn(() => Promise.resolve(null)),
-        findFirst: jest.fn(({ where }: any) =>
-          Promise.resolve(genealogies.find((g) => g.id === where.id) ?? null),
-        ),
-        findMany: jest.fn(({ where }: any) =>
-          Promise.resolve(
-            genealogies.filter((g) => {
-              if (where?.createdById && g.createdById !== where.createdById) return false;
-              if (where?.visibility && g.visibility !== where.visibility) return false;
-              return true;
-            }),
-          ),
-        ),
-      },
-      genealogyMember: {
-        findMany: jest.fn(({ where }: any) => {
-          if (where?.role) return Promise.resolve([]);
-          if (['user-y1', 'user-z1'].includes(where?.userId))
-            return Promise.resolve([{ genealogyId: IDS.gX }]);
-          return Promise.resolve([]);
-        }),
-        findUnique: jest.fn(({ where }: any) => {
-          if (
-            where.genealogyId_userId.genealogyId === IDS.gX &&
-            ['user-y1', 'user-z1'].includes(where.genealogyId_userId.userId)
-          ) {
-            return Promise.resolve({ role: 'MEMBER' });
-          }
-          return Promise.resolve(null);
-        }),
-      },
       genealogyPerson: {
         findMany: jest.fn(({ where }: any) =>
           Promise.resolve(
             gpRows.filter((r) => {
-              if (typeof where?.genealogyId === 'string' && r.genealogyId !== where.genealogyId)
+              if (typeof where?.genealogyId === 'string' && r.genealogyId !== where.genealogyId) {
                 return false;
-              if (where?.genealogyId?.in && !where.genealogyId.in.includes(r.genealogyId))
+              }
+              if (
+                typeof where?.genealogyId === 'object' &&
+                where.genealogyId.not &&
+                r.genealogyId === where.genealogyId.not
+              ) {
                 return false;
-              if (where?.isPatrilineal !== undefined && r.isPatrilineal !== where.isPatrilineal)
+              }
+              if (
+                typeof where?.genealogyId === 'object' &&
+                where.genealogyId.in &&
+                !where.genealogyId.in.includes(r.genealogyId)
+              ) {
                 return false;
-              if (where?.personId?.in && !where.personId.in.includes(r.personId)) return false;
+              }
+              if (where?.isPatrilineal !== undefined && r.isPatrilineal !== where.isPatrilineal) {
+                return false;
+              }
+              if (where?.personId?.in && !where.personId.in.includes(r.personId)) {
+                return false;
+              }
               return true;
             }),
           ),
         ),
       },
+    };
+
+    const userPermissions: Record<string, string[]> = {
+      guest: [],
+      'sys-admin': ['*/*'],
+      'user-y1': ['genealogies/read', 'kinship/read'],
+      'user-z1': ['genealogies/read', 'kinship/read'],
+    };
+
+    const hasPerm = (uid: string, resource: string, action: string) => {
+      const grants = userPermissions[uid] ?? [];
+      return (
+        grants.includes('*/*') ||
+        grants.includes(`${resource}/*`) ||
+        grants.includes(`${resource}/${action}`)
+      );
     };
 
     const moduleRef = await Test.createTestingModule({
@@ -315,12 +319,18 @@ describe('GiaPha HTTP API Integration (Tree, Per-Mother Maternal Navigation, Kin
         TreeService,
         AuditService,
         KinshipService,
-        ScopedAuthorizationService,
+        { provide: APP_GUARD, useClass: RbacGuard },
         { useValue: mockPrisma, provide: PrismaService },
         {
           provide: RbacService,
           useValue: {
-            hasPermission: jest.fn((uid: string) => Promise.resolve(uid === 'sys-admin')),
+            hasPermission: jest.fn((uid: string, resource: string, action: string) =>
+              Promise.resolve(hasPerm(uid, resource, action)),
+            ),
+            hasAnyPermission: jest.fn(
+              (uid: string, perms: Array<{ action: string; resource: string }>) =>
+                Promise.resolve(perms.some((p) => hasPerm(uid, p.resource, p.action))),
+            ),
           },
         },
       ],
@@ -337,6 +347,18 @@ describe('GiaPha HTTP API Integration (Tree, Per-Mother Maternal Navigation, Kin
 
   afterAll(async () => {
     await app.close();
+  });
+
+  it('Global RbacGuard rejects guest without genealogies/read or audit/read with 403 Forbidden', async () => {
+    currentTestUserId = 'guest';
+
+    await request(app.getHttpServer()).get(`/tree/genealogy/${IDS.gX}/traditional`).expect(403);
+
+    currentTestUserId = 'user-y1';
+    await request(app.getHttpServer()).get('/audit-logs').expect(403);
+
+    currentTestUserId = 'sys-admin';
+    await request(app.getHttpServer()).get('/audit-logs').expect(200);
   });
 
   it('GET /tree/genealogy/:id/maternal-navigation/:personId returns 200 for Y1 -> Mother Y and 403 for Y1 -> Co-wife Z', async () => {
@@ -370,6 +392,8 @@ describe('GiaPha HTTP API Integration (Tree, Per-Mother Maternal Navigation, Kin
   });
 
   it('POST /kinship/resolve validates UUID DTO inputs with 400 Bad Request', async () => {
+    currentTestUserId = 'user-z1';
+
     await request(app.getHttpServer())
       .post('/kinship/resolve')
       .send({ personBId: 'also-bad', personAId: 'not-a-uuid' })

@@ -1,20 +1,20 @@
 import { ForbiddenException, BadRequestException } from '@nestjs/common';
 
+import { RbacService } from '@/rbac/rbac.service';
 import { AuditService } from '@/audit/audit.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { ApprovalsService } from '@/approvals/approvals.service';
-import { ScopedAuthorizationService } from '@/scoped-authz/scoped-authorization.service';
 import { ApprovalStatus, ParentChildType, ApprovalActionType } from '@/generated/prisma/client';
 
-describe('ApprovalsService (Transaction Side-Effects, Scope & Audit Log)', () => {
+describe('ApprovalsService (Transaction Side-Effects, Global RBAC & Audit Log)', () => {
   const mockTx = {
     person: { update: jest.fn() },
     notification: { create: jest.fn() },
     approvalHistory: { create: jest.fn() },
     personIdentityLink: { update: jest.fn() },
     branch: { update: jest.fn(), findFirst: jest.fn() },
+    user: { findMany: jest.fn().mockResolvedValue([]) },
     approvalRequest: { create: jest.fn(), update: jest.fn() },
-    genealogyMember: { upsert: jest.fn(), findMany: jest.fn() },
     marriage: { create: jest.fn(), update: jest.fn(), findFirst: jest.fn() },
     genealogyPerson: { findFirst: jest.fn(), count: jest.fn().mockResolvedValue(2) },
     siblingRelationship: { create: jest.fn(), update: jest.fn(), findFirst: jest.fn() },
@@ -28,14 +28,12 @@ describe('ApprovalsService (Transaction Side-Effects, Scope & Audit Log)', () =>
 
   const mockPrisma = {
     branch: { findFirst: jest.fn() },
-    approvalRequest: { findUnique: jest.fn() },
     $transaction: jest.fn((cb: (tx: typeof mockTx) => unknown) => cb(mockTx)),
+    approvalRequest: { count: jest.fn(), findMany: jest.fn(), findUnique: jest.fn() },
   };
   const mockAudit = { record: jest.fn() };
-  const mockAuthz = {
-    isSystemAdmin: jest.fn(),
-    assertGenealogyAccess: jest.fn(),
-    assertBranchOrGenealogyEditAccess: jest.fn(),
+  const mockRbac = {
+    hasPermission: jest.fn(),
   };
 
   let service: ApprovalsService;
@@ -45,11 +43,11 @@ describe('ApprovalsService (Transaction Side-Effects, Scope & Audit Log)', () =>
     service = new ApprovalsService(
       mockPrisma as unknown as PrismaService,
       mockAudit as unknown as AuditService,
-      mockAuthz as unknown as ScopedAuthorizationService,
+      mockRbac as unknown as RbacService,
     );
   });
 
-  it('Member proposal approved by Genealogy Admin actually creates ParentChildRelationship, notifies requester, and writes AuditLog', async () => {
+  it('Approved proposal creates ParentChildRelationship, notifies requester, and writes AuditLog', async () => {
     mockPrisma.approvalRequest.findUnique.mockResolvedValue({
       id: 'req-1',
       branchId: null,
@@ -69,7 +67,6 @@ describe('ApprovalsService (Transaction Side-Effects, Scope & Audit Log)', () =>
         relationType: ParentChildType.BIOLOGICAL_FATHER,
       },
     });
-    mockAuthz.assertGenealogyAccess.mockResolvedValue('ADMIN');
     mockTx.parentChildRelationship.findMany.mockResolvedValue([]);
     mockTx.marriage.findFirst.mockResolvedValue({
       id: 'm-1',
@@ -132,7 +129,6 @@ describe('ApprovalsService (Transaction Side-Effects, Scope & Audit Log)', () =>
         relationType: ParentChildType.BIOLOGICAL_FATHER,
       },
     });
-    mockAuthz.assertGenealogyAccess.mockResolvedValue('ADMIN');
     mockTx.parentChildRelationship.findMany.mockResolvedValue([]);
     mockTx.marriage.findFirst.mockResolvedValue({
       id: 'm-unrelated',
@@ -145,30 +141,24 @@ describe('ApprovalsService (Transaction Side-Effects, Scope & Audit Log)', () =>
     );
   });
 
-  it('Blocks Branch Admin from approving a request outside their assigned branch', async () => {
-    mockPrisma.approvalRequest.findUnique.mockResolvedValue({
-      entityId: 'p1',
-      id: 'req-branch',
-      genealogyId: 'g1',
-      entityType: 'Person',
-      requesterId: 'member-1',
-      branchId: 'branch-other',
-      status: ApprovalStatus.PENDING,
-      actionType: ApprovalActionType.UPDATE,
-      proposedData: { hometown: 'Nam Định' },
-    });
-    mockAuthz.assertBranchOrGenealogyEditAccess.mockRejectedValue(
-      new ForbiddenException('Insufficient permissions for this branch'),
-    );
+  it('Scopes list() to own proposals when user lacks approvals/review permission', async () => {
+    mockRbac.hasPermission.mockResolvedValue(false);
+    mockPrisma.approvalRequest.findMany.mockResolvedValue([
+      { id: 'req-own', requesterId: 'member-1', status: ApprovalStatus.PENDING },
+    ]);
+    mockPrisma.approvalRequest.count.mockResolvedValue(1);
 
-    await expect(service.review('branch-admin-1', 'req-branch', 'APPROVED', {})).rejects.toThrow(
-      ForbiddenException,
+    const res = await service.list('member-1', { page: 1, skip: 0, limit: 15 }, {});
+
+    expect(mockPrisma.approvalRequest.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ requesterId: 'member-1' }),
+      }),
     );
-    expect(mockTx.approvalRequest.update).not.toHaveBeenCalled();
+    expect(res.items[0].canReview).toBe(false);
   });
 
   it('Rejects createRequest when branchId does not belong to genealogyId', async () => {
-    mockAuthz.assertGenealogyAccess.mockResolvedValue('PROPOSE');
     mockPrisma.branch.findFirst.mockResolvedValue(null);
 
     await expect(
@@ -194,7 +184,6 @@ describe('ApprovalsService (Transaction Side-Effects, Scope & Audit Log)', () =>
       actionType: ApprovalActionType.UPDATE,
       proposedData: { fullName: 'Hacked Name' },
     });
-    mockAuthz.assertGenealogyAccess.mockResolvedValue('ADMIN');
     mockTx.genealogyPerson.findFirst.mockResolvedValue(null);
 
     await expect(service.review('g1-admin', 'req-idor', 'APPROVED', {})).rejects.toThrow(
@@ -215,7 +204,6 @@ describe('ApprovalsService (Transaction Side-Effects, Scope & Audit Log)', () =>
       status: ApprovalStatus.PENDING,
       actionType: ApprovalActionType.DELETE,
     });
-    mockAuthz.assertGenealogyAccess.mockResolvedValue('ADMIN');
     mockTx.branch.findFirst.mockResolvedValue(null);
 
     await expect(service.review('g1-admin', 'req-idor-branch', 'APPROVED', {})).rejects.toThrow(

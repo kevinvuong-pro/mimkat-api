@@ -17,19 +17,21 @@ import {
   ProposeIdentityLinkDto,
 } from '@/persons/dto/person.dto';
 import { PersonsService } from '@/persons/persons.service';
-import { CurrentUser, type UserPayload } from '@/common/decorators';
 import { getPaginationParams } from '@/common/utils/pagination.util';
+import { CurrentUser, type UserPayload, RequirePermission } from '@/common/decorators';
 
 @Controller('persons')
 export class PersonsController {
   constructor(private readonly personsService: PersonsService) {}
 
   @Post()
+  @RequirePermission('persons', 'create')
   create(@CurrentUser() user: UserPayload, @Body() dto: CreatePersonDto) {
     return this.personsService.create(user.id, dto);
   }
 
   @Get()
+  @RequirePermission('persons', 'read')
   findAll(
     @CurrentUser() user: UserPayload,
     @Query('page') page?: string,
@@ -40,16 +42,19 @@ export class PersonsController {
   }
 
   @Get('identity-links')
+  @RequirePermission('persons', 'read')
   listIdentityLinks(@CurrentUser() user: UserPayload) {
     return this.personsService.listIdentityLinks(user.id);
   }
 
   @Post('identity-links')
+  @RequirePermission('persons', 'create')
   proposeIdentityLink(@CurrentUser() user: UserPayload, @Body() dto: ProposeIdentityLinkDto) {
     return this.personsService.proposeIdentityLink(user.id, dto);
   }
 
   @Get(':id')
+  @RequirePermission('persons', 'read')
   findOne(
     @CurrentUser() user: UserPayload,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
@@ -58,6 +63,7 @@ export class PersonsController {
   }
 
   @Patch(':id')
+  @RequirePermission('persons', 'update')
   update(
     @CurrentUser() user: UserPayload,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
@@ -67,6 +73,7 @@ export class PersonsController {
   }
 
   @Delete(':id')
+  @RequirePermission('persons', 'delete')
   remove(
     @CurrentUser() user: UserPayload,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
@@ -76,6 +83,7 @@ export class PersonsController {
   }
 
   @Post(':id/link-user')
+  @RequirePermission('persons', 'update')
   linkUser(
     @CurrentUser() user: UserPayload,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,

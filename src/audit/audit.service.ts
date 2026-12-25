@@ -49,19 +49,13 @@ export class AuditService {
       entityId?: string;
       entityType?: string;
       genealogyId?: string;
-      isSystemAdmin?: boolean;
-      authorizedGenealogyIds?: string[];
     },
   ) {
     const where: Prisma.AuditLogWhereInput = {};
     if (filters.entityType) where.entityType = filters.entityType;
     if (filters.entityId) where.entityId = filters.entityId;
     if (filters.actorId) where.actorId = filters.actorId;
-    if (filters.genealogyId) {
-      where.genealogyId = filters.genealogyId;
-    } else if (!filters.isSystemAdmin) {
-      where.genealogyId = { in: filters.authorizedGenealogyIds ?? [] };
-    }
+    if (filters.genealogyId) where.genealogyId = filters.genealogyId;
 
     const [items, total] = await Promise.all([
       this.prisma.auditLog.findMany({

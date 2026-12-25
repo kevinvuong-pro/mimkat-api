@@ -76,6 +76,12 @@ const SYSTEM_ROLES = [
     description: 'Standard user access',
     id: '00000000-0000-4000-8000-000000000003',
   },
+  {
+    isSystem: false,
+    name: 'genealogy-editor',
+    id: '00000000-0000-4000-8000-000000000004',
+    description: 'Manage genealogy trees, persons, relationships, and clan content',
+  },
 ] as const;
 
 const CUSTOM_ROLES = [
@@ -184,10 +190,135 @@ const SYSTEM_PERMISSIONS = [
     id: '00000000-0000-4000-8000-000000000304',
     description: 'Create and manage group conversations',
   },
+  {
+    action: 'read',
+    resource: 'genealogies',
+    id: '00000000-0000-4000-8000-000000000401',
+    description: 'View genealogies, branches, family trees, and relationship graphs',
+  },
+  {
+    action: 'create',
+    resource: 'genealogies',
+    description: 'Create new genealogies',
+    id: '00000000-0000-4000-8000-000000000402',
+  },
+  {
+    action: 'update',
+    resource: 'genealogies',
+    id: '00000000-0000-4000-8000-000000000403',
+    description: 'Update genealogy settings, branches, and genealogy person profiles',
+  },
+  {
+    action: 'delete',
+    resource: 'genealogies',
+    id: '00000000-0000-4000-8000-000000000404',
+    description: 'Delete branches or remove persons from genealogies',
+  },
+  {
+    action: 'read',
+    resource: 'persons',
+    id: '00000000-0000-4000-8000-000000000501',
+    description: 'View person profiles and identity links',
+  },
+  {
+    action: 'create',
+    resource: 'persons',
+    id: '00000000-0000-4000-8000-000000000502',
+    description: 'Create person profiles and propose identity links',
+  },
+  {
+    action: 'update',
+    resource: 'persons',
+    id: '00000000-0000-4000-8000-000000000503',
+    description: 'Update person profiles and link user accounts',
+  },
+  {
+    action: 'delete',
+    resource: 'persons',
+    id: '00000000-0000-4000-8000-000000000504',
+    description: 'Archive (soft-delete) person profiles',
+  },
+  {
+    action: 'read',
+    resource: 'relationships',
+    id: '00000000-0000-4000-8000-000000000601',
+    description: 'View family relationships and marriages',
+  },
+  {
+    action: 'create',
+    resource: 'relationships',
+    id: '00000000-0000-4000-8000-000000000602',
+    description: 'Create relationships, marriages, siblings, and attach evidence',
+  },
+  {
+    action: 'update',
+    resource: 'relationships',
+    id: '00000000-0000-4000-8000-000000000603',
+    description: 'Update parent-child relationships and marriages',
+  },
+  {
+    action: 'delete',
+    resource: 'relationships',
+    id: '00000000-0000-4000-8000-000000000604',
+    description: 'Delete relationships, marriages, and siblings',
+  },
+  {
+    action: 'read',
+    resource: 'kinship',
+    id: '00000000-0000-4000-8000-000000000701',
+    description: 'Resolve kinship addressing and view kinship rulesets',
+  },
+  {
+    resource: 'kinship',
+    action: 'manage_rules',
+    id: '00000000-0000-4000-8000-000000000702',
+    description: 'Configure custom genealogy kinship rules',
+  },
+  {
+    action: 'read',
+    resource: 'approvals',
+    description: 'View approval requests',
+    id: '00000000-0000-4000-8000-000000000801',
+  },
+  {
+    action: 'create',
+    resource: 'approvals',
+    id: '00000000-0000-4000-8000-000000000802',
+    description: 'Submit and cancel own approval proposals',
+  },
+  {
+    action: 'review',
+    resource: 'approvals',
+    id: '00000000-0000-4000-8000-000000000803',
+    description: 'Approve or reject pending approval requests',
+  },
+  {
+    action: 'read',
+    resource: 'content',
+    id: '00000000-0000-4000-8000-000000000901',
+    description: 'View timeline milestones, clan events, albums, and archive media',
+  },
+  {
+    action: 'manage',
+    resource: 'content',
+    id: '00000000-0000-4000-8000-000000000902',
+    description: 'Create and manage timeline events, clan events, albums, and media',
+  },
+  {
+    action: 'rsvp',
+    resource: 'content',
+    description: 'RSVP to clan events',
+    id: '00000000-0000-4000-8000-000000000903',
+  },
+  {
+    action: 'read',
+    resource: 'audit',
+    id: '00000000-0000-4000-8000-000000000a01',
+    description: 'View genealogy and system audit logs',
+  },
 ] as const;
 
 const CUSTOM_PERMISSIONS = [
-  { action: 'read', resource: 'audit', description: 'View audit logs' },
   { action: 'export', resource: 'audit', description: 'Export audit logs' },
   { action: 'read', resource: 'reports', description: 'View operational reports' },
   { action: 'create', resource: 'reports', description: 'Generate new reports' },
@@ -205,7 +336,6 @@ const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
   guest: [],
   'system-admin': ['*/*'],
   'chat-observer': ['chat/read', 'notifications/read'],
-  user: ['notifications/read', 'notifications/manage_devices', 'chat/read', 'chat/send'],
   'billing-viewer': ['reports/read', 'reports/export', 'analytics/read', 'notifications/read'],
   'content-editor': [
     'notifications/read',
@@ -287,6 +417,43 @@ const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
     'notifications/create',
     'reports/read',
   ],
+  user: [
+    'notifications/read',
+    'notifications/manage_devices',
+    'chat/read',
+    'chat/send',
+    'genealogies/read',
+    'persons/read',
+    'relationships/read',
+    'kinship/read',
+    'approvals/read',
+    'approvals/create',
+    'content/read',
+    'content/rsvp',
+  ],
+  'genealogy-editor': [
+    'notifications/read',
+    'notifications/manage_devices',
+    'chat/read',
+    'chat/send',
+    'genealogies/read',
+    'genealogies/create',
+    'genealogies/update',
+    'persons/read',
+    'persons/create',
+    'persons/update',
+    'relationships/read',
+    'relationships/create',
+    'relationships/update',
+    'relationships/delete',
+    'kinship/read',
+    'kinship/manage_rules',
+    'approvals/read',
+    'approvals/create',
+    'content/read',
+    'content/manage',
+    'content/rsvp',
+  ],
   admin: [
     'roles/read',
     'roles/create',
@@ -302,6 +469,27 @@ const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
     'chat/read',
     'chat/send',
     'chat/manage_groups',
+    'genealogies/read',
+    'genealogies/create',
+    'genealogies/update',
+    'genealogies/delete',
+    'persons/read',
+    'persons/create',
+    'persons/update',
+    'persons/delete',
+    'relationships/read',
+    'relationships/create',
+    'relationships/update',
+    'relationships/delete',
+    'kinship/read',
+    'kinship/manage_rules',
+    'approvals/read',
+    'approvals/create',
+    'approvals/review',
+    'content/read',
+    'content/manage',
+    'content/rsvp',
+    'audit/read',
   ],
 };
 
@@ -994,8 +1182,8 @@ async function main() {
       roleIdByName.set(role.name, role.id);
       return {
         id: role.id,
-        isSystem: true,
         name: role.name,
+        isSystem: role.isSystem,
         description: role.description,
       };
     });
@@ -1013,7 +1201,7 @@ async function main() {
 
     // System roles & permissions may already be inserted by Prisma migrations on a fresh DB
     await prisma.role.createMany({ data: systemRoleRows, skipDuplicates: true });
-    await prisma.role.createMany({ data: customRoleRows });
+    await prisma.role.createMany({ data: customRoleRows, skipDuplicates: true });
 
     const systemPermissionRows: Prisma.PermissionCreateManyInput[] = SYSTEM_PERMISSIONS.map(
       (perm) => {
@@ -1041,7 +1229,7 @@ async function main() {
     );
 
     await prisma.permission.createMany({ skipDuplicates: true, data: systemPermissionRows });
-    await prisma.permission.createMany({ data: customPermissionRows });
+    await prisma.permission.createMany({ skipDuplicates: true, data: customPermissionRows });
 
     const systemRoleNames = new Set<string>(SYSTEM_ROLES.map((r) => r.name));
     const systemRolePermissionPairs: Prisma.RolePermissionCreateManyInput[] = [];
@@ -1066,6 +1254,7 @@ async function main() {
       data: systemRolePermissionPairs,
     });
     await prisma.rolePermission.createMany({
+      skipDuplicates: true,
       data: customRolePermissionPairs,
     });
 

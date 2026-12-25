@@ -13,26 +13,26 @@ import {
   CreateMediaItemDto,
   CreateTimelineEventDto,
 } from '@/content/dto/content.dto';
+import { RbacService } from '@/rbac/rbac.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { StorageService } from '@/storage/storage.service';
 import { Prisma, MediaVisibility } from '@/generated/prisma/client';
-import { ScopedAuthorizationService } from '@/scoped-authz/scoped-authorization.service';
+import { isVisibilityAllowed } from '@/common/utils/genealogy-privacy.util';
 
 @Injectable()
 export class ContentService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly storageService: StorageService,
-    private readonly scopedAuthz: ScopedAuthorizationService,
+    private readonly rbacService: RbacService,
   ) {}
+
+  private canManageContent(userId: string): Promise<boolean> {
+    return this.rbacService.hasPermission(userId, 'content', 'manage');
+  }
 
   // --- Timeline (core personal & clan milestones) ---
   async createTimelineEvent(userId: string, dto: CreateTimelineEventDto) {
-    if (dto.personId) {
-      await this.scopedAuthz.assertPersonsInEditableScope(userId, dto.genealogyId, [dto.personId]);
-    } else {
-      await this.scopedAuthz.assertGenealogyAccess(userId, dto.genealogyId, 'EDITOR');
-    }
     return this.prisma.timelineEvent.create({
       data: {
         ...dto,
@@ -42,8 +42,8 @@ export class ContentService {
   }
 
   async listTimeline(userId: string, genealogyId: string, personId?: string) {
-    const accessLevel = await this.scopedAuthz.assertGenealogyAccess(userId, genealogyId, 'VIEW');
-    const [items, profiles] = await Promise.all([
+    const [canManage, items, profiles] = await Promise.all([
+      this.canManageContent(userId),
       this.prisma.timelineEvent.findMany({
         orderBy: [{ eventYear: 'asc' }, { eventMonth: 'asc' }, { eventDay: 'asc' }],
         where: {
@@ -58,26 +58,16 @@ export class ContentService {
       }),
     ]);
 
-    if (accessLevel === 'ADMIN') return items;
+    if (canManage) return items;
 
     const visiblePersonIds = new Set(
-      profiles
-        .filter((gp) =>
-          this.scopedAuthz.isProfileVisibleForAccessLevel(gp.privacyLevel, accessLevel),
-        )
-        .map((gp) => gp.personId),
+      profiles.filter((gp) => isVisibilityAllowed(gp.privacyLevel, false)).map((gp) => gp.personId),
     );
     return items.filter((item) => !item.personId || visiblePersonIds.has(item.personId));
   }
 
   // --- Events & RSVP (Giỗ tổ, Ngày giỗ, Họp họ) ---
   async createEvent(userId: string, dto: CreateClanEventDto) {
-    await this.scopedAuthz.assertBranchOrGenealogyEditAccess(
-      userId,
-      dto.genealogyId,
-      dto.branchId,
-      'EDITOR',
-    );
     return this.prisma.event.create({
       data: {
         title: dto.title,
@@ -101,8 +91,7 @@ export class ContentService {
     });
   }
 
-  async listEvents(userId: string, genealogyId: string) {
-    await this.scopedAuthz.assertGenealogyAccess(userId, genealogyId, 'VIEW');
+  async listEvents(genealogyId: string) {
     return this.prisma.event.findMany({
       where: { genealogyId, deletedAt: null },
       include: { _count: { select: { participants: true } } },
@@ -113,7 +102,6 @@ export class ContentService {
   async rsvpEvent(userId: string, eventId: string, dto: RsvpEventDto) {
     const event = await this.prisma.event.findFirst({ where: { id: eventId, deletedAt: null } });
     if (!event) throw new NotFoundException('Event not found');
-    await this.scopedAuthz.assertGenealogyAccess(userId, event.genealogyId, 'PROPOSE');
 
     return this.prisma.eventParticipant.upsert({
       where: { eventId_userId: { userId, eventId } },
@@ -124,7 +112,6 @@ export class ContentService {
 
   // --- Albums & Media / Document Archive ---
   async createAlbum(userId: string, dto: CreateAlbumDto) {
-    await this.scopedAuthz.assertGenealogyAccess(userId, dto.genealogyId, 'EDITOR');
     return this.prisma.album.create({
       data: {
         title: dto.title,
@@ -137,13 +124,10 @@ export class ContentService {
   }
 
   async listAlbums(userId: string, genealogyId: string) {
-    const accessLevel = await this.scopedAuthz.assertGenealogyAccess(userId, genealogyId, 'VIEW');
-    const allowedVisibilities: MediaVisibility[] =
-      accessLevel === 'ADMIN'
-        ? ['PUBLIC', 'GENEALOGY', 'BRANCH', 'ADMIN_ONLY', 'PRIVATE']
-        : accessLevel === 'VIEW'
-          ? ['PUBLIC', 'GENEALOGY']
-          : ['PUBLIC', 'GENEALOGY', 'BRANCH'];
+    const canManage = await this.canManageContent(userId);
+    const allowedVisibilities: MediaVisibility[] = canManage
+      ? ['PUBLIC', 'GENEALOGY', 'BRANCH', 'ADMIN_ONLY', 'PRIVATE']
+      : ['PUBLIC', 'GENEALOGY', 'BRANCH'];
 
     return this.prisma.album.findMany({
       orderBy: { createdAt: 'desc' },
@@ -158,7 +142,7 @@ export class ContentService {
             media: {
               where: {
                 deletedAt: null,
-                ...(accessLevel === 'ADMIN'
+                ...(canManage
                   ? {}
                   : {
                       OR: [{ uploadedById: userId }, { visibility: { in: allowedVisibilities } }],
@@ -172,11 +156,6 @@ export class ContentService {
   }
 
   async createMediaItem(userId: string, dto: CreateMediaItemDto) {
-    if (dto.personId) {
-      await this.scopedAuthz.assertPersonsInEditableScope(userId, dto.genealogyId, [dto.personId]);
-    } else {
-      await this.scopedAuthz.assertGenealogyAccess(userId, dto.genealogyId, 'EDITOR');
-    }
     if (dto.albumId) {
       const album = await this.prisma.album.findFirst({
         select: { id: true },
@@ -204,18 +183,12 @@ export class ContentService {
   }
 
   async listMedia(userId: string, genealogyId: string, personId?: string) {
-    const accessLevel = await this.scopedAuthz.assertGenealogyAccess(userId, genealogyId, 'VIEW');
-    const visibilityFilter: Prisma.MediaWhereInput =
-      accessLevel === 'ADMIN'
-        ? {}
-        : accessLevel === 'VIEW'
-          ? { visibility: { in: ['PUBLIC', 'GENEALOGY'] } }
-          : {
-              OR: [
-                { uploadedById: userId },
-                { visibility: { in: ['PUBLIC', 'GENEALOGY', 'BRANCH'] } },
-              ],
-            };
+    const canManage = await this.canManageContent(userId);
+    const visibilityFilter: Prisma.MediaWhereInput = canManage
+      ? {}
+      : {
+          OR: [{ uploadedById: userId }, { visibility: { in: ['PUBLIC', 'GENEALOGY', 'BRANCH'] } }],
+        };
 
     return this.prisma.media.findMany({
       orderBy: { createdAt: 'desc' },
@@ -232,27 +205,17 @@ export class ContentService {
     });
   }
 
-  private assertCanViewMediaVisibility(
-    visibility: MediaVisibility,
-    accessLevel: string,
-    isUploader: boolean,
-  ): void {
-    if (accessLevel === 'ADMIN' || isUploader) return;
-    if (visibility === MediaVisibility.PRIVATE || visibility === MediaVisibility.ADMIN_ONLY) {
+  async createMediaSignedUrl(userId: string, mediaId: string, ttlSeconds = 300) {
+    const [media, canManage] = await Promise.all([
+      this.prisma.media.findFirst({
+        where: { id: mediaId, deletedAt: null },
+      }),
+      this.canManageContent(userId),
+    ]);
+    if (!media) throw new NotFoundException('Media item not found');
+    if (!isVisibilityAllowed(media.visibility, canManage, media.uploadedById === userId)) {
       throw new ForbiddenException('Insufficient permissions for this private archive file');
     }
-    if (visibility === MediaVisibility.BRANCH && accessLevel === 'VIEW') {
-      throw new ForbiddenException('Guests cannot access internal branch archive files');
-    }
-  }
-
-  async createMediaSignedUrl(userId: string, mediaId: string, ttlSeconds = 300) {
-    const media = await this.prisma.media.findFirst({
-      where: { id: mediaId, deletedAt: null },
-    });
-    if (!media) throw new NotFoundException('Media item not found');
-    const level = await this.scopedAuthz.assertGenealogyAccess(userId, media.genealogyId, 'VIEW');
-    this.assertCanViewMediaVisibility(media.visibility, level, media.uploadedById === userId);
 
     const { token, expiresAt } = this.storageService.createSignedMediaToken(
       media.id,
@@ -272,20 +235,20 @@ export class ContentService {
     if (!verified) {
       throw new UnauthorizedException('Invalid or expired media access token');
     }
-    const media = await this.prisma.media.findFirst({
-      where: { deletedAt: null, id: verified.mediaId },
-    });
+    const [media, canRead, canManage] = await Promise.all([
+      this.prisma.media.findFirst({
+        where: { deletedAt: null, id: verified.mediaId },
+      }),
+      this.rbacService.hasPermission(verified.userId, 'content', 'read'),
+      this.canManageContent(verified.userId),
+    ]);
+    if (!canRead) {
+      throw new ForbiddenException('Insufficient permissions');
+    }
     if (!media) throw new NotFoundException('Media item not found');
-    const level = await this.scopedAuthz.assertGenealogyAccess(
-      verified.userId,
-      media.genealogyId,
-      'VIEW',
-    );
-    this.assertCanViewMediaVisibility(
-      media.visibility,
-      level,
-      media.uploadedById === verified.userId,
-    );
+    if (!isVisibilityAllowed(media.visibility, canManage, media.uploadedById === verified.userId)) {
+      throw new ForbiddenException('Insufficient permissions for this private archive file');
+    }
 
     const object = await this.storageService.getObjectStream(media.storageKey);
     return {

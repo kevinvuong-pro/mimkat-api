@@ -1,11 +1,12 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 
+import { RbacService } from '@/rbac/rbac.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { KinshipResolver } from '@/kinship/kinship-engine';
 import { REGIONAL_RULESETS } from '@/kinship/regional-rules';
 import { KinshipRuleSetScope } from '@/generated/prisma/client';
 import { buildKinshipGraph } from '@/kinship/relationship-path-finder';
-import { ScopedAuthorizationService } from '@/scoped-authz/scoped-authorization.service';
+import { isVisibilityAllowed } from '@/common/utils/genealogy-privacy.util';
 import type { KinshipRuleOverride, KinshipResolutionResult } from '@/kinship/kinship.types';
 
 export interface ResolveKinshipQueryDto {
@@ -34,7 +35,7 @@ export class KinshipService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly scopedAuthz: ScopedAuthorizationService,
+    private readonly rbacService: RbacService,
   ) {}
 
   async listRuleSets() {
@@ -53,8 +54,7 @@ export class KinshipService {
     };
   }
 
-  async listGenealogyRules(userId: string, genealogyId: string) {
-    await this.scopedAuthz.assertGenealogyAccess(userId, genealogyId, 'VIEW');
+  async listGenealogyRules(genealogyId: string) {
     return this.prisma.kinshipRule.findMany({
       orderBy: [{ priority: 'desc' }, { ruleKey: 'asc' }],
       where: {
@@ -64,12 +64,7 @@ export class KinshipService {
     });
   }
 
-  async upsertGenealogyRule(
-    userId: string,
-    genealogyId: string,
-    dto: UpsertGenealogyKinshipRuleInput,
-  ) {
-    await this.scopedAuthz.assertGenealogyAccess(userId, genealogyId, 'ADMIN');
+  async upsertGenealogyRule(genealogyId: string, dto: UpsertGenealogyKinshipRuleInput) {
     const genealogy = await this.prisma.genealogy.findFirst({
       where: { deletedAt: null, id: genealogyId },
       select: { id: true, name: true, slug: true, defaultRuleSetId: true },
@@ -120,14 +115,25 @@ export class KinshipService {
   }
 
   async resolve(userId: string, dto: ResolveKinshipQueryDto): Promise<KinshipResolutionResult> {
-    const readableIds = await this.scopedAuthz.getReadableGenealogyIds(userId);
+    const [canManage, allGenealogies] = await Promise.all([
+      this.rbacService.hasAnyPermission(userId, [
+        { action: 'update', resource: 'genealogies' },
+        { action: 'update', resource: 'persons' },
+      ]),
+      this.prisma.genealogy.findMany({
+        select: { id: true },
+        where: { deletedAt: null },
+      }),
+    ]);
+
+    const allIds = allGenealogies.map((g) => g.id);
     const scopeIds = dto.includeCrossGenealogy
-      ? readableIds
+      ? allIds
       : dto.genealogyId
-        ? readableIds.includes(dto.genealogyId)
+        ? allIds.includes(dto.genealogyId)
           ? [dto.genealogyId]
           : []
-        : readableIds;
+        : allIds;
 
     if (!scopeIds.length) {
       return this.resolver.resolve(buildKinshipGraph([], [], []), dto.personAId, dto.personBId, {
@@ -150,7 +156,7 @@ export class KinshipService {
         this.prisma.siblingRelationship.findMany({
           where: { deletedAt: null, genealogyId: { in: scopeIds } },
         }),
-        dto.genealogyId && readableIds.includes(dto.genealogyId)
+        dto.genealogyId && allIds.includes(dto.genealogyId)
           ? this.prisma.kinshipRule.findMany({
               where: {
                 isActive: true,
@@ -158,7 +164,7 @@ export class KinshipService {
               },
             })
           : Promise.resolve([]),
-        dto.genealogyId && !dto.regionCode && readableIds.includes(dto.genealogyId)
+        dto.genealogyId && !dto.regionCode && allIds.includes(dto.genealogyId)
           ? this.prisma.genealogy.findUnique({
               where: { id: dto.genealogyId },
               select: { defaultRuleSet: { select: { code: true } } },
@@ -181,23 +187,9 @@ export class KinshipService {
       }
     >();
 
-    const accessLevelByGenealogy = new Map<
-      string,
-      Awaited<ReturnType<ScopedAuthorizationService['getGenealogyAccessLevel']>>
-    >();
-    await Promise.all(
-      scopeIds.map(async (gid) => {
-        accessLevelByGenealogy.set(
-          gid,
-          await this.scopedAuthz.getGenealogyAccessLevel(userId, gid),
-        );
-      }),
+    const visibleProfiles = profiles.filter((gp) =>
+      isVisibilityAllowed(gp.privacyLevel, canManage),
     );
-
-    const visibleProfiles = profiles.filter((gp) => {
-      const level = accessLevelByGenealogy.get(gp.genealogyId) ?? 'NONE';
-      return this.scopedAuthz.isProfileVisibleForAccessLevel(gp.privacyLevel, level);
-    });
 
     const allProfilePersonIds = [...new Set(visibleProfiles.map((gp) => gp.personId))];
     const confirmedIdentityLinks = allProfilePersonIds.length

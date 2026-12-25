@@ -13,11 +13,10 @@ import {
   ParentChildType,
   ApprovalActionType,
   VerificationStatus,
-  GenealogyMemberRole,
 } from '@/generated/prisma/client';
+import { RbacService } from '@/rbac/rbac.service';
 import { AuditService } from '@/audit/audit.service';
 import { PrismaService } from '@/prisma/prisma.service';
-import { ScopedAuthorizationService } from '@/scoped-authz/scoped-authorization.service';
 import { createPaginatedData, type PaginationParams } from '@/common/utils/pagination.util';
 import { CreateApprovalRequestDto, ReviewApprovalRequestDto } from '@/approvals/dto/approval.dto';
 
@@ -26,7 +25,7 @@ export class ApprovalsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
-    private readonly scopedAuthz: ScopedAuthorizationService,
+    private readonly rbacService: RbacService,
   ) {}
 
   private async wouldCreateParentChildCycle(
@@ -462,40 +461,10 @@ export class ApprovalsService {
       }
     }
 
-    if (req.entityType === 'GenealogyMember' && req.genealogyId) {
-      const targetUserId = typeof data.userId === 'string' ? data.userId : null;
-      if (req.actionType === ApprovalActionType.ADD_MEMBER && targetUserId) {
-        const role =
-          typeof data.role === 'string'
-            ? (data.role as GenealogyMemberRole)
-            : GenealogyMemberRole.MEMBER;
-        const m = await tx.genealogyMember.upsert({
-          update: { role },
-          where: { genealogyId_userId: { userId: targetUserId, genealogyId: req.genealogyId } },
-          create: {
-            role,
-            userId: targetUserId,
-            invitedById: reviewerId,
-            genealogyId: req.genealogyId,
-          },
-        });
-        return m.id;
-      }
-      if (req.actionType === ApprovalActionType.REMOVE_MEMBER && targetUserId) {
-        await tx.genealogyMember.deleteMany({
-          where: { userId: targetUserId, genealogyId: req.genealogyId },
-        });
-        return targetUserId;
-      }
-    }
-
     return req.entityId;
   }
 
   async createRequest(userId: string, dto: CreateApprovalRequestDto) {
-    if (dto.genealogyId) {
-      await this.scopedAuthz.assertGenealogyAccess(userId, dto.genealogyId, 'PROPOSE');
-    }
     if (dto.branchId) {
       if (!dto.genealogyId) {
         throw new BadRequestException('genealogyId is required when branchId is specified');
@@ -537,28 +506,45 @@ export class ApprovalsService {
         },
       });
 
-      // Notify Genealogy Admins of the new approval request (Section 11.2)
-      if (dto.genealogyId) {
-        const admins = await tx.genealogyMember.findMany({
-          select: { userId: true },
+      // Notify users holding Global RBAC `approvals/review` (or `*/*`) permission
+      const reviewers =
+        (await tx.user?.findMany({
+          select: { id: true },
           where: {
-            userId: { not: userId },
-            genealogyId: dto.genealogyId,
-            role: GenealogyMemberRole.GENEALOGY_ADMIN,
+            isActive: true,
+            id: { not: userId },
+            roles: {
+              some: {
+                role: {
+                  permissions: {
+                    some: {
+                      permission: {
+                        OR: [
+                          { action: '*', resource: '*' },
+                          { action: '*', resource: 'approvals' },
+                          { resource: '*', action: 'review' },
+                          { action: 'review', resource: 'approvals' },
+                        ],
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        })) ?? [];
+
+      for (const reviewer of reviewers) {
+        await tx.notification.create({
+          data: {
+            actorId: userId,
+            url: '/approvals',
+            userId: reviewer.id,
+            type: 'APPROVAL_REQUESTED',
+            title: `Yêu cầu phê duyệt mới (${dto.entityType})`,
+            body: dto.reason ?? `Đề xuất ${dto.actionType} trên ${dto.entityType}`,
           },
         });
-        for (const admin of admins) {
-          await tx.notification.create({
-            data: {
-              actorId: userId,
-              url: '/approvals',
-              userId: admin.userId,
-              type: 'APPROVAL_REQUESTED',
-              title: `Yêu cầu phê duyệt mới (${dto.entityType})`,
-              body: dto.reason ?? `Đề xuất ${dto.actionType} trên ${dto.entityType}`,
-            },
-          });
-        }
       }
 
       await this.auditService.record(
@@ -583,57 +569,12 @@ export class ApprovalsService {
     pagination: PaginationParams,
     filters: { mineOnly?: boolean; genealogyId?: string; status?: ApprovalStatus },
   ) {
+    const canReviewAll = await this.rbacService.hasPermission(userId, 'approvals', 'review');
     const where: Prisma.ApprovalRequestWhereInput = {};
     if (filters.status) where.status = filters.status;
-
-    if (filters.mineOnly) {
+    if (filters.genealogyId) where.genealogyId = filters.genealogyId;
+    if (filters.mineOnly || !canReviewAll) {
       where.requesterId = userId;
-      if (filters.genealogyId) where.genealogyId = filters.genealogyId;
-    } else if (filters.genealogyId) {
-      const gLevel = await this.scopedAuthz.assertGenealogyAccess(
-        userId,
-        filters.genealogyId,
-        'VIEW',
-      );
-      where.genealogyId = filters.genealogyId;
-      if (gLevel !== 'ADMIN') {
-        const editableBranches = await this.scopedAuthz.getEditableBranchIds(
-          userId,
-          filters.genealogyId,
-          'EDITOR',
-        );
-        where.OR = [
-          { requesterId: userId },
-          ...(editableBranches.size ? [{ branchId: { in: [...editableBranches] } }] : []),
-        ];
-      }
-    } else {
-      const isSysAdmin = await this.scopedAuthz.isSystemAdmin(userId);
-      if (!isSysAdmin) {
-        const [adminIds, branchGrants] = await Promise.all([
-          this.scopedAuthz.getAdminGenealogyIds(userId),
-          this.prisma.branchAccess.findMany({
-            select: { branchId: true, branch: { select: { genealogyId: true } } },
-            where: {
-              userId,
-              branch: { deletedAt: null },
-              accessLevel: { in: ['EDITOR', 'ADMIN'] },
-            },
-          }),
-        ]);
-        const editableBranchSet = new Set<string>();
-        const grantedGenealogyIds = [...new Set(branchGrants.map((b) => b.branch.genealogyId))];
-        for (const gid of grantedGenealogyIds) {
-          const branchesForGen = await this.scopedAuthz.getEditableBranchIds(userId, gid, 'EDITOR');
-          for (const bid of branchesForGen) editableBranchSet.add(bid);
-        }
-        const branchIds = [...editableBranchSet];
-        where.OR = [
-          { requesterId: userId },
-          ...(adminIds.length ? [{ genealogyId: { in: adminIds } }] : []),
-          ...(branchIds.length ? [{ branchId: { in: branchIds } }] : []),
-        ];
-      }
     }
 
     const [items, total] = await Promise.all([
@@ -653,46 +594,10 @@ export class ApprovalsService {
       this.prisma.approvalRequest.count({ where }),
     ]);
 
-    const isSysAdminForList = await this.scopedAuthz.isSystemAdmin(userId);
-    const adminGenealogyIdsForReview = isSysAdminForList
-      ? new Set<string>()
-      : new Set(await this.scopedAuthz.getAdminGenealogyIds(userId));
-    const editableBranchIdsForReview = new Set<string>();
-    if (!isSysAdminForList && items.some((r) => r.genealogyId && r.branchId)) {
-      const relevantGids = [
-        ...new Set(items.filter((r) => r.genealogyId && r.branchId).map((r) => r.genealogyId!)),
-      ];
-      for (const gid of relevantGids) {
-        if (adminGenealogyIdsForReview.has(gid)) continue;
-        const bSet = await this.scopedAuthz.getEditableBranchIds(userId, gid, 'EDITOR');
-        for (const bid of bSet) editableBranchIdsForReview.add(bid);
-      }
-    }
-
-    const enrichedItems = items.map((req) => {
-      const isMemberOrRoleChange =
-        req.entityType === 'GenealogyMember' ||
-        req.actionType === ApprovalActionType.ADD_MEMBER ||
-        req.actionType === ApprovalActionType.REMOVE_MEMBER;
-
-      let canReview = false;
-      if (req.status === ApprovalStatus.PENDING) {
-        if (isSysAdminForList) {
-          canReview = true;
-        } else if (req.genealogyId) {
-          if (adminGenealogyIdsForReview.has(req.genealogyId)) {
-            canReview = true;
-          } else if (
-            !isMemberOrRoleChange &&
-            req.branchId &&
-            editableBranchIdsForReview.has(req.branchId)
-          ) {
-            canReview = true;
-          }
-        }
-      }
-      return { ...req, canReview };
-    });
+    const enrichedItems = items.map((req) => ({
+      ...req,
+      canReview: canReviewAll && req.status === ApprovalStatus.PENDING,
+    }));
 
     return createPaginatedData(enrichedItems, total, pagination.page, pagination.limit);
   }
@@ -707,27 +612,6 @@ export class ApprovalsService {
     if (!existing) throw new NotFoundException('Approval request not found');
     if (existing.status !== ApprovalStatus.PENDING) {
       throw new BadRequestException(`Request is already ${existing.status}`);
-    }
-
-    const isMemberOrRoleChange =
-      existing.entityType === 'GenealogyMember' ||
-      existing.actionType === ApprovalActionType.ADD_MEMBER ||
-      existing.actionType === ApprovalActionType.REMOVE_MEMBER;
-
-    if (existing.genealogyId) {
-      if (!isMemberOrRoleChange && existing.branchId) {
-        await this.scopedAuthz.assertBranchOrGenealogyEditAccess(
-          userId,
-          existing.genealogyId,
-          existing.branchId,
-          'EDITOR',
-        );
-      } else {
-        await this.scopedAuthz.assertGenealogyAccess(userId, existing.genealogyId, 'ADMIN');
-      }
-    } else {
-      const isSysAdmin = await this.scopedAuthz.isSystemAdmin(userId);
-      if (!isSysAdmin) throw new ForbiddenException('System admin permission required');
     }
 
     return this.prisma.$transaction(async (tx) => {

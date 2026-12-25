@@ -2,8 +2,8 @@ import { Get, Body, Post, Param, Query, Controller, ParseUUIDPipe } from '@nestj
 
 import { ApprovalStatus } from '@/generated/prisma/client';
 import { ApprovalsService } from '@/approvals/approvals.service';
-import { CurrentUser, type UserPayload } from '@/common/decorators';
 import { getPaginationParams } from '@/common/utils/pagination.util';
+import { CurrentUser, type UserPayload, RequirePermission } from '@/common/decorators';
 import { CreateApprovalRequestDto, ReviewApprovalRequestDto } from '@/approvals/dto/approval.dto';
 
 @Controller('approvals')
@@ -11,11 +11,13 @@ export class ApprovalsController {
   constructor(private readonly approvalsService: ApprovalsService) {}
 
   @Post()
+  @RequirePermission('approvals', 'create')
   create(@CurrentUser() user: UserPayload, @Body() dto: CreateApprovalRequestDto) {
     return this.approvalsService.createRequest(user.id, dto);
   }
 
   @Get()
+  @RequirePermission('approvals', 'read')
   list(
     @CurrentUser() user: UserPayload,
     @Query('page') page?: string,
@@ -32,6 +34,7 @@ export class ApprovalsController {
   }
 
   @Post(':id/approve')
+  @RequirePermission('approvals', 'review')
   approve(
     @CurrentUser() user: UserPayload,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
@@ -41,6 +44,7 @@ export class ApprovalsController {
   }
 
   @Post(':id/reject')
+  @RequirePermission('approvals', 'review')
   reject(
     @CurrentUser() user: UserPayload,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
@@ -50,6 +54,7 @@ export class ApprovalsController {
   }
 
   @Post(':id/cancel')
+  @RequirePermission('approvals', 'create')
   cancel(
     @CurrentUser() user: UserPayload,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,

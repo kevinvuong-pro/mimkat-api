@@ -1,13 +1,14 @@
 import { Get, Param, Query, Controller, ParseUUIDPipe } from '@nestjs/common';
 
 import { TreeService } from '@/tree/tree.service';
-import { CurrentUser, type UserPayload } from '@/common/decorators';
+import { CurrentUser, type UserPayload, RequirePermission } from '@/common/decorators';
 
 @Controller('tree')
 export class TreeController {
   constructor(private readonly treeService: TreeService) {}
 
   @Get('genealogy/:genealogyId/traditional')
+  @RequirePermission('genealogies', 'read')
   getTraditionalTree(
     @CurrentUser() user: UserPayload,
     @Param('genealogyId', new ParseUUIDPipe({ version: '4' })) genealogyId: string,
@@ -27,6 +28,7 @@ export class TreeController {
   }
 
   @Get('genealogy/:genealogyId/maternal-navigation/:personId')
+  @RequirePermission('genealogies', 'read')
   checkMaternalNavigation(
     @CurrentUser() user: UserPayload,
     @Param('genealogyId', new ParseUUIDPipe({ version: '4' })) genealogyId: string,
@@ -36,6 +38,7 @@ export class TreeController {
   }
 
   @Get('genealogy/:genealogyId/related-genealogies')
+  @RequirePermission('genealogies', 'read')
   listRelatedGenealogies(
     @CurrentUser() user: UserPayload,
     @Param('genealogyId', new ParseUUIDPipe({ version: '4' })) genealogyId: string,
@@ -44,6 +47,7 @@ export class TreeController {
   }
 
   @Get('graph/:personId')
+  @RequirePermission('genealogies', 'read')
   getRelationshipGraph(
     @CurrentUser() user: UserPayload,
     @Param('personId', new ParseUUIDPipe({ version: '4' })) personId: string,

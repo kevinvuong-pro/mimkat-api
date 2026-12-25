@@ -17,10 +17,8 @@ import {
   ApprovalActionType,
   UserPersonLinkType,
   VerificationStatus,
-  GenealogyMemberRole,
   GenealogyVisibility,
   KinshipRuleSetScope,
-  CrossGenealogyAccessLevel,
 } from '../src/generated/prisma/client.js';
 
 const IDS = {
@@ -1434,44 +1432,12 @@ async function main() {
       },
     });
 
-    console.log('6/8 Linking existing users (admin + cross-genealogy grants)...');
+    console.log('6/8 Linking primary user to SELF person profile...');
     const primaryUser =
       (await prisma.user.findUnique({ where: { email: 'kevinvuong.work@gmail.com' } })) ??
       (await prisma.user.findFirst({ orderBy: { createdAt: 'asc' } }));
 
     if (primaryUser) {
-      await prisma.genealogyMember.upsert({
-        update: { role: GenealogyMemberRole.GENEALOGY_ADMIN },
-        where: { genealogyId_userId: { genealogyId: IDS.gNoi, userId: primaryUser.id } },
-        create: {
-          genealogyId: IDS.gNoi,
-          userId: primaryUser.id,
-          invitedById: primaryUser.id,
-          role: GenealogyMemberRole.GENEALOGY_ADMIN,
-        },
-      });
-      await prisma.genealogyAccess.upsert({
-        update: { accessLevel: CrossGenealogyAccessLevel.EDITOR },
-        where: { genealogyId_userId: { userId: primaryUser.id, genealogyId: IDS.gNgoai } },
-        create: {
-          userId: primaryUser.id,
-          genealogyId: IDS.gNgoai,
-          grantedById: primaryUser.id,
-          relationNote: 'Gia phả bên ngoại',
-          accessLevel: CrossGenealogyAccessLevel.EDITOR,
-        },
-      });
-      await prisma.genealogyAccess.upsert({
-        update: { accessLevel: CrossGenealogyAccessLevel.VIEW },
-        where: { genealogyId_userId: { userId: primaryUser.id, genealogyId: IDS.gThongGia } },
-        create: {
-          userId: primaryUser.id,
-          genealogyId: IDS.gThongGia,
-          grantedById: primaryUser.id,
-          relationNote: 'Gia phả nhà vợ (thông gia)',
-          accessLevel: CrossGenealogyAccessLevel.VIEW,
-        },
-      });
       await prisma.userPerson.upsert({
         update: { isPrimary: true, linkType: UserPersonLinkType.SELF },
         where: { userId_personId: { personId: IDS.toi, userId: primaryUser.id } },

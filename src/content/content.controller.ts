@@ -9,18 +9,20 @@ import {
   CreateTimelineEventDto,
 } from '@/content/dto/content.dto';
 import { ContentService } from '@/content/content.service';
-import { Public, CurrentUser, type UserPayload } from '@/common/decorators';
+import { Public, CurrentUser, type UserPayload, RequirePermission } from '@/common/decorators';
 
 @Controller('content')
 export class ContentController {
   constructor(private readonly contentService: ContentService) {}
 
   @Post('timeline')
+  @RequirePermission('content', 'manage')
   createTimeline(@CurrentUser() user: UserPayload, @Body() dto: CreateTimelineEventDto) {
     return this.contentService.createTimelineEvent(user.id, dto);
   }
 
   @Get('timeline/:genealogyId')
+  @RequirePermission('content', 'read')
   listTimeline(
     @CurrentUser() user: UserPayload,
     @Param('genealogyId', new ParseUUIDPipe({ version: '4' })) genealogyId: string,
@@ -30,19 +32,19 @@ export class ContentController {
   }
 
   @Post('events')
+  @RequirePermission('content', 'manage')
   createEvent(@CurrentUser() user: UserPayload, @Body() dto: CreateClanEventDto) {
     return this.contentService.createEvent(user.id, dto);
   }
 
   @Get('events/:genealogyId')
-  listEvents(
-    @CurrentUser() user: UserPayload,
-    @Param('genealogyId', new ParseUUIDPipe({ version: '4' })) genealogyId: string,
-  ) {
-    return this.contentService.listEvents(user.id, genealogyId);
+  @RequirePermission('content', 'read')
+  listEvents(@Param('genealogyId', new ParseUUIDPipe({ version: '4' })) genealogyId: string) {
+    return this.contentService.listEvents(genealogyId);
   }
 
   @Post('events/:eventId/rsvp')
+  @RequirePermission('content', 'rsvp')
   rsvpEvent(
     @CurrentUser() user: UserPayload,
     @Param('eventId', new ParseUUIDPipe({ version: '4' })) eventId: string,
@@ -52,11 +54,13 @@ export class ContentController {
   }
 
   @Post('albums')
+  @RequirePermission('content', 'manage')
   createAlbum(@CurrentUser() user: UserPayload, @Body() dto: CreateAlbumDto) {
     return this.contentService.createAlbum(user.id, dto);
   }
 
   @Get('albums/:genealogyId')
+  @RequirePermission('content', 'read')
   listAlbums(
     @CurrentUser() user: UserPayload,
     @Param('genealogyId', new ParseUUIDPipe({ version: '4' })) genealogyId: string,
@@ -65,11 +69,13 @@ export class ContentController {
   }
 
   @Post('media')
+  @RequirePermission('content', 'manage')
   createMediaItem(@CurrentUser() user: UserPayload, @Body() dto: CreateMediaItemDto) {
     return this.contentService.createMediaItem(user.id, dto);
   }
 
   @Get('media/genealogy/:genealogyId')
+  @RequirePermission('content', 'read')
   listMedia(
     @CurrentUser() user: UserPayload,
     @Param('genealogyId', new ParseUUIDPipe({ version: '4' })) genealogyId: string,
@@ -79,6 +85,7 @@ export class ContentController {
   }
 
   @Post('media/:mediaId/signed-url')
+  @RequirePermission('content', 'read')
   createMediaSignedUrl(
     @CurrentUser() user: UserPayload,
     @Param('mediaId', new ParseUUIDPipe({ version: '4' })) mediaId: string,

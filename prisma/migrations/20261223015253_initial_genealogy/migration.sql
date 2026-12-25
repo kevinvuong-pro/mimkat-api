@@ -23,12 +23,6 @@ CREATE TYPE "IdentityLinkStatus" AS ENUM ('PENDING', 'CONFIRMED', 'REJECTED');
 CREATE TYPE "GenealogyVisibility" AS ENUM ('PRIVATE', 'UNLISTED', 'PUBLIC');
 
 -- CreateEnum
-CREATE TYPE "GenealogyMemberRole" AS ENUM ('GENEALOGY_ADMIN', 'BRANCH_ADMIN', 'EDITOR', 'MEMBER', 'GUEST');
-
--- CreateEnum
-CREATE TYPE "CrossGenealogyAccessLevel" AS ENUM ('VIEW', 'PROPOSE', 'EDITOR', 'ADMIN');
-
--- CreateEnum
 CREATE TYPE "ParentChildType" AS ENUM ('BIOLOGICAL_FATHER', 'BIOLOGICAL_MOTHER', 'ADOPTIVE_FATHER', 'ADOPTIVE_MOTHER', 'STEP_FATHER', 'STEP_MOTHER', 'UNKNOWN_PARENT', 'OTHER');
 
 -- CreateEnum
@@ -44,7 +38,7 @@ CREATE TYPE "KinshipRuleSetScope" AS ENUM ('NATIONAL_NORTH', 'NATIONAL_CENTRAL',
 CREATE TYPE "ApprovalStatus" AS ENUM ('PENDING', 'APPROVED', 'REJECTED', 'CANCELLED');
 
 -- CreateEnum
-CREATE TYPE "ApprovalActionType" AS ENUM ('CREATE', 'UPDATE', 'DELETE', 'LINK_IDENTITY', 'MOVE_BRANCH', 'CHANGE_GENERATION', 'ADD_MEMBER', 'REMOVE_MEMBER');
+CREATE TYPE "ApprovalActionType" AS ENUM ('CREATE', 'UPDATE', 'DELETE', 'LINK_IDENTITY', 'MOVE_BRANCH', 'CHANGE_GENERATION');
 
 -- CreateEnum
 CREATE TYPE "MediaVisibility" AS ENUM ('PUBLIC', 'GENEALOGY', 'BRANCH', 'ADMIN_ONLY', 'PRIVATE');
@@ -190,60 +184,6 @@ CREATE TABLE "genealogy_persons" (
     "deletedAt" TIMESTAMP(3),
 
     CONSTRAINT "genealogy_persons_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
-CREATE TABLE "genealogy_members" (
-    "id" TEXT NOT NULL,
-    "genealogyId" TEXT NOT NULL,
-    "userId" TEXT NOT NULL,
-    "role" "GenealogyMemberRole" NOT NULL DEFAULT 'MEMBER',
-    "invitedById" TEXT,
-    "joinedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMP(3) NOT NULL,
-
-    CONSTRAINT "genealogy_members_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
-CREATE TABLE "genealogy_accesses" (
-    "id" TEXT NOT NULL,
-    "genealogyId" TEXT NOT NULL,
-    "userId" TEXT NOT NULL,
-    "accessLevel" "CrossGenealogyAccessLevel" NOT NULL DEFAULT 'VIEW',
-    "relationNote" TEXT,
-    "grantedById" TEXT,
-    "expiresAt" TIMESTAMP(3),
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMP(3) NOT NULL,
-
-    CONSTRAINT "genealogy_accesses_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
-CREATE TABLE "branch_accesses" (
-    "id" TEXT NOT NULL,
-    "branchId" TEXT NOT NULL,
-    "userId" TEXT NOT NULL,
-    "accessLevel" "CrossGenealogyAccessLevel" NOT NULL DEFAULT 'VIEW',
-    "grantedById" TEXT,
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMP(3) NOT NULL,
-
-    CONSTRAINT "branch_accesses_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
-CREATE TABLE "person_accesses" (
-    "id" TEXT NOT NULL,
-    "personId" TEXT NOT NULL,
-    "userId" TEXT NOT NULL,
-    "accessLevel" "CrossGenealogyAccessLevel" NOT NULL DEFAULT 'VIEW',
-    "grantedById" TEXT,
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMP(3) NOT NULL,
-
-    CONSTRAINT "person_accesses_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -664,30 +604,6 @@ CREATE INDEX "genealogy_persons_deletedAt_idx" ON "genealogy_persons"("deletedAt
 CREATE UNIQUE INDEX "genealogy_persons_genealogyId_personId_key" ON "genealogy_persons"("genealogyId", "personId");
 
 -- CreateIndex
-CREATE INDEX "genealogy_members_userId_role_idx" ON "genealogy_members"("userId", "role");
-
--- CreateIndex
-CREATE UNIQUE INDEX "genealogy_members_genealogyId_userId_key" ON "genealogy_members"("genealogyId", "userId");
-
--- CreateIndex
-CREATE INDEX "genealogy_accesses_userId_accessLevel_idx" ON "genealogy_accesses"("userId", "accessLevel");
-
--- CreateIndex
-CREATE UNIQUE INDEX "genealogy_accesses_genealogyId_userId_key" ON "genealogy_accesses"("genealogyId", "userId");
-
--- CreateIndex
-CREATE INDEX "branch_accesses_userId_idx" ON "branch_accesses"("userId");
-
--- CreateIndex
-CREATE UNIQUE INDEX "branch_accesses_branchId_userId_key" ON "branch_accesses"("branchId", "userId");
-
--- CreateIndex
-CREATE INDEX "person_accesses_userId_idx" ON "person_accesses"("userId");
-
--- CreateIndex
-CREATE UNIQUE INDEX "person_accesses_personId_userId_key" ON "person_accesses"("personId", "userId");
-
--- CreateIndex
 CREATE INDEX "marriages_genealogyId_personAId_idx" ON "marriages"("genealogyId", "personAId");
 
 -- CreateIndex
@@ -913,42 +829,6 @@ ALTER TABLE "genealogy_persons" ADD CONSTRAINT "genealogy_persons_personId_fkey"
 ALTER TABLE "genealogy_persons" ADD CONSTRAINT "genealogy_persons_branchId_fkey" FOREIGN KEY ("branchId") REFERENCES "branches"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "genealogy_members" ADD CONSTRAINT "genealogy_members_genealogyId_fkey" FOREIGN KEY ("genealogyId") REFERENCES "genealogies"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "genealogy_members" ADD CONSTRAINT "genealogy_members_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "genealogy_members" ADD CONSTRAINT "genealogy_members_invitedById_fkey" FOREIGN KEY ("invitedById") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "genealogy_accesses" ADD CONSTRAINT "genealogy_accesses_genealogyId_fkey" FOREIGN KEY ("genealogyId") REFERENCES "genealogies"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "genealogy_accesses" ADD CONSTRAINT "genealogy_accesses_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "genealogy_accesses" ADD CONSTRAINT "genealogy_accesses_grantedById_fkey" FOREIGN KEY ("grantedById") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "branch_accesses" ADD CONSTRAINT "branch_accesses_branchId_fkey" FOREIGN KEY ("branchId") REFERENCES "branches"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "branch_accesses" ADD CONSTRAINT "branch_accesses_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "branch_accesses" ADD CONSTRAINT "branch_accesses_grantedById_fkey" FOREIGN KEY ("grantedById") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "person_accesses" ADD CONSTRAINT "person_accesses_personId_fkey" FOREIGN KEY ("personId") REFERENCES "persons"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "person_accesses" ADD CONSTRAINT "person_accesses_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "person_accesses" ADD CONSTRAINT "person_accesses_grantedById_fkey" FOREIGN KEY ("grantedById") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
-
--- AddForeignKey
 ALTER TABLE "marriages" ADD CONSTRAINT "marriages_genealogyId_fkey" FOREIGN KEY ("genealogyId") REFERENCES "genealogies"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
@@ -1127,3 +1007,75 @@ ALTER TABLE "comments" ADD CONSTRAINT "comments_authorId_fkey" FOREIGN KEY ("aut
 
 -- AddForeignKey
 ALTER TABLE "comments" ADD CONSTRAINT "comments_parentId_fkey" FOREIGN KEY ("parentId") REFERENCES "comments"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- Seed Global RBAC Roles & Permissions for Genealogy features
+INSERT INTO "roles" ("id", "name", "description", "isSystem", "updatedAt")
+VALUES
+    ('00000000-0000-4000-8000-000000000004', 'genealogy-editor', 'Manage genealogy trees, persons, relationships, and clan content', false, CURRENT_TIMESTAMP)
+ON CONFLICT ("name") DO NOTHING;
+
+INSERT INTO "permissions" ("id", "action", "resource", "description", "updatedAt")
+VALUES
+    ('00000000-0000-4000-8000-000000000401', 'read', 'genealogies', 'View genealogies, branches, family trees, and relationship graphs', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000402', 'create', 'genealogies', 'Create new genealogies', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000403', 'update', 'genealogies', 'Update genealogy settings, branches, and genealogy person profiles', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000404', 'delete', 'genealogies', 'Delete branches or remove persons from genealogies', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000501', 'read', 'persons', 'View person profiles and identity links', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000502', 'create', 'persons', 'Create person profiles and propose identity links', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000503', 'update', 'persons', 'Update person profiles and link user accounts', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000504', 'delete', 'persons', 'Archive (soft-delete) person profiles', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000601', 'read', 'relationships', 'View family relationships and marriages', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000602', 'create', 'relationships', 'Create relationships, marriages, siblings, and attach evidence', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000603', 'update', 'relationships', 'Update parent-child relationships and marriages', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000604', 'delete', 'relationships', 'Delete relationships, marriages, and siblings', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000701', 'read', 'kinship', 'Resolve kinship addressing and view kinship rulesets', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000702', 'manage_rules', 'kinship', 'Configure custom genealogy kinship rules', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000801', 'read', 'approvals', 'View approval requests', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000802', 'create', 'approvals', 'Submit and cancel own approval proposals', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000803', 'review', 'approvals', 'Approve or reject pending approval requests', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000901', 'read', 'content', 'View timeline milestones, clan events, albums, and archive media', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000902', 'manage', 'content', 'Create and manage timeline events, clan events, albums, and media', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000903', 'rsvp', 'content', 'RSVP to clan events', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000a01', 'read', 'audit', 'View genealogy and system audit logs', CURRENT_TIMESTAMP)
+ON CONFLICT ("resource", "action") DO NOTHING;
+
+-- Grant full genealogy permissions to admin
+INSERT INTO "role_permissions" ("roleId", "permissionId")
+SELECT r."id", p."id"
+FROM "roles" AS r
+CROSS JOIN "permissions" AS p
+WHERE r."name" = 'admin'
+  AND (
+    p."resource" IN ('genealogies', 'persons', 'relationships', 'kinship', 'approvals', 'content')
+    OR (p."resource" = 'audit' AND p."action" = 'read')
+  )
+ON CONFLICT DO NOTHING;
+
+-- Grant standard genealogy member permissions to user
+INSERT INTO "role_permissions" ("roleId", "permissionId")
+SELECT r."id", p."id"
+FROM "roles" AS r
+CROSS JOIN "permissions" AS p
+WHERE r."name" = 'user'
+  AND (
+    (p."resource" IN ('genealogies', 'persons', 'relationships', 'kinship', 'approvals', 'content') AND p."action" = 'read')
+    OR (p."resource" = 'approvals' AND p."action" = 'create')
+    OR (p."resource" = 'content' AND p."action" = 'rsvp')
+  )
+ON CONFLICT DO NOTHING;
+
+-- Grant genealogy editing permissions to genealogy-editor
+INSERT INTO "role_permissions" ("roleId", "permissionId")
+SELECT r."id", p."id"
+FROM "roles" AS r
+CROSS JOIN "permissions" AS p
+WHERE r."name" = 'genealogy-editor'
+  AND (
+    (p."resource" = 'genealogies' AND p."action" IN ('read', 'create', 'update'))
+    OR (p."resource" = 'persons' AND p."action" IN ('read', 'create', 'update'))
+    OR (p."resource" = 'relationships' AND p."action" IN ('read', 'create', 'update', 'delete'))
+    OR (p."resource" = 'kinship' AND p."action" IN ('read', 'manage_rules'))
+    OR (p."resource" = 'approvals' AND p."action" IN ('read', 'create'))
+    OR (p."resource" = 'content' AND p."action" IN ('read', 'manage', 'rsvp'))
+  )
+ON CONFLICT DO NOTHING;

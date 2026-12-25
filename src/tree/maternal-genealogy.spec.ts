@@ -4,54 +4,43 @@ import { RbacService } from '@/rbac/rbac.service';
 import { TreeService } from '@/tree/tree.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { Gender, ParentChildType, GenealogyVisibility } from '@/generated/prisma/client';
-import { ScopedAuthorizationService } from '@/scoped-authz/scoped-authorization.service';
 
 /**
- * Mandatory Section 17.3 Maternal Genealogy Test Suite:
+ * Maternal Genealogy Navigation & Per-Mother Bloodline Test Suite under Global RBAC:
  * Father X has two wives:
  * - Wife Y (natal clan: Genealogy Họ Y) -> child Y1
  * - Wife Z (natal clan: Genealogy Họ Z) -> children Z1 and Z2
  * Also tests multi-generation (Paternal Grandfather G has wives GY [true grandmother of X] and GZ [other wife of G])
- * and strict separation between navigation lineage vs target genealogy access rights.
+ * and PRIVATE profile protection for read-only users.
  */
-describe('Maternal Genealogy Navigation & Per-Mother Access Control (Section 7 & 17.3)', () => {
+describe('Maternal Genealogy Navigation & Per-Mother Lineage Rules (Global RBAC)', () => {
   const IDS = {
-    // Source patrilineal clan (Họ Ông X)
     gX: '20000000-0000-4000-8000-000000000100',
-    // Natal clan of Wife Y
     gY: '20000000-0000-4000-8000-000000000200',
-    // Natal clan of Wife Z
     gZ: '20000000-0000-4000-8000-000000000300',
     mXY: '40000000-0000-4000-8000-000000000111',
     mXZ: '40000000-0000-4000-8000-000000000112',
-
     wifeY: '30000000-0000-4000-8000-000000000111',
     wifeZ: '30000000-0000-4000-8000-000000000112',
     childY1: '30000000-0000-4000-8000-000000000121',
     childZ1: '30000000-0000-4000-8000-000000000122',
     childZ2: '30000000-0000-4000-8000-000000000123',
     fatherX: '30000000-0000-4000-8000-000000000110',
-    // Marriages
     mGrandTrue: '40000000-0000-4000-8000-000000000101',
-    // Persons
     grandfather: '30000000-0000-4000-8000-000000000101',
     grandmaTrue: '30000000-0000-4000-8000-000000000102',
-
-    // Natal clan of Paternal Grandmother GY (true mother of X)
     gGrandmaTrue: '20000000-0000-4000-8000-000000000400',
     mGrandCoWife: '40000000-0000-4000-8000-000000000102',
     grandmaCoWife: '30000000-0000-4000-8000-000000000103',
-    // Natal clan of Grandfather's 2nd wife GZ (co-wife, NOT mother of X)
     gGrandmaCoWife: '20000000-0000-4000-8000-000000000500',
   };
 
-  function createFixture(options?: { gYPrivateWithoutGrant?: boolean }) {
+  function createFixture(options?: { wifeYNatalProfilePrivate?: boolean }) {
     const genealogies = [
       {
         id: IDS.gX,
         slug: 'ho-x',
         surname: 'Nguyễn',
-        createdById: 'owner',
         name: 'Gia phả họ X',
         visibility: GenealogyVisibility.PRIVATE,
       },
@@ -59,18 +48,13 @@ describe('Maternal Genealogy Navigation & Per-Mother Access Control (Section 7 &
         id: IDS.gY,
         slug: 'ho-y',
         surname: 'Trần',
-        createdById: 'owner-y',
         name: 'Gia phả họ bà Y',
-        // Note: PUBLIC here proves even PUBLIC visibility on co-wife's genealogy does NOT allow wrong-mother navigation!
-        visibility: options?.gYPrivateWithoutGrant
-          ? GenealogyVisibility.PRIVATE
-          : GenealogyVisibility.PUBLIC,
+        visibility: GenealogyVisibility.PUBLIC,
       },
       {
         id: IDS.gZ,
         slug: 'ho-z',
         surname: 'Lê',
-        createdById: 'owner-z',
         name: 'Gia phả họ bà Z',
         visibility: GenealogyVisibility.PUBLIC,
       },
@@ -78,7 +62,6 @@ describe('Maternal Genealogy Navigation & Per-Mother Access Control (Section 7 &
         surname: 'Phan',
         slug: 'ho-ba-noi',
         id: IDS.gGrandmaTrue,
-        createdById: 'owner-bn',
         name: 'Gia phả họ Bà Nội',
         visibility: GenealogyVisibility.PUBLIC,
       },
@@ -86,26 +69,12 @@ describe('Maternal Genealogy Navigation & Per-Mother Access Control (Section 7 &
         surname: 'Vũ',
         slug: 'ho-ba-hai',
         id: IDS.gGrandmaCoWife,
-        createdById: 'owner-bh',
         name: 'Gia phả họ Bà Hai Ông Nội',
         visibility: GenealogyVisibility.PUBLIC,
       },
     ];
 
-    const persons: Record<
-      string,
-      {
-        id: string;
-        gender: Gender;
-        avatarUrl: null;
-        deathYear: null;
-        commonName: null;
-        fullName: string;
-        birthYear: number;
-        livingStatus: 'ALIVE';
-        verificationStatus: 'CONFIRMED';
-      }
-    > = {
+    const persons = {
       [IDS.wifeY]: {
         id: IDS.wifeY,
         avatarUrl: null,
@@ -208,7 +177,6 @@ describe('Maternal Genealogy Navigation & Per-Mother Access Control (Section 7 &
     };
 
     const gpRows = [
-      // Source clan gX
       ...Object.values(persons).map((p) => ({
         person: p,
         branch: null,
@@ -231,14 +199,13 @@ describe('Maternal Genealogy Navigation & Per-Mother Access Control (Section 7 &
           IDS.childZ2,
         ].includes(p.id),
       })),
-      // Natal profiles of wives in their own clans (isPatrilineal = true)
       {
         genealogyId: IDS.gY,
         isPatrilineal: true,
         personId: IDS.wifeY,
         genealogy: genealogies[1],
-        privacyLevel: 'GENEALOGY',
         person: persons[IDS.wifeY],
+        privacyLevel: options?.wifeYNatalProfilePrivate ? 'PRIVATE' : 'GENEALOGY',
       },
       {
         genealogyId: IDS.gZ,
@@ -314,7 +281,6 @@ describe('Maternal Genealogy Navigation & Per-Mother Access Control (Section 7 &
     ];
 
     const pcEdges = [
-      // Grandfather + GrandmaTrue -> Father X
       {
         id: 'pc-gx',
         birthOrder: 1,
@@ -324,7 +290,6 @@ describe('Maternal Genealogy Navigation & Per-Mother Access Control (Section 7 &
         marriageId: IDS.mGrandTrue,
         relationType: ParentChildType.BIOLOGICAL_FATHER,
       },
-      // Father X + Wife Y -> Y1
       {
         id: 'pc-xy1',
         birthOrder: 1,
@@ -343,7 +308,6 @@ describe('Maternal Genealogy Navigation & Per-Mother Access Control (Section 7 &
         childId: IDS.childY1,
         relationType: ParentChildType.BIOLOGICAL_MOTHER,
       },
-      // Father X + Wife Z -> Z1, Z2
       {
         id: 'pc-xz1',
         birthOrder: 2,
@@ -389,94 +353,74 @@ describe('Maternal Genealogy Navigation & Per-Mother Access Control (Section 7 &
     };
 
     const mockPrisma = {
-      genealogyAccess: {
-        findMany: jest.fn(() => Promise.resolve([])),
-        findUnique: jest.fn(() => Promise.resolve(null)),
-      },
       marriage: {
-        findMany: jest.fn(({ where }: any) =>
+        findMany: jest.fn(({ where }: { where: { genealogyId: string } }) =>
           Promise.resolve(marriages.filter((m) => m.genealogyId === where.genealogyId)),
         ),
       },
       parentChildRelationship: {
-        findMany: jest.fn(({ where }: any) =>
+        findMany: jest.fn(({ where }: { where: { genealogyId: string } }) =>
           Promise.resolve(pcEdges.filter((e) => e.genealogyId === where.genealogyId)),
         ),
       },
       userPerson: {
-        findMany: jest.fn(({ where }: any) => {
+        findMany: jest.fn(({ where }: { where: { userId: string } }) => {
           const pid = userSelfMap[where.userId];
           return Promise.resolve(pid ? [{ personId: pid }] : []);
         }),
       },
-      genealogy: {
-        findFirst: jest.fn(({ where }: any) =>
-          Promise.resolve(genealogies.find((g) => g.id === where.id) ?? null),
-        ),
-        findMany: jest.fn(({ where }: any) => {
-          return Promise.resolve(
-            genealogies.filter((g) => {
-              if (where?.createdById && g.createdById !== where.createdById) return false;
-              if (where?.visibility && g.visibility !== where.visibility) return false;
-              return true;
-            }),
-          );
-        }),
-      },
-      genealogyMember: {
-        findMany: jest.fn(({ where }: any) => {
-          if (['user-y1', 'user-z1', 'user-z2', 'member-no-self'].includes(where?.userId)) {
-            return Promise.resolve([{ genealogyId: IDS.gX }]);
-          }
-          return Promise.resolve([]);
-        }),
-        findUnique: jest.fn(({ where }: any) => {
-          const { userId, genealogyId } = where.genealogyId_userId;
-          if (
-            genealogyId === IDS.gX &&
-            ['user-y1', 'user-z1', 'user-z2', 'member-no-self'].includes(userId)
-          ) {
-            return Promise.resolve({ role: 'MEMBER' });
-          }
-          return Promise.resolve(null);
-        }),
-      },
       genealogyPerson: {
-        findMany: jest.fn(({ where }: any) => {
-          return Promise.resolve(
-            gpRows.filter((r) => {
-              if (
-                where?.genealogyId &&
-                typeof where.genealogyId === 'string' &&
-                r.genealogyId !== where.genealogyId
-              )
-                return false;
-              if (where?.genealogyId?.in && !where.genealogyId.in.includes(r.genealogyId))
-                return false;
-              if (where?.isPatrilineal !== undefined && r.isPatrilineal !== where.isPatrilineal)
-                return false;
-              if (where?.personId?.in && !where.personId.in.includes(r.personId)) return false;
-              return true;
-            }),
-          );
-        }),
+        findMany: jest.fn(
+          ({
+            where,
+          }: {
+            where?: {
+              isPatrilineal?: boolean;
+              personId?: { in?: string[] };
+              genealogyId?: string | { not?: string };
+            };
+          }) => {
+            return Promise.resolve(
+              gpRows.filter((r) => {
+                if (typeof where?.genealogyId === 'string' && r.genealogyId !== where.genealogyId) {
+                  return false;
+                }
+                if (
+                  typeof where?.genealogyId === 'object' &&
+                  where.genealogyId.not &&
+                  r.genealogyId === where.genealogyId.not
+                ) {
+                  return false;
+                }
+                if (where?.isPatrilineal !== undefined && r.isPatrilineal !== where.isPatrilineal) {
+                  return false;
+                }
+                if (where?.personId?.in && !where.personId.in.includes(r.personId)) {
+                  return false;
+                }
+                return true;
+              }),
+            );
+          },
+        ),
       },
     };
 
     const mockRbac = {
-      hasPermission: jest.fn((userId: string) => Promise.resolve(userId === 'sys-admin')),
+      hasAnyPermission: jest.fn((userId: string) =>
+        Promise.resolve(userId === 'sys-admin' || userId === 'genealogy-editor'),
+      ),
     };
 
-    const authz = new ScopedAuthorizationService(
+    const treeService = new TreeService(
       mockPrisma as unknown as PrismaService,
       mockRbac as unknown as RbacService,
     );
-    const treeService = new TreeService(mockPrisma as unknown as PrismaService, authz);
 
-    return { authz, treeService };
+    return { treeService };
   }
 
-  it('Y1 opens maternal genealogy of Mother Y, and is BLOCKED from co-wife Z (even when Z is PUBLIC)', async () => {
+  it('Y1 opens maternal genealogy of Mother Y, and is BLOCKED from co-wife Z', async () => {
     const { treeService } = createFixture();
 
     const targetY = await treeService.checkMaternalNavigation('user-y1', IDS.gX, IDS.wifeY);
@@ -487,7 +431,6 @@ describe('Maternal Genealogy Navigation & Per-Mother Access Control (Section 7 &
       ForbiddenException,
     );
 
-    // Also verify traditional tree spouse payload for Y1 only exposes button on Y, null on Z
     const tree = await treeService.getTraditionalTree('user-y1', IDS.gX, {
       rootPersonId: IDS.fatherX,
     });
@@ -498,23 +441,17 @@ describe('Maternal Genealogy Navigation & Per-Mother Access Control (Section 7 &
     expect(spouseZ.maternalGenealogy).toBeNull();
   });
 
-  it('Z1 opens maternal genealogy of Mother Z, and is BLOCKED from co-wife Y', async () => {
+  it('Z1 and Z2 open maternal genealogy of Mother Z, and are BLOCKED from co-wife Y', async () => {
     const { treeService } = createFixture();
 
-    const targetZ = await treeService.checkMaternalNavigation('user-z1', IDS.gX, IDS.wifeZ);
-    expect(targetZ.genealogyId).toBe(IDS.gZ);
-
+    const targetZ1 = await treeService.checkMaternalNavigation('user-z1', IDS.gX, IDS.wifeZ);
+    expect(targetZ1.genealogyId).toBe(IDS.gZ);
     await expect(treeService.checkMaternalNavigation('user-z1', IDS.gX, IDS.wifeY)).rejects.toThrow(
       ForbiddenException,
     );
-  });
 
-  it('Z2 opens maternal genealogy of Mother Z, and is BLOCKED from co-wife Y', async () => {
-    const { treeService } = createFixture();
-
-    const targetZ = await treeService.checkMaternalNavigation('user-z2', IDS.gX, IDS.wifeZ);
-    expect(targetZ.genealogyId).toBe(IDS.gZ);
-
+    const targetZ2 = await treeService.checkMaternalNavigation('user-z2', IDS.gX, IDS.wifeZ);
+    expect(targetZ2.genealogyId).toBe(IDS.gZ);
     await expect(treeService.checkMaternalNavigation('user-z2', IDS.gX, IDS.wifeY)).rejects.toThrow(
       ForbiddenException,
     );
@@ -531,15 +468,22 @@ describe('Maternal Genealogy Navigation & Per-Mother Access Control (Section 7 &
     ).rejects.toThrow(ForbiddenException);
   });
 
-  it('Bloodline alone does NOT grant access when Mother Y’s genealogy is PRIVATE without access grant (Section 7.3)', async () => {
-    const { treeService } = createFixture({ gYPrivateWithoutGrant: true });
+  it('Read-only user cannot navigate when target connector profile is marked PRIVATE, while genealogy-editor can', async () => {
+    const { treeService } = createFixture({ wifeYNatalProfilePrivate: true });
 
     await expect(treeService.checkMaternalNavigation('user-y1', IDS.gX, IDS.wifeY)).rejects.toThrow(
       ForbiddenException,
     );
+
+    const editorTarget = await treeService.checkMaternalNavigation(
+      'genealogy-editor',
+      IDS.gX,
+      IDS.wifeY,
+    );
+    expect(editorTarget.genealogyId).toBe(IDS.gY);
   });
 
-  it('Member without a verified SELF Person link in source genealogy cannot claim maternal navigation', async () => {
+  it('Read-only user without a verified SELF Person link in source genealogy cannot claim maternal navigation', async () => {
     const { treeService } = createFixture();
 
     await expect(
