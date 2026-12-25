@@ -1,4 +1,5 @@
 import {
+  IsIn,
   IsInt,
   IsEnum,
   IsUUID,
@@ -16,6 +17,13 @@ import {
   GenealogyVisibility,
   CrossGenealogyAccessLevel,
 } from '@/generated/prisma/client';
+
+export const ASSIGNABLE_GENEALOGY_ROLES = [
+  GenealogyMemberRole.GENEALOGY_ADMIN,
+  GenealogyMemberRole.BRANCH_ADMIN,
+  GenealogyMemberRole.MEMBER,
+  GenealogyMemberRole.GUEST,
+] as const;
 
 export class CreateGenealogyDto {
   @IsString()
@@ -105,6 +113,38 @@ export class CreateBranchDto {
   orderIndex?: number;
 }
 
+export class UpdateBranchDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  name?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  code?: string;
+
+  @IsOptional()
+  @IsUUID()
+  parentBranchId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  headPersonId?: string;
+
+  @IsOptional()
+  @IsString()
+  description?: string;
+
+  @IsOptional()
+  @IsString()
+  historyNotes?: string;
+
+  @IsOptional()
+  @IsInt()
+  orderIndex?: number;
+}
+
 export class AddGenealogyPersonDto {
   @IsUUID()
   personId: string;
@@ -151,16 +191,26 @@ export class AddGenealogyPersonDto {
 }
 
 export class UpsertGenealogyMemberDto {
+  @IsOptional()
   @IsUUID()
-  userId: string;
+  userId?: string;
 
-  @IsEnum(GenealogyMemberRole)
+  @IsOptional()
+  @IsString()
+  email?: string;
+
+  @IsIn(ASSIGNABLE_GENEALOGY_ROLES)
   role: GenealogyMemberRole;
 }
 
 export class GrantGenealogyAccessDto {
+  @IsOptional()
   @IsUUID()
-  userId: string;
+  userId?: string;
+
+  @IsOptional()
+  @IsString()
+  email?: string;
 
   @IsEnum(CrossGenealogyAccessLevel)
   accessLevel: CrossGenealogyAccessLevel;
@@ -172,4 +222,17 @@ export class GrantGenealogyAccessDto {
   @IsOptional()
   @IsISO8601()
   expiresAt?: string;
+}
+
+export class GrantBranchAccessDto {
+  @IsOptional()
+  @IsUUID()
+  userId?: string;
+
+  @IsOptional()
+  @IsString()
+  email?: string;
+
+  @IsEnum(CrossGenealogyAccessLevel)
+  accessLevel: CrossGenealogyAccessLevel;
 }

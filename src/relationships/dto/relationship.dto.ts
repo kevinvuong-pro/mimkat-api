@@ -44,6 +44,33 @@ export class CreateParentChildDto {
   status?: VerificationStatus;
 }
 
+export class UpdateParentChildDto {
+  @IsOptional()
+  @IsUUID()
+  marriageId?: null | string;
+
+  @IsOptional()
+  @IsEnum(ParentChildType)
+  relationType?: ParentChildType;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  birthOrder?: null | number;
+
+  @IsOptional()
+  @IsString()
+  source?: string;
+
+  @IsOptional()
+  @IsString()
+  notes?: string;
+
+  @IsOptional()
+  @IsEnum(VerificationStatus)
+  status?: VerificationStatus;
+}
+
 export class CreateMarriageDto {
   @IsUUID()
   genealogyId: string;
@@ -119,6 +146,50 @@ export class CreateMarriageDto {
   @Min(1)
   @Max(31)
   endDay?: number;
+
+  @IsOptional()
+  @IsString()
+  endDateText?: string;
+
+  @IsOptional()
+  @IsString()
+  source?: string;
+
+  @IsOptional()
+  @IsString()
+  notes?: string;
+
+  @IsOptional()
+  @IsEnum(VerificationStatus)
+  verificationStatus?: VerificationStatus;
+}
+
+export class UpdateMarriageDto {
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  marriageOrderA?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  marriageOrderB?: number;
+
+  @IsOptional()
+  @IsEnum(MarriageStatus)
+  status?: MarriageStatus;
+
+  @IsOptional()
+  @IsInt()
+  startYear?: number;
+
+  @IsOptional()
+  @IsInt()
+  endYear?: number;
+
+  @IsOptional()
+  @IsString()
+  startDateText?: string;
 
   @IsOptional()
   @IsString()

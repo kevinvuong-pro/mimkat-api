@@ -1,4 +1,14 @@
-import { Get, Body, Post, Param, Patch, Query, Controller, ParseUUIDPipe } from '@nestjs/common';
+import {
+  Get,
+  Body,
+  Post,
+  Param,
+  Patch,
+  Query,
+  Delete,
+  Controller,
+  ParseUUIDPipe,
+} from '@nestjs/common';
 
 import {
   CreatePersonDto,
@@ -29,6 +39,16 @@ export class PersonsController {
     return this.personsService.findAll(user.id, getPaginationParams(page, limit), search);
   }
 
+  @Get('identity-links')
+  listIdentityLinks(@CurrentUser() user: UserPayload) {
+    return this.personsService.listIdentityLinks(user.id);
+  }
+
+  @Post('identity-links')
+  proposeIdentityLink(@CurrentUser() user: UserPayload, @Body() dto: ProposeIdentityLinkDto) {
+    return this.personsService.proposeIdentityLink(user.id, dto);
+  }
+
   @Get(':id')
   findOne(
     @CurrentUser() user: UserPayload,
@@ -46,6 +66,15 @@ export class PersonsController {
     return this.personsService.update(user.id, id, dto);
   }
 
+  @Delete(':id')
+  remove(
+    @CurrentUser() user: UserPayload,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Query('reason') reason?: string,
+  ) {
+    return this.personsService.softDelete(user.id, id, reason);
+  }
+
   @Post(':id/link-user')
   linkUser(
     @CurrentUser() user: UserPayload,
@@ -53,10 +82,5 @@ export class PersonsController {
     @Body() dto: LinkUserPersonDto,
   ) {
     return this.personsService.linkUser(user.id, id, dto);
-  }
-
-  @Post('identity-links')
-  proposeIdentityLink(@CurrentUser() user: UserPayload, @Body() dto: ProposeIdentityLinkDto) {
-    return this.personsService.proposeIdentityLink(user.id, dto);
   }
 }

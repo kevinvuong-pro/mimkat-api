@@ -569,5 +569,273 @@ describe('KinshipResolver (25 required bidirectional scenarios)', () => {
     expect(res.generationDelta).toBe(1);
     expect(res.bCallsA).toBe('chú');
     expect(res.seniorityA).toBe('HIGHER');
+
+    // Exact bidirectional symmetry when swapping A and B (nephew <-> uncle)
+    const reverseRes = resolver.resolve(g, 'older_nephew', 'young_uncle');
+    expect(reverseRes.generationDelta).toBe(-1);
+    expect(reverseRes.bCallsA).toBe('cháu');
+    expect(reverseRes.aCallsB).toBe('chú');
+  });
+
+  it('26. In-law Uncles & Aunts (Mợ, Dượng, Thím, Bác gái) with full bidirectional symmetry', () => {
+    const extNodes = [
+      ...baseNodes,
+      node('bac_gai', 'Bác Gái', 'FEMALE', { birthYear: 1947 }),
+      node('thim', 'Thím Út', 'FEMALE', { birthYear: 1957 }),
+      node('duong_co', 'Dượng Chồng Cô', 'MALE', { birthYear: 1956 }),
+      node('mo', 'Mợ Ngoại', 'FEMALE', { birthYear: 1953, genealogyIds: ['g2'] }),
+      node('duong_di', 'Dượng Chồng Dì', 'MALE', { birthYear: 1954, genealogyIds: ['g2'] }),
+    ];
+    const extEdges = [
+      ...baseEdges,
+      {
+        id: 'm_bac',
+        bId: 'bac_gai',
+        aId: 'bac_trai',
+        genealogyId: 'g1',
+        kind: 'MARRIAGE' as const,
+        status: 'CONFIRMED' as const,
+      },
+      {
+        aId: 'chu',
+        bId: 'thim',
+        id: 'm_chu',
+        genealogyId: 'g1',
+        kind: 'MARRIAGE' as const,
+        status: 'CONFIRMED' as const,
+      },
+      {
+        aId: 'co',
+        id: 'm_co',
+        bId: 'duong_co',
+        genealogyId: 'g1',
+        kind: 'MARRIAGE' as const,
+        status: 'CONFIRMED' as const,
+      },
+      {
+        bId: 'mo',
+        aId: 'cau',
+        id: 'm_cau',
+        genealogyId: 'g2',
+        kind: 'MARRIAGE' as const,
+        status: 'CONFIRMED' as const,
+      },
+      {
+        aId: 'di',
+        id: 'm_di',
+        bId: 'duong_di',
+        genealogyId: 'g2',
+        kind: 'MARRIAGE' as const,
+        status: 'CONFIRMED' as const,
+      },
+    ];
+    const g = buildKinshipGraph(extNodes, extEdges, ['g1', 'g2']);
+
+    const mo = resolver.resolve(g, 'mo', 'toi');
+    expect(mo.bCallsA).toBe('mợ');
+    expect(mo.aCallsB).toBe('cháu');
+    const moRev = resolver.resolve(g, 'toi', 'mo');
+    expect(moRev.bCallsA).toBe('cháu');
+    expect(moRev.aCallsB).toBe('mợ');
+
+    const duongDi = resolver.resolve(g, 'duong_di', 'toi');
+    expect(duongDi.bCallsA).toBe('dượng');
+    expect(duongDi.aCallsB).toBe('cháu');
+
+    const thim = resolver.resolve(g, 'thim', 'toi');
+    expect(thim.bCallsA).toBe('thím');
+    expect(thim.aCallsB).toBe('cháu');
+    const thimRev = resolver.resolve(g, 'toi', 'thim');
+    expect(thimRev.aCallsB).toBe('thím');
+
+    const bacGai = resolver.resolve(g, 'bac_gai', 'toi');
+    expect(bacGai.bCallsA).toBe('bác');
+    expect(bacGai.relationAOfB).toContain('bác gái');
+  });
+
+  it('27. Cousins branch seniority (Con bác nhỏ tuổi hơn con chú vẫn là anh/chị họ) + 2nd & 3rd cousins', () => {
+    const cousinNodes = [
+      node('ky_c', 'Cụ Kỵ', 'MALE', { birthYear: 1880 }),
+      node('cu_1', 'Cụ Anh', 'MALE', { birthYear: 1905, birthOrderInFamily: 1 }),
+      node('cu_2', 'Cụ Em', 'MALE', { birthYear: 1910, birthOrderInFamily: 2 }),
+      node('ong_1', 'Ông Nhánh Trưởng', 'MALE', { birthYear: 1930, birthOrderInFamily: 1 }),
+      node('ong_2', 'Ông Nhánh Thứ', 'MALE', { birthYear: 1935, birthOrderInFamily: 2 }),
+      node('bac', 'Bác Trưởng', 'MALE', { birthYear: 1955, birthOrderInFamily: 1 }),
+      node('chu_nho', 'Chú Thứ', 'MALE', { birthYear: 1958, birthOrderInFamily: 2 }),
+      // Son of Bác is born AFTER son of Chú (1998 vs 1988) and is 2nd child in Bác's house,
+      // yet MUST STILL be "anh họ" of Chú's son by branch seniority!
+      node('con_bac_tre', 'Con Bác Sinh Muộn', 'MALE', { birthYear: 1998, birthOrderInFamily: 2 }),
+      node('con_chu_lon', 'Con Chú Sinh Sớm', 'MALE', { birthYear: 1988, birthOrderInFamily: 1 }),
+      // 3rd cousin under Cụ Em -> Ông 2
+      node('cha_nhanh_2', 'Cha Nhánh Thứ', 'MALE', { birthYear: 1962 }),
+      node('em_ho_doi_3', 'Em Họ Đời Ba', 'MALE', { birthYear: 1992 }),
+    ];
+    const cousinEdges = [
+      {
+        id: 'c1',
+        aId: 'ky_c',
+        bId: 'cu_1',
+        birthOrder: 1,
+        genealogyId: 'g1',
+        status: 'CONFIRMED' as const,
+        subType: 'BIOLOGICAL_FATHER',
+        kind: 'PARENT_CHILD' as const,
+      },
+      {
+        id: 'c2',
+        aId: 'ky_c',
+        bId: 'cu_2',
+        birthOrder: 2,
+        genealogyId: 'g1',
+        status: 'CONFIRMED' as const,
+        subType: 'BIOLOGICAL_FATHER',
+        kind: 'PARENT_CHILD' as const,
+      },
+      {
+        id: 'c3',
+        aId: 'cu_1',
+        bId: 'ong_1',
+        birthOrder: 1,
+        genealogyId: 'g1',
+        status: 'CONFIRMED' as const,
+        subType: 'BIOLOGICAL_FATHER',
+        kind: 'PARENT_CHILD' as const,
+      },
+      {
+        id: 'c4',
+        aId: 'cu_2',
+        bId: 'ong_2',
+        birthOrder: 1,
+        genealogyId: 'g1',
+        status: 'CONFIRMED' as const,
+        subType: 'BIOLOGICAL_FATHER',
+        kind: 'PARENT_CHILD' as const,
+      },
+      {
+        id: 'c5',
+        bId: 'bac',
+        aId: 'ong_1',
+        birthOrder: 1,
+        genealogyId: 'g1',
+        status: 'CONFIRMED' as const,
+        subType: 'BIOLOGICAL_FATHER',
+        kind: 'PARENT_CHILD' as const,
+      },
+      {
+        id: 'c6',
+        aId: 'ong_1',
+        birthOrder: 2,
+        bId: 'chu_nho',
+        genealogyId: 'g1',
+        status: 'CONFIRMED' as const,
+        subType: 'BIOLOGICAL_FATHER',
+        kind: 'PARENT_CHILD' as const,
+      },
+      {
+        id: 'c7',
+        aId: 'bac',
+        birthOrder: 2,
+        genealogyId: 'g1',
+        bId: 'con_bac_tre',
+        status: 'CONFIRMED' as const,
+        subType: 'BIOLOGICAL_FATHER',
+        kind: 'PARENT_CHILD' as const,
+      },
+      {
+        id: 'c8',
+        birthOrder: 1,
+        aId: 'chu_nho',
+        genealogyId: 'g1',
+        bId: 'con_chu_lon',
+        status: 'CONFIRMED' as const,
+        subType: 'BIOLOGICAL_FATHER',
+        kind: 'PARENT_CHILD' as const,
+      },
+      {
+        id: 'c9',
+        aId: 'ong_2',
+        birthOrder: 1,
+        genealogyId: 'g1',
+        bId: 'cha_nhanh_2',
+        status: 'CONFIRMED' as const,
+        subType: 'BIOLOGICAL_FATHER',
+        kind: 'PARENT_CHILD' as const,
+      },
+      {
+        id: 'c10',
+        birthOrder: 1,
+        genealogyId: 'g1',
+        aId: 'cha_nhanh_2',
+        bId: 'em_ho_doi_3',
+        status: 'CONFIRMED' as const,
+        subType: 'BIOLOGICAL_FATHER',
+        kind: 'PARENT_CHILD' as const,
+      },
+    ];
+    const g = buildKinshipGraph(cousinNodes, cousinEdges, ['g1']);
+
+    const firstCousin = resolver.resolve(g, 'con_bac_tre', 'con_chu_lon');
+    expect(firstCousin.bCallsA).toBe('anh');
+    expect(firstCousin.aCallsB).toBe('em');
+    expect(firstCousin.relationAOfB).toContain('anh họ');
+
+    // 3rd cousin (8 hops: con_bac_tre <-> ky_c <-> em_ho_doi_3)
+    const thirdCousin = resolver.resolve(g, 'con_bac_tre', 'em_ho_doi_3');
+    expect(thirdCousin.generationDelta).toBe(0);
+    expect(thirdCousin.relationAOfB).toContain('anh họ đời thứ ba');
+    expect(thirdCousin.bCallsA).toBe('anh');
+  });
+
+  it('28. Derives paternal half-siblings directly from distinct marriageId on shared father + flags chronological birthYear contradiction as CONFLICTED', () => {
+    const halfNodes = [
+      node('dad_m', 'Ông X', 'MALE', { birthYear: 1960 }),
+      node('son_m1', 'Con Vợ 1', 'MALE', { birthYear: 1985 }),
+      node('son_m2', 'Con Vợ 2', 'MALE', { birthYear: 1992 }),
+      node('impossible_child', 'Con Năm Sinh Mâu Thuẫn', 'MALE', { birthYear: 1950 }),
+    ];
+    const halfEdges = [
+      {
+        id: 'h1',
+        aId: 'dad_m',
+        bId: 'son_m1',
+        birthOrder: 1,
+        marriageId: 'm1',
+        genealogyId: 'g1',
+        status: 'CONFIRMED' as const,
+        subType: 'BIOLOGICAL_FATHER',
+        kind: 'PARENT_CHILD' as const,
+      },
+      {
+        id: 'h2',
+        aId: 'dad_m',
+        bId: 'son_m2',
+        birthOrder: 2,
+        marriageId: 'm2',
+        genealogyId: 'g1',
+        status: 'CONFIRMED' as const,
+        subType: 'BIOLOGICAL_FATHER',
+        kind: 'PARENT_CHILD' as const,
+      },
+      {
+        id: 'h3',
+        aId: 'dad_m',
+        birthOrder: 3,
+        genealogyId: 'g1',
+        bId: 'impossible_child',
+        status: 'CONFIRMED' as const,
+        subType: 'BIOLOGICAL_FATHER',
+        kind: 'PARENT_CHILD' as const,
+      },
+    ];
+    const g = buildKinshipGraph(halfNodes, halfEdges, ['g1']);
+
+    const half = resolver.resolve(g, 'son_m1', 'son_m2');
+    expect(half.relationAOfB).toContain('anh cùng cha khác mẹ');
+    expect(half.bCallsA).toBe('anh');
+    expect(half.aCallsB).toBe('em');
+
+    const conflict = resolver.resolve(g, 'dad_m', 'impossible_child');
+    expect(conflict.confidence).toBe('CONFLICTED');
+    expect(conflict.missingData.some((m) => m.includes('Mâu thuẫn năm sinh'))).toBe(true);
   });
 });

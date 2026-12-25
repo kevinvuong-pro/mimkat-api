@@ -4,13 +4,11 @@ import { Get, Res, Body, Post, Param, Query, Controller, ParseUUIDPipe } from '@
 import {
   RsvpEventDto,
   CreateAlbumDto,
-  CreateCommentDto,
-  CreateNewsPostDto,
   CreateClanEventDto,
+  CreateMediaItemDto,
   CreateTimelineEventDto,
 } from '@/content/dto/content.dto';
 import { ContentService } from '@/content/content.service';
-import { getPaginationParams } from '@/common/utils/pagination.util';
 import { Public, CurrentUser, type UserPayload } from '@/common/decorators';
 
 @Controller('content')
@@ -53,34 +51,6 @@ export class ContentController {
     return this.contentService.rsvpEvent(user.id, eventId, dto);
   }
 
-  @Post('news')
-  createNews(@CurrentUser() user: UserPayload, @Body() dto: CreateNewsPostDto) {
-    return this.contentService.createNewsPost(user.id, dto);
-  }
-
-  @Get('news/:genealogyId')
-  listNews(
-    @CurrentUser() user: UserPayload,
-    @Param('genealogyId', new ParseUUIDPipe({ version: '4' })) genealogyId: string,
-    @Query('page') page?: string,
-    @Query('limit') limit?: string,
-  ) {
-    return this.contentService.listNewsPosts(
-      user.id,
-      genealogyId,
-      getPaginationParams(page, limit),
-    );
-  }
-
-  @Post('news/:postId/comments')
-  addComment(
-    @CurrentUser() user: UserPayload,
-    @Param('postId', new ParseUUIDPipe({ version: '4' })) postId: string,
-    @Body() dto: CreateCommentDto,
-  ) {
-    return this.contentService.addComment(user.id, postId, dto);
-  }
-
   @Post('albums')
   createAlbum(@CurrentUser() user: UserPayload, @Body() dto: CreateAlbumDto) {
     return this.contentService.createAlbum(user.id, dto);
@@ -92,6 +62,20 @@ export class ContentController {
     @Param('genealogyId', new ParseUUIDPipe({ version: '4' })) genealogyId: string,
   ) {
     return this.contentService.listAlbums(user.id, genealogyId);
+  }
+
+  @Post('media')
+  createMediaItem(@CurrentUser() user: UserPayload, @Body() dto: CreateMediaItemDto) {
+    return this.contentService.createMediaItem(user.id, dto);
+  }
+
+  @Get('media/genealogy/:genealogyId')
+  listMedia(
+    @CurrentUser() user: UserPayload,
+    @Param('genealogyId', new ParseUUIDPipe({ version: '4' })) genealogyId: string,
+    @Query('personId') personId?: string,
+  ) {
+    return this.contentService.listMedia(user.id, genealogyId, personId);
   }
 
   @Post('media/:mediaId/signed-url')

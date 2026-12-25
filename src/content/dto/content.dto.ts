@@ -151,35 +151,6 @@ export class RsvpEventDto {
   note?: string;
 }
 
-export class CreateNewsPostDto {
-  @IsUUID()
-  genealogyId: string;
-
-  @IsString()
-  @MaxLength(240)
-  title: string;
-
-  @IsString()
-  content: string;
-
-  @IsOptional()
-  @IsBoolean()
-  isPinned?: boolean;
-
-  @IsOptional()
-  @IsEnum(MediaVisibility)
-  visibility?: MediaVisibility;
-}
-
-export class CreateCommentDto {
-  @IsString()
-  content: string;
-
-  @IsOptional()
-  @IsUUID()
-  parentId?: string;
-}
-
 export class CreateAlbumDto {
   @IsUUID()
   genealogyId: string;
@@ -195,4 +166,43 @@ export class CreateAlbumDto {
   @IsOptional()
   @IsEnum(MediaVisibility)
   visibility?: MediaVisibility;
+}
+
+export class CreateMediaItemDto {
+  @IsUUID()
+  genealogyId: string;
+
+  @IsOptional()
+  @IsUUID()
+  albumId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  personId?: string;
+
+  @IsString()
+  @MaxLength(200)
+  title: string;
+
+  @IsOptional()
+  @IsString()
+  description?: string;
+
+  @IsString()
+  storageKey: string;
+
+  @IsString()
+  mimeType: string;
+
+  @IsInt()
+  @Min(0)
+  sizeBytes: number;
+
+  @IsOptional()
+  @IsEnum(MediaVisibility)
+  visibility?: MediaVisibility;
+
+  @IsOptional()
+  @IsBoolean()
+  isDocument?: boolean;
 }

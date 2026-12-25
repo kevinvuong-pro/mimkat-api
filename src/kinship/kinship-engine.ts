@@ -59,17 +59,16 @@ export class LineageResolver {
       const parentNode = graph.nodes.get(first.toId);
       const isPaternal = parentNode?.gender === 'MALE' || first.subType?.includes('FATHER');
       const isMaternal = parentNode?.gender === 'FEMALE' || first.subType?.includes('MOTHER');
-      if (kinds.includes('MARRIAGE') && kinds.length === 2) {
-        return isPaternal ? 'PATERNAL' : isMaternal ? 'MATERNAL' : 'AFFINAL';
-      }
       if (isPaternal) return 'PATERNAL';
       if (isMaternal) return 'MATERNAL';
       return 'EXTENDED';
     }
 
     if (first.kind === 'MARRIAGE') {
-      const hasParentChild = kinds.includes('CHILD_TO_PARENT') || kinds.includes('PARENT_TO_CHILD');
-      return hasParentChild ? 'AFFINAL' : 'IN_LAW_PARENTS';
+      if (kinds.length === 2 && kinds[1] === 'CHILD_TO_PARENT') {
+        return 'IN_LAW_PARENTS';
+      }
+      return 'AFFINAL';
     }
 
     return 'EXTENDED';
@@ -77,20 +76,20 @@ export class LineageResolver {
 }
 
 /**
- * Pure SeniorityResolver:
- * Compares seniority of personA vs personB using birth order FIRST,
- * then actual birth date ONLY as a supplementary tie-breaker when same generation.
- * Never overrides generation delta.
+ * Pure SeniorityResolver (Method C — Section 8.2 & 8.3):
+ * Compares seniority of two sibling/same-parent persons using birth order FIRST,
+ * then actual birth date ONLY as a supplementary tie-breaker when birth order is missing.
+ * Never overrides generation delta or branch hierarchy.
  */
 export class SeniorityResolver {
   compareSameGeneration(
     nodeA: undefined | KinshipNode,
     nodeB: undefined | KinshipNode,
-    edgesToA?: KinshipEdge,
-    edgesToB?: KinshipEdge,
+    edgeForA?: KinshipEdge,
+    edgeForB?: KinshipEdge,
   ): { result: 'OLDER' | 'UNKNOWN' | 'YOUNGER'; source: 'NONE' | 'BIRTH_DATE' | 'BIRTH_ORDER' } {
-    const orderA = edgesToA?.birthOrder ?? nodeA?.birthOrderInFamily ?? null;
-    const orderB = edgesToB?.birthOrder ?? nodeB?.birthOrderInFamily ?? null;
+    const orderA = edgeForA?.birthOrder ?? nodeA?.birthOrderInFamily ?? null;
+    const orderB = edgeForB?.birthOrder ?? nodeB?.birthOrderInFamily ?? null;
     if (orderA !== null && orderB !== null && orderA !== orderB) {
       return { source: 'BIRTH_ORDER', result: orderA < orderB ? 'OLDER' : 'YOUNGER' };
     }
@@ -111,6 +110,11 @@ export class SeniorityResolver {
       const mB = nodeB.birthMonth ?? 0;
       if (mA && mB && mA !== mB) {
         return { source: 'BIRTH_DATE', result: mA < mB ? 'OLDER' : 'YOUNGER' };
+      }
+      const dA = nodeA.birthDay ?? 0;
+      const dB = nodeB.birthDay ?? 0;
+      if (mA && mB && mA === mB && dA && dB && dA !== dB) {
+        return { source: 'BIRTH_DATE', result: dA < dB ? 'OLDER' : 'YOUNGER' };
       }
     }
 
@@ -322,6 +326,147 @@ export class KinshipResolver {
     };
   }
 
+  /**
+   * Derives sibling qualifier (' ruột' | ' cùng cha khác mẹ' | ' cùng mẹ khác cha' | ' nuôi')
+   * from parent-child and marriage edges in the graph when two children share a parent.
+   */
+  private inferSiblingQualifierFromGraph(
+    graph: KinshipGraph,
+    personAId: string,
+    personBId: string,
+    pathEdges: KinshipEdge[],
+  ): string {
+    if (pathEdges.some((e) => e.subType?.includes('ADOPTIVE'))) {
+      return ' nuôi';
+    }
+
+    const getParents = (childId: string) => {
+      const edges = (graph.adjacency.get(childId) ?? []).filter(
+        (e) => e.kind === 'CHILD_TO_PARENT' && graph.authorizedGenealogyIds.has(e.genealogyId),
+      );
+      let fatherId: null | string = null;
+      let motherId: null | string = null;
+      let fatherMarriageId: null | string = null;
+      let motherMarriageId: null | string = null;
+
+      for (const e of edges) {
+        if (e.subType?.includes('STEP')) continue;
+        const pNode = graph.nodes.get(e.toId);
+        if (e.subType?.includes('FATHER') || pNode?.gender === 'MALE') {
+          fatherId = e.toId;
+          if (e.marriageId) fatherMarriageId = e.marriageId;
+        } else if (e.subType?.includes('MOTHER') || pNode?.gender === 'FEMALE') {
+          motherId = e.toId;
+          if (e.marriageId) motherMarriageId = e.marriageId;
+        }
+      }
+      return { fatherId, motherId, fatherMarriageId, motherMarriageId };
+    };
+
+    const pA = getParents(personAId);
+    const pB = getParents(personBId);
+
+    if (pA.fatherId && pB.fatherId && pA.fatherId === pB.fatherId) {
+      if (pA.motherId && pB.motherId && pA.motherId !== pB.motherId) {
+        return ' cùng cha khác mẹ';
+      }
+      if (
+        pA.fatherMarriageId &&
+        pB.fatherMarriageId &&
+        pA.fatherMarriageId !== pB.fatherMarriageId
+      ) {
+        return ' cùng cha khác mẹ';
+      }
+    }
+
+    if (pA.motherId && pB.motherId && pA.motherId === pB.motherId) {
+      if (pA.fatherId && pB.fatherId && pA.fatherId !== pB.fatherId) {
+        return ' cùng mẹ khác cha';
+      }
+      if (
+        pA.motherMarriageId &&
+        pB.motherMarriageId &&
+        pA.motherMarriageId !== pB.motherMarriageId
+      ) {
+        return ' cùng mẹ khác cha';
+      }
+    }
+
+    return ' ruột';
+  }
+
+  /**
+   * Checks whether a path contains a chronological biological contradiction
+   * (e.g. biological child born in or before biological parent's birth year).
+   */
+  private detectChronologicalConflict(graph: KinshipGraph, path: KinshipEdge[]): null | string {
+    for (const edge of path) {
+      if (edge.subType?.includes('ADOPTIVE') || edge.subType?.includes('STEP')) continue;
+      if (edge.kind === 'CHILD_TO_PARENT' || edge.kind === 'PARENT_TO_CHILD') {
+        const childId = edge.kind === 'CHILD_TO_PARENT' ? edge.fromId : edge.toId;
+        const parentId = edge.kind === 'CHILD_TO_PARENT' ? edge.toId : edge.fromId;
+        const child = graph.nodes.get(childId);
+        const parent = graph.nodes.get(parentId);
+        if (
+          child?.birthYear !== null &&
+          child?.birthYear !== undefined &&
+          parent?.birthYear !== null &&
+          parent?.birthYear !== undefined &&
+          child.birthYear <= parent.birthYear
+        ) {
+          return `Mâu thuẫn năm sinh: ${child.fullName} (${child.birthYear}) không thể sinh trước hoặc cùng năm với cha/mẹ ruột ${parent.fullName} (${parent.birthYear})`;
+        }
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Inverts a SemanticLabel computed for (target=B, anchor=A) into (target=A, anchor=B)
+   * to guarantee 100% bidirectional symmetry on reverse patterns (e.g. nephew/niece <-> uncle/aunt).
+   */
+  private invertSemantic(rev: SemanticLabel, ruleKey: string): SemanticLabel {
+    return {
+      ruleKey,
+      aCallsB: rev.bCallsA,
+      bCallsA: rev.aCallsB,
+      aSelfToB: rev.bSelfToA,
+      bSelfToA: rev.aSelfToB,
+      confidence: rev.confidence,
+      seniorityA: rev.seniorityB,
+      seniorityB: rev.seniorityA,
+      missingData: rev.missingData,
+      relationAOfB: rev.relationBOfA,
+      relationBOfA: rev.relationAOfB,
+      alternatives: rev.alternatives.map((alt) => ({
+        reason: alt.reason,
+        aCallsB: alt.bCallsA,
+        bCallsA: alt.aCallsB,
+        relationLabel: alt.relationLabel,
+      })),
+    };
+  }
+
+  private reverseEdgePath(graph: KinshipGraph, path: KinshipEdge[]): null | KinshipEdge[] {
+    const reversed: KinshipEdge[] = [];
+    for (let i = path.length - 1; i >= 0; i--) {
+      const e = path[i];
+      const candidates = graph.adjacency.get(e.toId) ?? [];
+      const wantedKind =
+        e.kind === 'CHILD_TO_PARENT'
+          ? 'PARENT_TO_CHILD'
+          : e.kind === 'PARENT_TO_CHILD'
+            ? 'CHILD_TO_PARENT'
+            : e.kind;
+      const match = candidates.find(
+        (c) => c.toId === e.fromId && c.kind === wantedKind && c.genealogyId === e.genealogyId,
+      );
+      if (!match) return null;
+      reversed.push(match);
+    }
+    return reversed;
+  }
+
   private classifyPath(
     graph: KinshipGraph,
     bId: string,
@@ -337,8 +482,13 @@ export class KinshipResolver {
     const missingData: string[] = [];
     const alternatives: KinshipAlternative[] = [];
 
+    const chronoConflict = this.detectChronologicalConflict(graph, path);
+    if (chronoConflict) {
+      missingData.push(chronoConflict);
+    }
+
     const hasUncertainEdge = path.some((e) => e.status === 'POSSIBLE' || e.status === 'UNKNOWN');
-    const hasConflictEdge = path.some((e) => e.status === 'CONFLICTED');
+    const hasConflictEdge = Boolean(chronoConflict) || path.some((e) => e.status === 'CONFLICTED');
     const baseConfidence: KinshipConfidence = hasConflictEdge
       ? 'CONFLICTED'
       : hasUncertainEdge
@@ -350,7 +500,7 @@ export class KinshipResolver {
       const d = this.getDirectAncestorLabel(1, gA, 'DIRECT');
       const isAdoptive = path[0].subType?.includes('ADOPTIVE');
       const isStep = path[0].subType?.includes('STEP');
-      const suffix = isAdoptive ? ' nuôi' : isStep ? ' dượng/kế' : '';
+      const suffix = isAdoptive ? ' nuôi' : isStep ? (gA === 'MALE' ? ' dượng' : ' kế') : '';
       return {
         missingData,
         alternatives,
@@ -371,7 +521,8 @@ export class KinshipResolver {
       const d = this.getDirectDescendantLabel(1, gA);
       const rev = this.getDirectAncestorLabel(1, gB, 'DIRECT');
       const isAdoptive = path[0].subType?.includes('ADOPTIVE');
-      const suffix = isAdoptive ? ' nuôi' : '';
+      const isStep = path[0].subType?.includes('STEP');
+      const suffix = isAdoptive ? ' nuôi' : isStep ? ' riêng' : '';
       return {
         missingData,
         alternatives,
@@ -412,9 +563,9 @@ export class KinshipResolver {
     if (path.every((e) => e.kind === 'CHILD_TO_PARENT')) {
       const firstParent = graph.nodes.get(path[0].toId);
       const side: KinshipLineageSide =
-        firstParent?.gender === 'MALE'
+        firstParent?.gender === 'MALE' || path[0].subType?.includes('FATHER')
           ? 'PATERNAL'
-          : firstParent?.gender === 'FEMALE'
+          : firstParent?.gender === 'FEMALE' || path[0].subType?.includes('MOTHER')
             ? 'MATERNAL'
             : 'DIRECT';
       const d = this.getDirectAncestorLabel(delta, gA, side);
@@ -468,14 +619,20 @@ export class KinshipResolver {
               : sub === 'ADOPTIVE'
                 ? ' nuôi'
                 : ' ruột'
-          : ' ruột';
+          : this.inferSiblingQualifierFromGraph(graph, aId, bId, path);
 
       const cmp = this.seniorityResolver.compareSameGeneration(
         nodeA,
         nodeB,
         pattern === 'CHILD_TO_PARENT,PARENT_TO_CHILD' ? path[1] : undefined,
-        undefined,
+        pattern === 'CHILD_TO_PARENT,PARENT_TO_CHILD' ? path[0] : undefined,
       );
+
+      if (cmp.source === 'BIRTH_DATE') {
+        missingData.push(
+          'Chưa có thứ tự sinh chính thức; thứ bậc anh/chị/em đang được suy luận từ năm/ngày sinh',
+        );
+      }
 
       if (cmp.result === 'OLDER') {
         const aCall = this.genderWord(gA, 'anh', 'chị', 'anh/chị');
@@ -491,7 +648,11 @@ export class KinshipResolver {
           ruleKey: 'SIBLING_OLDER',
           relationBOfA: `em${qualifier}`,
           relationAOfB: `${aCall}${qualifier}`,
-          confidence: cmp.source === 'BIRTH_ORDER' ? baseConfidence : 'INFERRED',
+          confidence: hasConflictEdge
+            ? 'CONFLICTED'
+            : cmp.source === 'BIRTH_ORDER'
+              ? baseConfidence
+              : 'INFERRED',
         };
       }
       if (cmp.result === 'YOUNGER') {
@@ -508,7 +669,11 @@ export class KinshipResolver {
           ruleKey: 'SIBLING_YOUNGER',
           relationAOfB: `em${qualifier}`,
           relationBOfA: `${bCall}${qualifier}`,
-          confidence: cmp.source === 'BIRTH_ORDER' ? baseConfidence : 'INFERRED',
+          confidence: hasConflictEdge
+            ? 'CONFLICTED'
+            : cmp.source === 'BIRTH_ORDER'
+              ? baseConfidence
+              : 'INFERRED',
         };
       }
 
@@ -536,14 +701,14 @@ export class KinshipResolver {
         bCallsA: 'anh/chị/em',
         seniorityA: 'UNKNOWN',
         seniorityB: 'UNKNOWN',
-        confidence: 'POSSIBLE',
         ruleKey: 'SIBLING_UNKNOWN_ORDER',
         relationAOfB: `anh/chị/em${qualifier}`,
         relationBOfA: `anh/chị/em${qualifier}`,
+        confidence: hasConflictEdge ? 'CONFLICTED' : 'POSSIBLE',
       };
     }
 
-    // 5. Uncle / Aunt (paternal: bác/chú/cô; maternal: cậu/dì)
+    // 5. Blood Uncle / Aunt (paternal: bác/chú/cô; maternal: cậu/dì)
     if (
       pattern === 'CHILD_TO_PARENT,CHILD_TO_PARENT,PARENT_TO_CHILD' ||
       pattern === 'CHILD_TO_PARENT,SIBLING'
@@ -552,12 +717,12 @@ export class KinshipResolver {
       const parentNode = graph.nodes.get(parentEdge.toId);
       const isPaternal = parentNode?.gender === 'MALE' || parentEdge.subType?.includes('FATHER');
       const isMaternal = parentNode?.gender === 'FEMALE' || parentEdge.subType?.includes('MOTHER');
-      const lastEdge = path[path.length - 1];
+      const isGrandparentPath = pattern === 'CHILD_TO_PARENT,CHILD_TO_PARENT,PARENT_TO_CHILD';
       const cmp = this.seniorityResolver.compareSameGeneration(
         nodeA,
         parentNode,
-        pattern.endsWith('PARENT_TO_CHILD') ? lastEdge : undefined,
-        undefined,
+        isGrandparentPath ? path[2] : undefined,
+        isGrandparentPath ? path[1] : undefined,
       );
 
       if (isPaternal) {
@@ -578,6 +743,9 @@ export class KinshipResolver {
           };
         }
         if (cmp.result === 'OLDER') {
+          if (cmp.source === 'BIRTH_DATE') {
+            missingData.push('Thứ bậc bác/chú đang được suy luận từ năm sinh giữa cha của B và A');
+          }
           return {
             missingData,
             alternatives,
@@ -590,10 +758,17 @@ export class KinshipResolver {
             seniorityA: 'HIGHER',
             ruleKey: 'PATERNAL_UNCLE_OLDER',
             relationAOfB: 'bác ruột bên nội',
-            confidence: cmp.source === 'BIRTH_ORDER' ? baseConfidence : 'INFERRED',
+            confidence: hasConflictEdge
+              ? 'CONFLICTED'
+              : cmp.source === 'BIRTH_ORDER'
+                ? baseConfidence
+                : 'INFERRED',
           };
         }
         if (cmp.result === 'YOUNGER') {
+          if (cmp.source === 'BIRTH_DATE') {
+            missingData.push('Thứ bậc bác/chú đang được suy luận từ năm sinh giữa cha của B và A');
+          }
           return {
             missingData,
             alternatives,
@@ -606,7 +781,11 @@ export class KinshipResolver {
             seniorityA: 'HIGHER',
             relationAOfB: 'chú ruột bên nội',
             ruleKey: 'PATERNAL_UNCLE_YOUNGER',
-            confidence: cmp.source === 'BIRTH_ORDER' ? baseConfidence : 'INFERRED',
+            confidence: hasConflictEdge
+              ? 'CONFLICTED'
+              : cmp.source === 'BIRTH_ORDER'
+                ? baseConfidence
+                : 'INFERRED',
           };
         }
         missingData.push('Thiếu thứ tự sinh giữa cha của B và A để phân biệt bác hay chú');
@@ -634,9 +813,9 @@ export class KinshipResolver {
           seniorityB: 'LOWER',
           relationBOfA: 'cháu',
           seniorityA: 'HIGHER',
-          confidence: 'POSSIBLE',
           relationAOfB: 'bác/chú bên nội',
           ruleKey: 'PATERNAL_UNCLE_UNKNOWN',
+          confidence: hasConflictEdge ? 'CONFLICTED' : 'POSSIBLE',
         };
       }
 
@@ -659,28 +838,141 @@ export class KinshipResolver {
       }
     }
 
-    // 6. Reverse of Uncle/Aunt (Nephew / Niece)
+    // 5b. Spouses of Uncles / Aunts (bác gái, thím, mợ, dượng)
     if (
-      pattern === 'CHILD_TO_PARENT,PARENT_TO_CHILD,PARENT_TO_CHILD' ||
-      pattern === 'SIBLING,PARENT_TO_CHILD'
+      pattern === 'CHILD_TO_PARENT,CHILD_TO_PARENT,PARENT_TO_CHILD,MARRIAGE' ||
+      pattern === 'CHILD_TO_PARENT,SIBLING,MARRIAGE'
     ) {
-      return {
-        missingData,
-        alternatives,
-        bCallsA: 'cháu',
-        aSelfToB: 'cháu',
-        seniorityA: 'LOWER',
-        relationAOfB: 'cháu',
-        seniorityB: 'HIGHER',
-        confidence: 'INFERRED',
-        ruleKey: 'NEPHEW_NIECE',
-        aCallsB: this.genderWord(gB, 'bác/chú/cậu', 'cô/dì', 'bác/chú'),
-        bSelfToA: this.genderWord(gB, 'bác/chú/cậu', 'cô/dì', 'bác/chú'),
-        relationBOfA: this.genderWord(gB, 'bác/chú/cậu', 'cô/dì', 'bác/chú/cô/cậu/dì'),
-      };
+      const bloodUncleAuntId = path[path.length - 2].toId;
+      const bloodSubPath = path.slice(0, -1);
+      const bloodLabel = this.classifyPath(graph, bId, bloodUncleAuntId, bloodSubPath);
+
+      if (bloodLabel.ruleKey === 'PATERNAL_UNCLE_UNKNOWN') {
+        return {
+          aCallsB: 'cháu',
+          bSelfToA: 'cháu',
+          seniorityB: 'LOWER',
+          relationBOfA: 'cháu',
+          seniorityA: 'HIGHER',
+          bCallsA: 'bác gái/thím',
+          aSelfToB: 'bác gái/thím',
+          confidence: bloodLabel.confidence,
+          ruleKey: 'PATERNAL_AUNT_IN_LAW_UNKNOWN',
+          relationAOfB: 'bác gái/thím (vợ bác/chú bên nội)',
+          missingData: [...missingData, ...bloodLabel.missingData],
+          alternatives: [
+            {
+              bCallsA: 'bác',
+              aCallsB: 'cháu',
+              relationLabel: 'bác gái (vợ bác bên nội)',
+              reason: 'Nếu chồng của A lớn hơn cha của B',
+            },
+            {
+              aCallsB: 'cháu',
+              bCallsA: 'thím',
+              relationLabel: 'thím (vợ chú bên nội)',
+              reason: 'Nếu chồng của A nhỏ hơn cha của B',
+            },
+          ],
+        };
+      }
+      if (bloodLabel.ruleKey === 'PATERNAL_UNCLE_OLDER') {
+        return {
+          bCallsA: 'bác',
+          aCallsB: 'cháu',
+          aSelfToB: 'bác',
+          alternatives: [],
+          bSelfToA: 'cháu',
+          seniorityB: 'LOWER',
+          relationBOfA: 'cháu',
+          seniorityA: 'HIGHER',
+          confidence: bloodLabel.confidence,
+          ruleKey: 'PATERNAL_AUNT_IN_LAW_OLDER',
+          relationAOfB: 'bác gái (vợ bác bên nội)',
+          missingData: [...missingData, ...bloodLabel.missingData],
+        };
+      }
+      if (bloodLabel.ruleKey === 'PATERNAL_UNCLE_YOUNGER') {
+        return {
+          aCallsB: 'cháu',
+          bCallsA: 'thím',
+          alternatives: [],
+          aSelfToB: 'thím',
+          bSelfToA: 'cháu',
+          seniorityB: 'LOWER',
+          relationBOfA: 'cháu',
+          seniorityA: 'HIGHER',
+          confidence: bloodLabel.confidence,
+          relationAOfB: 'thím (vợ chú bên nội)',
+          ruleKey: 'PATERNAL_AUNT_IN_LAW_YOUNGER',
+          missingData: [...missingData, ...bloodLabel.missingData],
+        };
+      }
+      if (bloodLabel.ruleKey === 'PATERNAL_AUNT_SISTER') {
+        return {
+          missingData,
+          aCallsB: 'cháu',
+          alternatives: [],
+          bCallsA: 'dượng',
+          bSelfToA: 'cháu',
+          aSelfToB: 'dượng',
+          seniorityB: 'LOWER',
+          relationBOfA: 'cháu',
+          seniorityA: 'HIGHER',
+          confidence: baseConfidence,
+          ruleKey: 'PATERNAL_UNCLE_IN_LAW',
+          relationAOfB: 'dượng (chồng cô bên nội)',
+        };
+      }
+      if (bloodLabel.ruleKey === 'MATERNAL_UNCLE') {
+        return {
+          missingData,
+          bCallsA: 'mợ',
+          aSelfToB: 'mợ',
+          aCallsB: 'cháu',
+          alternatives: [],
+          bSelfToA: 'cháu',
+          seniorityB: 'LOWER',
+          relationBOfA: 'cháu',
+          seniorityA: 'HIGHER',
+          confidence: baseConfidence,
+          ruleKey: 'MATERNAL_AUNT_IN_LAW',
+          relationAOfB: 'mợ (vợ cậu bên ngoại)',
+        };
+      }
+      if (bloodLabel.ruleKey === 'MATERNAL_AUNT') {
+        return {
+          missingData,
+          aCallsB: 'cháu',
+          alternatives: [],
+          bCallsA: 'dượng',
+          bSelfToA: 'cháu',
+          aSelfToB: 'dượng',
+          seniorityB: 'LOWER',
+          relationBOfA: 'cháu',
+          seniorityA: 'HIGHER',
+          confidence: baseConfidence,
+          ruleKey: 'MATERNAL_UNCLE_IN_LAW',
+          relationAOfB: 'dượng (chồng dì bên ngoại)',
+        };
+      }
     }
 
-    // 7. Parents-in-law (B -> spouse -> parent)
+    // 6. Symmetric Reverse of Uncle/Aunt & In-law Uncle/Aunt (Nephew / Niece)
+    if (
+      pattern === 'CHILD_TO_PARENT,PARENT_TO_CHILD,PARENT_TO_CHILD' ||
+      pattern === 'SIBLING,PARENT_TO_CHILD' ||
+      pattern === 'MARRIAGE,CHILD_TO_PARENT,PARENT_TO_CHILD,PARENT_TO_CHILD' ||
+      pattern === 'MARRIAGE,SIBLING,PARENT_TO_CHILD'
+    ) {
+      const reversed = this.reverseEdgePath(graph, path);
+      if (reversed) {
+        const forward = this.classifyPath(graph, aId, bId, reversed);
+        return this.invertSemantic(forward, 'NEPHEW_NIECE');
+      }
+    }
+
+    // 7. Parents-in-law & Children-in-law (B -> spouse -> parent, and symmetric reverse)
     if (pattern === 'MARRIAGE,CHILD_TO_PARENT') {
       const spouseNode = graph.nodes.get(path[0].toId);
       const sideLabel = spouseNode?.gender === 'MALE' ? 'chồng' : 'vợ';
@@ -701,22 +993,95 @@ export class KinshipResolver {
       };
     }
 
-    // 8. Cousins (same generation, delta === 0, up 2 down 2)
-    if (
-      delta === 0 &&
-      (pattern === 'CHILD_TO_PARENT,CHILD_TO_PARENT,PARENT_TO_CHILD,PARENT_TO_CHILD' ||
-        pattern === 'CHILD_TO_PARENT,SIBLING,PARENT_TO_CHILD')
-    ) {
-      const parentNode = graph.nodes.get(path[0].toId);
+    if (pattern === 'PARENT_TO_CHILD,MARRIAGE') {
+      const reversed = this.reverseEdgePath(graph, path);
+      if (reversed) {
+        const forward = this.classifyPath(graph, aId, bId, reversed);
+        return this.invertSemantic(forward, 'CHILD_IN_LAW');
+      }
+    }
+
+    // 8. Cousins across 1st, 2nd, 3rd+ generations (delta === 0: up K, [optional SIBLING], down K)
+    const isUpDownCousin = (() => {
+      if (delta !== 0 || path.length < 3) return null;
+      let upCount = 0;
+      while (upCount < path.length && path[upCount].kind === 'CHILD_TO_PARENT') {
+        upCount++;
+      }
+      if (upCount < 1) return null;
+
+      // Case A: CHILD_TO_PARENT^N (N >= 2) followed by PARENT_TO_CHILD^N (LCA at index upCount)
+      if (
+        upCount >= 2 &&
+        path.length === upCount * 2 &&
+        path.slice(upCount).every((e) => e.kind === 'PARENT_TO_CHILD')
+      ) {
+        const branchAncestorBEdge = path[upCount - 1]; // branchAncestorB -> LCA
+        const branchAncestorAEdge = path[upCount]; // LCA -> branchAncestorA
+        return {
+          degree: upCount - 1, // 1 = anh em họ, 2 = anh em họ đời thứ 2, 3 = anh em họ đời thứ 3
+          edgeA: branchAncestorAEdge,
+          edgeB: branchAncestorBEdge,
+          branchNodeA: graph.nodes.get(branchAncestorAEdge.toId),
+          branchNodeB: graph.nodes.get(branchAncestorBEdge.fromId),
+        };
+      }
+
+      // Case B: CHILD_TO_PARENT^K + SIBLING + PARENT_TO_CHILD^K
+      if (
+        path.length === upCount * 2 + 1 &&
+        path[upCount].kind === 'SIBLING' &&
+        path.slice(upCount + 1).every((e) => e.kind === 'PARENT_TO_CHILD')
+      ) {
+        const sibEdge = path[upCount];
+        return {
+          degree: upCount,
+          edgeA: undefined,
+          edgeB: undefined,
+          branchNodeA: graph.nodes.get(sibEdge.toId),
+          branchNodeB: graph.nodes.get(sibEdge.fromId),
+        };
+      }
+
+      return null;
+    })();
+
+    if (isUpDownCousin) {
+      const firstParent = graph.nodes.get(path[0].toId);
       const sideLabel =
-        parentNode?.gender === 'MALE'
+        firstParent?.gender === 'MALE' || path[0].subType?.includes('FATHER')
           ? 'bên nội'
-          : parentNode?.gender === 'FEMALE'
+          : firstParent?.gender === 'FEMALE' || path[0].subType?.includes('MOTHER')
             ? 'bên ngoại'
             : '';
-      const cmp = this.seniorityResolver.compareSameGeneration(nodeA, nodeB);
-      if (cmp.result === 'OLDER') {
+      const degreeLabel =
+        isUpDownCousin.degree === 1
+          ? ''
+          : isUpDownCousin.degree === 2
+            ? 'đời thứ hai'
+            : isUpDownCousin.degree === 3
+              ? 'đời thứ ba'
+              : `đời thứ ${isUpDownCousin.degree}`;
+
+      // CRITICAL VIETNAMESE KINSHIP RULE (Section 8.2):
+      // Branch seniority between the diverging sibling ancestors (e.g. con bác vs con chú)
+      // takes strict precedence over the cousins' personal ages or personal birthOrderInFamily!
+      const branchCmp = this.seniorityResolver.compareSameGeneration(
+        isUpDownCousin.branchNodeA,
+        isUpDownCousin.branchNodeB,
+        isUpDownCousin.edgeA,
+        isUpDownCousin.edgeB,
+      );
+
+      const joinParts = (...parts: string[]) => parts.filter(Boolean).join(' ').trim();
+
+      if (branchCmp.result === 'OLDER') {
         const call = this.genderWord(gA, 'anh', 'chị', 'anh/chị');
+        if (branchCmp.source === 'BIRTH_DATE') {
+          missingData.push(
+            'Vai nhánh anh/em họ đang được suy luận từ năm sinh của đời nhánh cha/ông',
+          );
+        }
         return {
           missingData,
           alternatives,
@@ -727,13 +1092,23 @@ export class KinshipResolver {
           seniorityB: 'LOWER',
           seniorityA: 'HIGHER',
           ruleKey: 'COUSIN_OLDER',
-          relationBOfA: `em họ ${sideLabel}`.trim(),
-          relationAOfB: `${call} họ ${sideLabel}`.trim(),
-          confidence: cmp.source === 'BIRTH_ORDER' ? 'INFERRED' : 'POSSIBLE',
+          relationBOfA: joinParts('em họ', degreeLabel, sideLabel),
+          relationAOfB: joinParts(`${call} họ`, degreeLabel, sideLabel),
+          confidence: hasConflictEdge
+            ? 'CONFLICTED'
+            : branchCmp.source === 'BIRTH_ORDER'
+              ? baseConfidence
+              : 'INFERRED',
         };
       }
-      if (cmp.result === 'YOUNGER') {
+
+      if (branchCmp.result === 'YOUNGER') {
         const revCall = this.genderWord(gB, 'anh', 'chị', 'anh/chị');
+        if (branchCmp.source === 'BIRTH_DATE') {
+          missingData.push(
+            'Vai nhánh anh/em họ đang được suy luận từ năm sinh của đời nhánh cha/ông',
+          );
+        }
         return {
           missingData,
           alternatives,
@@ -744,12 +1119,37 @@ export class KinshipResolver {
           seniorityA: 'LOWER',
           seniorityB: 'HIGHER',
           ruleKey: 'COUSIN_YOUNGER',
-          relationAOfB: `em họ ${sideLabel}`.trim(),
-          relationBOfA: `${revCall} họ ${sideLabel}`.trim(),
-          confidence: cmp.source === 'BIRTH_ORDER' ? 'INFERRED' : 'POSSIBLE',
+          relationAOfB: joinParts('em họ', degreeLabel, sideLabel),
+          relationBOfA: joinParts(`${revCall} họ`, degreeLabel, sideLabel),
+          confidence: hasConflictEdge
+            ? 'CONFLICTED'
+            : branchCmp.source === 'BIRTH_ORDER'
+              ? baseConfidence
+              : 'INFERRED',
         };
       }
-      missingData.push('Thiếu thứ bậc nhánh hoặc năm sinh để xác định anh/chị họ hay em họ');
+
+      missingData.push(
+        'Thiếu thứ tự sinh ở thế hệ phân nhánh (bác/chú/cậu/dì) nên chưa kết luận chắc chắn vai anh/chị họ hay em họ',
+      );
+      alternatives.push(
+        {
+          aCallsB: 'em',
+          reason: 'Nếu nhánh của A là ngành trên (con bác)',
+          bCallsA: this.genderWord(gA, 'anh', 'chị', 'anh/chị'),
+          relationLabel: joinParts(
+            `${this.genderWord(gA, 'anh', 'chị', 'anh/chị')} họ`,
+            degreeLabel,
+            sideLabel,
+          ),
+        },
+        {
+          bCallsA: 'em',
+          reason: 'Nếu nhánh của A là ngành dưới (con chú)',
+          aCallsB: this.genderWord(gB, 'anh', 'chị', 'anh/chị'),
+          relationLabel: joinParts('em họ', degreeLabel, sideLabel),
+        },
+      );
       return {
         missingData,
         alternatives,
@@ -759,10 +1159,10 @@ export class KinshipResolver {
         bCallsA: 'anh/chị/em',
         seniorityA: 'UNKNOWN',
         seniorityB: 'UNKNOWN',
-        confidence: 'POSSIBLE',
         ruleKey: 'COUSIN_UNKNOWN',
-        relationAOfB: `anh/chị/em họ ${sideLabel}`.trim(),
-        relationBOfA: `anh/chị/em họ ${sideLabel}`.trim(),
+        confidence: hasConflictEdge ? 'CONFLICTED' : 'POSSIBLE',
+        relationAOfB: joinParts('anh/chị/em họ', degreeLabel, sideLabel),
+        relationBOfA: joinParts('anh/chị/em họ', degreeLabel, sideLabel),
       };
     }
 
@@ -775,12 +1175,12 @@ export class KinshipResolver {
         bSelfToA: 'cháu',
         seniorityB: 'LOWER',
         seniorityA: 'HIGHER',
-        confidence: 'INFERRED',
         ruleKey: `EXTENDED_SENIOR_${delta}`,
         relationAOfB: `họ hàng vai trên (+${delta} đời)`,
         relationBOfA: `họ hàng vai dưới (-${delta} đời)`,
         bCallsA: delta === 1 ? 'bác/chú/cô/cậu/dì' : 'ông/bà',
         aSelfToB: delta === 1 ? 'bác/chú/cô/cậu/dì' : 'ông/bà',
+        confidence: hasConflictEdge ? 'CONFLICTED' : 'INFERRED',
       };
     }
     if (delta < 0) {
@@ -792,12 +1192,12 @@ export class KinshipResolver {
         aSelfToB: 'cháu',
         seniorityA: 'LOWER',
         seniorityB: 'HIGHER',
-        confidence: 'INFERRED',
         ruleKey: `EXTENDED_JUNIOR_${abs}`,
         relationAOfB: `họ hàng vai dưới (-${abs} đời)`,
         relationBOfA: `họ hàng vai trên (+${abs} đời)`,
         aCallsB: abs === 1 ? 'bác/chú/cô/cậu/dì' : 'ông/bà',
         bSelfToA: abs === 1 ? 'bác/chú/cô/cậu/dì' : 'ông/bà',
+        confidence: hasConflictEdge ? 'CONFLICTED' : 'INFERRED',
       };
     }
 
@@ -810,10 +1210,10 @@ export class KinshipResolver {
       bCallsA: 'anh/chị/em',
       seniorityA: 'UNKNOWN',
       seniorityB: 'UNKNOWN',
-      confidence: 'INFERRED',
       ruleKey: 'EXTENDED_SAME_GEN',
       relationAOfB: 'họ hàng cùng thế hệ',
       relationBOfA: 'họ hàng cùng thế hệ',
+      confidence: hasConflictEdge ? 'CONFLICTED' : 'INFERRED',
     };
   }
 
@@ -860,8 +1260,8 @@ export class KinshipResolver {
 
     // Find paths from B -> A within authorized genealogies only
     const paths = this.pathFinder.findPaths(graph, personBId, personAId, {
-      maxDepth: options?.maxDepth ?? 6,
-      maxPaths: options?.maxPaths ?? 5,
+      maxDepth: options?.maxDepth ?? 10,
+      maxPaths: options?.maxPaths ?? 10,
     });
 
     if (paths.length === 0) {
@@ -900,6 +1300,24 @@ export class KinshipResolver {
     const generationDelta = this.genResolver.computeDelta(bestPath);
     const lineageSide = this.lineageResolver.resolve(graph, bestPath);
     const semantic = this.classifyPath(graph, personBId, personAId, bestPath);
+
+    // Detect contradictory CONFIRMED bloodline generation deltas across candidate paths
+    const isConfirmedBloodPath = (p: KinshipEdge[]) =>
+      p.every((e) => e.kind !== 'MARRIAGE' && e.status === 'CONFIRMED');
+    if (isConfirmedBloodPath(bestPath) && paths.length > 1) {
+      for (let i = 1; i < paths.length; i++) {
+        if (!isConfirmedBloodPath(paths[i])) continue;
+        const altDelta = this.genResolver.computeDelta(paths[i]);
+        if (altDelta !== generationDelta) {
+          semantic.confidence = 'CONFLICTED';
+          semantic.missingData.push(
+            `Dữ liệu mâu thuẫn thế hệ: tồn tại đường dẫn huyết thống đã xác nhận cho chênh lệch đời ${generationDelta} và ${altDelta}`,
+          );
+          break;
+        }
+      }
+    }
+
     const { label, ruleSource } = this.addressingEngine.applyOverrides(
       semantic,
       regionCode,

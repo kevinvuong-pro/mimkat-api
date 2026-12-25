@@ -1622,50 +1622,81 @@ async function main() {
       });
     }
 
-    await prisma.newsPost.upsert({
+    // Second maternal genealogy for Father's 2nd wife (Phạm Thị Hoa) to demonstrate strict per-mother maternal navigation
+    const gPhamId = '20000000-0000-4000-8000-000000000004';
+    const ongNgoaiPhamId = '30000000-0000-4000-8000-000000000039';
+    await prisma.genealogy.upsert({
       update: {},
-      where: { id: IDS.news1 },
+      where: { id: gPhamId },
       create: {
-        id: IDS.news1,
-        isPinned: true,
-        genealogyId: IDS.gNoi,
-        authorId: primaryUser?.id ?? null,
-        title: 'Thông báo kế hoạch Giỗ Tổ rằm tháng Tám',
-        content:
-          'Kính mời bà con các chi nhánh Chi Trưởng, Chi Thứ và Phân nhánh 2A sắp xếp thời gian về dâng hương tại từ đường.',
+        id: gPhamId,
+        surname: 'Phạm',
+        originPlace: 'Thái Bình',
+        defaultRuleSetId: IDS.rsNorth,
+        slug: 'ho-pham-ben-ngoai-vo-hai',
+        visibility: GenealogyVisibility.PUBLIC,
+        name: 'Gia phả họ Phạm (Họ mẹ của Nguyễn Minh Khôi)',
+        description:
+          'Gia phả dòng họ của bà Phạm Thị Hoa (vợ hai của ông Nguyễn Văn Minh) — dùng kiểm chứng quy tắc phân quyền bên ngoại theo đúng người mẹ.',
       },
     });
-    await prisma.newsPost.upsert({
+    await prisma.person.upsert({
       update: {},
-      where: { id: IDS.news2 },
+      where: { id: ongNgoaiPhamId },
       create: {
-        id: IDS.news2,
-        genealogyId: IDS.gNoi,
-        authorId: primaryUser?.id ?? null,
-        title: 'Đề nghị bổ sung tư liệu ảnh cũ & năm sinh còn thiếu',
-        content:
-          'Mọi thành viên có ảnh gia đình trước năm 1975 vui lòng gửi ban biên tập để số hóa vào kho lưu trữ.',
+        birthYear: 1935,
+        deathYear: 2010,
+        id: ongNgoaiPhamId,
+        gender: Gender.MALE,
+        hometown: 'Thái Bình',
+        fullName: 'Phạm Văn Phúc',
+        livingStatus: LivingStatus.DECEASED,
+        birthDatePrecision: DatePrecision.YEAR,
+        deathDatePrecision: DatePrecision.YEAR,
+        verificationStatus: VerificationStatus.CONFIRMED,
       },
     });
-    await prisma.comment.upsert({
+    await prisma.genealogyPerson.upsert({
       update: {},
-      where: { id: IDS.comment1 },
+      where: { genealogyId_personId: { genealogyId: gPhamId, personId: ongNgoaiPhamId } },
       create: {
-        id: IDS.comment1,
-        postId: IDS.news1,
-        authorId: primaryUser?.id ?? null,
-        content: 'Nhánh Chi Thứ sẽ có mặt đầy đủ từ sáng 14 âm lịch.',
+        generationIndex: 1,
+        isPatrilineal: true,
+        genealogyId: gPhamId,
+        isPrimaryAncestor: true,
+        personId: ongNgoaiPhamId,
+        verificationStatus: VerificationStatus.CONFIRMED,
       },
     });
-    await prisma.comment.upsert({
+    await prisma.genealogyPerson.upsert({
       update: {},
-      where: { id: IDS.comment2 },
+      where: { genealogyId_personId: { personId: IDS.voHai, genealogyId: gPhamId } },
       create: {
-        id: IDS.comment2,
-        postId: IDS.news1,
-        parentId: IDS.comment1,
-        authorId: primaryUser?.id ?? null,
-        content: 'Tuyệt vời, cảm ơn cả nhà!',
+        generationIndex: 2,
+        isPatrilineal: true,
+        personId: IDS.voHai,
+        genealogyId: gPhamId,
+        birthOrderInFamily: 1,
+        verificationStatus: VerificationStatus.CONFIRMED,
+      },
+    });
+    await prisma.parentChildRelationship.upsert({
+      update: {},
+      create: {
+        birthOrder: 1,
+        childId: IDS.voHai,
+        genealogyId: gPhamId,
+        parentId: ongNgoaiPhamId,
+        status: VerificationStatus.CONFIRMED,
+        relationType: ParentChildType.BIOLOGICAL_FATHER,
+      },
+      where: {
+        genealogyId_parentId_childId_relationType: {
+          childId: IDS.voHai,
+          genealogyId: gPhamId,
+          parentId: ongNgoaiPhamId,
+          relationType: ParentChildType.BIOLOGICAL_FATHER,
+        },
       },
     });
 

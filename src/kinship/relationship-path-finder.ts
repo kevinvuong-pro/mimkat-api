@@ -1,10 +1,13 @@
-import type { KinshipEdge, KinshipGraph } from '@/kinship/kinship.types';
+import type { KinshipEdge, KinshipNode, KinshipGraph } from '@/kinship/kinship.types';
 
 /**
  * RelationshipPathFinder
  * Performs bounded BFS with cycle detection, strictly filtering edges to the
  * caller's authorized genealogy IDs BEFORE expanding any node.
  * Guarantees private intermediate genealogies are never traversed or leaked.
+ *
+ * Also prioritizes consanguineous (bloodline) paths over affinal (marriage) paths
+ * so marriage/in-law shortcuts never distort bloodline kinship resolution.
  */
 export class RelationshipPathFinder {
   findPaths(
@@ -14,8 +17,8 @@ export class RelationshipPathFinder {
     options?: { maxDepth?: number; maxPaths?: number },
   ): KinshipEdge[][] {
     if (startId === targetId) return [[]];
-    const maxDepth = options?.maxDepth ?? 6;
-    const maxPaths = options?.maxPaths ?? 5;
+    const maxDepth = options?.maxDepth ?? 10;
+    const maxPaths = options?.maxPaths ?? 10;
 
     const results: KinshipEdge[][] = [];
     let shortestLength: null | number = null;
@@ -26,7 +29,7 @@ export class RelationshipPathFinder {
 
     while (queue.length > 0) {
       const item = queue.shift()!;
-      if (shortestLength !== null && item.path.length > shortestLength + 1) break;
+      if (shortestLength !== null && item.path.length > shortestLength + 2) break;
       if (item.path.length >= maxDepth) continue;
 
       const edges = graph.adjacency.get(item.current) ?? [];
@@ -39,7 +42,7 @@ export class RelationshipPathFinder {
         if (edge.toId === targetId) {
           if (shortestLength === null) shortestLength = nextPath.length;
           results.push(nextPath);
-          if (results.length >= maxPaths) return results;
+          if (results.length >= maxPaths * 2) break;
           continue;
         }
 
@@ -47,9 +50,34 @@ export class RelationshipPathFinder {
         nextVisited.add(edge.toId);
         queue.push({ path: nextPath, current: edge.toId, visited: nextVisited });
       }
+      if (results.length >= maxPaths * 2) break;
     }
 
-    return results;
+    // A true consanguineous (bloodline) path only goes UP to a common ancestor
+    // (and/or SIBLING) and then DOWN — never through MARRIAGE and never V-shaped
+    // DOWN to a shared child and back UP to a co-parent!
+    const isConsanguineous = (p: KinshipEdge[]) => {
+      let seenDown = false;
+      for (const e of p) {
+        if (e.kind === 'MARRIAGE') return false;
+        if (e.kind === 'PARENT_TO_CHILD') seenDown = true;
+        if (e.kind === 'CHILD_TO_PARENT' && seenDown) return false;
+      }
+      return true;
+    };
+
+    const countMarriages = (p: KinshipEdge[]) =>
+      p.reduce((acc, e) => acc + (e.kind === 'MARRIAGE' ? 1 : 0), 0);
+
+    results.sort((p1, p2) => {
+      const b1 = isConsanguineous(p1);
+      const b2 = isConsanguineous(p2);
+      if (b1 !== b2) return b1 ? -1 : 1;
+      if (p1.length !== p2.length) return p1.length - p2.length;
+      return countMarriages(p1) - countMarriages(p2);
+    });
+
+    return results.slice(0, maxPaths);
   }
 }
 
@@ -60,7 +88,7 @@ export function addDirectedEdge(graph: KinshipGraph, edge: KinshipEdge): void {
 }
 
 export function buildKinshipGraph(
-  nodes: Array<Parameters<Map<string, any>['set']>[1]>,
+  nodes: KinshipNode[],
   rawEdges: Array<{
     id: string;
     aId: string;

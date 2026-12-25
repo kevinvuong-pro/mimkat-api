@@ -1,9 +1,22 @@
-import { Injectable, ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  ConflictException,
+  NotFoundException,
+  BadRequestException,
+} from '@nestjs/common';
 
 import {
+  Prisma,
+  GenealogyMemberRole,
+  GenealogyVisibility,
+  CrossGenealogyAccessLevel,
+} from '@/generated/prisma/client';
+import {
   CreateBranchDto,
+  UpdateBranchDto,
   CreateGenealogyDto,
   UpdateGenealogyDto,
+  GrantBranchAccessDto,
   AddGenealogyPersonDto,
   GrantGenealogyAccessDto,
   UpsertGenealogyMemberDto,
@@ -12,7 +25,6 @@ import { AuditService } from '@/audit/audit.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { ScopedAuthorizationService } from '@/scoped-authz/scoped-authorization.service';
 import { createPaginatedData, type PaginationParams } from '@/common/utils/pagination.util';
-import { Prisma, GenealogyMemberRole, GenealogyVisibility } from '@/generated/prisma/client';
 
 @Injectable()
 export class GenealogiesService {
@@ -21,6 +33,19 @@ export class GenealogiesService {
     private readonly auditService: AuditService,
     private readonly scopedAuthz: ScopedAuthorizationService,
   ) {}
+
+  private async resolveTargetUserId(dto: { email?: string; userId?: string }): Promise<string> {
+    if (dto.userId) return dto.userId;
+    if (dto.email?.trim()) {
+      const user = await this.prisma.user.findUnique({
+        select: { id: true },
+        where: { email: dto.email.trim().toLowerCase() },
+      });
+      if (!user) throw new NotFoundException(`User with email "${dto.email}" not found`);
+      return user.id;
+    }
+    throw new BadRequestException('Either userId or email must be provided');
+  }
 
   async create(userId: string, dto: CreateGenealogyDto) {
     const existing = await this.prisma.genealogy.findUnique({ where: { slug: dto.slug } });
@@ -53,10 +78,10 @@ export class GenealogiesService {
         {
           actorId: userId,
           action: 'CREATE',
+          afterData: genealogy,
           entityId: genealogy.id,
           entityType: 'Genealogy',
           genealogyId: genealogy.id,
-          afterData: genealogy as unknown as Prisma.InputJsonValue,
         },
         tx,
       );
@@ -110,23 +135,44 @@ export class GenealogiesService {
 
   async findOne(userId: string, genealogyId: string) {
     const accessLevel = await this.scopedAuthz.assertGenealogyAccess(userId, genealogyId, 'VIEW');
-    const genealogy = await this.prisma.genealogy.findFirst({
-      where: { deletedAt: null, id: genealogyId },
-      include: {
-        branches: { where: { deletedAt: null }, orderBy: { orderIndex: 'asc' } },
-        defaultRuleSet: { select: { id: true, code: true, name: true, scope: true } },
-        _count: {
-          select: {
-            members: true,
-            persons: { where: { deletedAt: null } },
-            marriages: { where: { deletedAt: null } },
-            parentChildren: { where: { deletedAt: null } },
+    const [genealogy, editableBranchSet, myMember, isSystemAdmin] = await Promise.all([
+      this.prisma.genealogy.findFirst({
+        where: { deletedAt: null, id: genealogyId },
+        include: {
+          defaultRuleSet: { select: { id: true, code: true, name: true, scope: true } },
+          _count: {
+            select: {
+              members: true,
+              persons: { where: { deletedAt: null } },
+              marriages: { where: { deletedAt: null } },
+              parentChildren: { where: { deletedAt: null } },
+            },
+          },
+          branches: {
+            where: { deletedAt: null },
+            orderBy: { orderIndex: 'asc' },
+            include: {
+              _count: { select: { persons: { where: { deletedAt: null } } } },
+              headPerson: { select: { id: true, fullName: true, commonName: true } },
+            },
           },
         },
-      },
-    });
+      }),
+      this.scopedAuthz.getEditableBranchIds(userId, genealogyId, 'EDITOR'),
+      this.prisma.genealogyMember.findUnique({
+        select: { role: true },
+        where: { genealogyId_userId: { userId, genealogyId } },
+      }),
+      this.scopedAuthz.isSystemAdmin(userId),
+    ]);
     if (!genealogy) throw new NotFoundException('Genealogy not found');
-    return { ...genealogy, accessLevel };
+    return {
+      ...genealogy,
+      accessLevel,
+      isSystemAdmin,
+      memberRole: myMember?.role ?? null,
+      editableBranchIds: [...editableBranchSet],
+    };
   }
 
   async update(userId: string, genealogyId: string, dto: UpdateGenealogyDto) {
@@ -143,10 +189,10 @@ export class GenealogiesService {
           genealogyId,
           actorId: userId,
           action: 'UPDATE',
+          afterData: updated,
+          beforeData: existing,
           entityId: genealogyId,
           entityType: 'Genealogy',
-          afterData: updated as unknown as Prisma.InputJsonValue,
-          beforeData: existing as unknown as Prisma.InputJsonValue,
         },
         tx,
       );
@@ -155,7 +201,24 @@ export class GenealogiesService {
   }
 
   async createBranch(userId: string, genealogyId: string, dto: CreateBranchDto) {
-    await this.scopedAuthz.assertGenealogyAccess(userId, genealogyId, 'EDITOR');
+    if (dto.parentBranchId) {
+      const parentBranch = await this.prisma.branch.findFirst({
+        select: { id: true, genealogyId: true },
+        where: { deletedAt: null, id: dto.parentBranchId },
+      });
+      if (!parentBranch || parentBranch.genealogyId !== genealogyId) {
+        throw new BadRequestException('Parent branch does not belong to this genealogy');
+      }
+      await this.scopedAuthz.assertBranchOrGenealogyEditAccess(
+        userId,
+        genealogyId,
+        dto.parentBranchId,
+        'EDITOR',
+      );
+    } else {
+      await this.scopedAuthz.assertGenealogyAccess(userId, genealogyId, 'ADMIN');
+    }
+
     return this.prisma.$transaction(async (tx) => {
       const branch = await tx.branch.create({
         data: {
@@ -174,9 +237,9 @@ export class GenealogiesService {
           genealogyId,
           actorId: userId,
           action: 'CREATE',
+          afterData: branch,
           entityId: branch.id,
           entityType: 'Branch',
-          afterData: branch as unknown as Prisma.InputJsonValue,
         },
         tx,
       );
@@ -184,20 +247,272 @@ export class GenealogiesService {
     });
   }
 
+  async updateBranch(userId: string, genealogyId: string, branchId: string, dto: UpdateBranchDto) {
+    const existing = await this.prisma.branch.findFirst({
+      where: { genealogyId, id: branchId, deletedAt: null },
+    });
+    if (!existing) throw new NotFoundException('Branch not found');
+    await this.scopedAuthz.assertBranchOrGenealogyEditAccess(
+      userId,
+      genealogyId,
+      branchId,
+      'EDITOR',
+    );
+    if (dto.parentBranchId) {
+      if (dto.parentBranchId === branchId) {
+        throw new BadRequestException('A branch cannot be its own parent');
+      }
+      const allBranches = await this.prisma.branch.findMany({
+        where: { genealogyId, deletedAt: null },
+        select: { id: true, parentBranchId: true },
+      });
+      const parentMap = new Map(allBranches.map((b) => [b.id, b.parentBranchId]));
+      if (!parentMap.has(dto.parentBranchId)) {
+        throw new BadRequestException('Parent branch does not belong to this genealogy');
+      }
+      let cursor: null | string | undefined = dto.parentBranchId;
+      const seen = new Set<string>();
+      while (cursor && !seen.has(cursor)) {
+        if (cursor === branchId) {
+          throw new BadRequestException('Parent branch cannot be a descendant of this branch');
+        }
+        seen.add(cursor);
+        cursor = parentMap.get(cursor);
+      }
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.branch.update({
+        data: dto,
+        where: { id: branchId },
+      });
+      await this.auditService.record(
+        {
+          genealogyId,
+          actorId: userId,
+          action: 'UPDATE',
+          afterData: updated,
+          entityId: branchId,
+          beforeData: existing,
+          entityType: 'Branch',
+        },
+        tx,
+      );
+      return updated;
+    });
+  }
+
+  async deleteBranch(userId: string, genealogyId: string, branchId: string) {
+    await this.scopedAuthz.assertGenealogyAccess(userId, genealogyId, 'ADMIN');
+    const existing = await this.prisma.branch.findFirst({
+      where: { genealogyId, id: branchId, deletedAt: null },
+    });
+    if (!existing) throw new NotFoundException('Branch not found');
+
+    return this.prisma.$transaction(async (tx) => {
+      const deleted = await tx.branch.update({
+        where: { id: branchId },
+        data: { deletedAt: new Date() },
+      });
+      await this.auditService.record(
+        {
+          genealogyId,
+          actorId: userId,
+          action: 'DELETE',
+          afterData: deleted,
+          entityId: branchId,
+          beforeData: existing,
+          entityType: 'Branch',
+        },
+        tx,
+      );
+      return { id: branchId, deleted: true };
+    });
+  }
+
   async listBranches(userId: string, genealogyId: string) {
-    await this.scopedAuthz.assertGenealogyAccess(userId, genealogyId, 'VIEW');
+    const accessLevel = await this.scopedAuthz.assertGenealogyAccess(userId, genealogyId, 'VIEW');
+    const includeAccessGrants = accessLevel === 'ADMIN';
     return this.prisma.branch.findMany({
       where: { genealogyId, deletedAt: null },
       orderBy: [{ orderIndex: 'asc' }, { name: 'asc' }],
       include: {
         _count: { select: { persons: { where: { deletedAt: null } } } },
         headPerson: { select: { id: true, fullName: true, commonName: true } },
+        accessGrants: includeAccessGrants
+          ? {
+              include: {
+                user: {
+                  select: {
+                    id: true,
+                    email: true,
+                    fullName: true,
+                    username: true,
+                  },
+                },
+              },
+            }
+          : false,
       },
     });
   }
 
+  async listBranchAccess(userId: string, genealogyId: string, branchId: string) {
+    await this.scopedAuthz.assertBranchOrGenealogyEditAccess(
+      userId,
+      genealogyId,
+      branchId,
+      'EDITOR',
+    );
+    const branch = await this.prisma.branch.findFirst({
+      where: { genealogyId, id: branchId, deletedAt: null },
+    });
+    if (!branch) throw new NotFoundException('Branch not found');
+    return this.prisma.branchAccess.findMany({
+      where: { branchId },
+      orderBy: { createdAt: 'asc' },
+      include: {
+        user: { select: { id: true, email: true, avatar: true, fullName: true, username: true } },
+      },
+    });
+  }
+
+  async grantBranchAccess(
+    actorId: string,
+    genealogyId: string,
+    branchId: string,
+    dto: GrantBranchAccessDto,
+  ) {
+    await this.scopedAuthz.assertGenealogyAccess(actorId, genealogyId, 'ADMIN');
+    const branch = await this.prisma.branch.findFirst({
+      where: { genealogyId, id: branchId, deletedAt: null },
+    });
+    if (!branch) throw new NotFoundException('Branch not found');
+
+    const targetUserId = await this.resolveTargetUserId(dto);
+    return this.prisma.$transaction(async (tx) => {
+      const grant = await tx.branchAccess.upsert({
+        update: { grantedById: actorId, accessLevel: dto.accessLevel },
+        where: { branchId_userId: { branchId, userId: targetUserId } },
+        create: {
+          branchId,
+          grantedById: actorId,
+          userId: targetUserId,
+          accessLevel: dto.accessLevel,
+        },
+      });
+
+      // Ensure user also has at least BRANCH_ADMIN membership when granted EDITOR/ADMIN on a branch
+      if (
+        dto.accessLevel === CrossGenealogyAccessLevel.EDITOR ||
+        dto.accessLevel === CrossGenealogyAccessLevel.ADMIN
+      ) {
+        const existingMember = await tx.genealogyMember.findUnique({
+          where: { genealogyId_userId: { genealogyId, userId: targetUserId } },
+        });
+        if (!existingMember) {
+          await tx.genealogyMember.create({
+            data: {
+              genealogyId,
+              invitedById: actorId,
+              userId: targetUserId,
+              role: GenealogyMemberRole.BRANCH_ADMIN,
+            },
+          });
+        } else if (
+          existingMember.role === GenealogyMemberRole.MEMBER ||
+          existingMember.role === GenealogyMemberRole.GUEST
+        ) {
+          await tx.genealogyMember.update({
+            where: { id: existingMember.id },
+            data: { role: GenealogyMemberRole.BRANCH_ADMIN },
+          });
+        }
+      }
+
+      await this.auditService.record(
+        {
+          actorId,
+          genealogyId,
+          action: 'GRANT',
+          afterData: grant,
+          entityId: grant.id,
+          entityType: 'BranchAccess',
+        },
+        tx,
+      );
+      return grant;
+    });
+  }
+
+  async revokeBranchAccess(
+    actorId: string,
+    genealogyId: string,
+    branchId: string,
+    targetUserId: string,
+  ) {
+    await this.scopedAuthz.assertGenealogyAccess(actorId, genealogyId, 'ADMIN');
+    const existing = await this.prisma.branchAccess.findUnique({
+      where: { branchId_userId: { branchId, userId: targetUserId } },
+    });
+    if (!existing) throw new NotFoundException('Branch access grant not found');
+
+    return this.prisma.$transaction(async (tx) => {
+      await tx.branchAccess.delete({ where: { id: existing.id } });
+      await this.auditService.record(
+        {
+          actorId,
+          genealogyId,
+          action: 'REVOKE',
+          beforeData: existing,
+          entityId: existing.id,
+          entityType: 'BranchAccess',
+        },
+        tx,
+      );
+      return { revoked: true, id: existing.id };
+    });
+  }
+
   async upsertPerson(userId: string, genealogyId: string, dto: AddGenealogyPersonDto) {
-    await this.scopedAuthz.assertGenealogyAccess(userId, genealogyId, 'EDITOR');
+    const personExists = await this.prisma.person.findFirst({
+      select: { id: true },
+      where: { deletedAt: null, id: dto.personId },
+    });
+    if (!personExists) {
+      throw new NotFoundException('Person not found');
+    }
+
+    const existing = await this.prisma.genealogyPerson.findUnique({
+      where: { genealogyId_personId: { genealogyId, personId: dto.personId } },
+    });
+
+    const targetBranchId = dto.branchId ?? existing?.branchId ?? null;
+    await this.scopedAuthz.assertBranchOrGenealogyEditAccess(
+      userId,
+      genealogyId,
+      targetBranchId,
+      'EDITOR',
+    );
+    if (existing?.branchId && dto.branchId && existing.branchId !== dto.branchId) {
+      await this.scopedAuthz.assertBranchOrGenealogyEditAccess(
+        userId,
+        genealogyId,
+        existing.branchId,
+        'EDITOR',
+      );
+    }
+
+    if (dto.branchId) {
+      const validBranch = await this.prisma.branch.findFirst({
+        select: { id: true },
+        where: { genealogyId, deletedAt: null, id: dto.branchId },
+      });
+      if (!validBranch) {
+        throw new BadRequestException('Branch does not belong to this genealogy');
+      }
+    }
+
     return this.prisma.$transaction(async (tx) => {
       const record = await tx.genealogyPerson.upsert({
         where: { genealogyId_personId: { genealogyId, personId: dto.personId } },
@@ -217,16 +532,22 @@ export class GenealogiesService {
         },
         update: {
           deletedAt: null,
-          notes: dto.notes ?? undefined,
-          branchId: dto.branchId ?? undefined,
-          localName: dto.localName ?? undefined,
-          branchRole: dto.branchRole ?? undefined,
-          privacyLevel: dto.privacyLevel ?? undefined,
-          isPatrilineal: dto.isPatrilineal ?? undefined,
-          generationIndex: dto.generationIndex ?? undefined,
-          isPrimaryAncestor: dto.isPrimaryAncestor ?? undefined,
-          birthOrderInFamily: dto.birthOrderInFamily ?? undefined,
-          verificationStatus: dto.verificationStatus ?? undefined,
+          ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
+          ...(dto.branchId !== undefined ? { branchId: dto.branchId } : {}),
+          ...(dto.localName !== undefined ? { localName: dto.localName } : {}),
+          ...(dto.branchRole !== undefined ? { branchRole: dto.branchRole } : {}),
+          ...(dto.privacyLevel !== undefined ? { privacyLevel: dto.privacyLevel } : {}),
+          ...(dto.isPatrilineal !== undefined ? { isPatrilineal: dto.isPatrilineal } : {}),
+          ...(dto.generationIndex !== undefined ? { generationIndex: dto.generationIndex } : {}),
+          ...(dto.isPrimaryAncestor !== undefined
+            ? { isPrimaryAncestor: dto.isPrimaryAncestor }
+            : {}),
+          ...(dto.birthOrderInFamily !== undefined
+            ? { birthOrderInFamily: dto.birthOrderInFamily }
+            : {}),
+          ...(dto.verificationStatus !== undefined
+            ? { verificationStatus: dto.verificationStatus }
+            : {}),
         },
       });
       await this.auditService.record(
@@ -234,13 +555,47 @@ export class GenealogiesService {
           genealogyId,
           actorId: userId,
           action: 'UPSERT',
+          afterData: record,
           entityId: record.id,
           entityType: 'GenealogyPerson',
-          afterData: record as unknown as Prisma.InputJsonValue,
+          beforeData: existing ? existing : null,
         },
         tx,
       );
       return record;
+    });
+  }
+
+  async removePerson(userId: string, genealogyId: string, personId: string) {
+    const existing = await this.prisma.genealogyPerson.findFirst({
+      where: { personId, genealogyId, deletedAt: null },
+    });
+    if (!existing) throw new NotFoundException('Person is not in this genealogy');
+    await this.scopedAuthz.assertBranchOrGenealogyEditAccess(
+      userId,
+      genealogyId,
+      existing.branchId,
+      'EDITOR',
+    );
+
+    return this.prisma.$transaction(async (tx) => {
+      const removed = await tx.genealogyPerson.update({
+        where: { id: existing.id },
+        data: { deletedAt: new Date() },
+      });
+      await this.auditService.record(
+        {
+          genealogyId,
+          actorId: userId,
+          action: 'DELETE',
+          afterData: removed,
+          beforeData: existing,
+          entityId: existing.id,
+          entityType: 'GenealogyPerson',
+        },
+        tx,
+      );
+      return { personId, removed: true };
     });
   }
 
@@ -250,10 +605,18 @@ export class GenealogiesService {
     pagination: PaginationParams,
     filters?: { search?: string; branchId?: string; generationIndex?: number },
   ) {
-    await this.scopedAuthz.assertGenealogyAccess(userId, genealogyId, 'VIEW');
+    const accessLevel = await this.scopedAuthz.assertGenealogyAccess(userId, genealogyId, 'VIEW');
+    const allowedPrivacy: Prisma.GenealogyPersonWhereInput =
+      accessLevel === 'ADMIN'
+        ? {}
+        : accessLevel === 'VIEW'
+          ? { privacyLevel: { in: ['PUBLIC', 'GENEALOGY'] } }
+          : { privacyLevel: { in: ['PUBLIC', 'GENEALOGY', 'BRANCH'] } };
+
     const where: Prisma.GenealogyPersonWhereInput = {
       genealogyId,
       deletedAt: null,
+      ...allowedPrivacy,
       ...(filters?.branchId ? { branchId: filters.branchId } : {}),
       ...(filters?.generationIndex !== undefined
         ? { generationIndex: filters.generationIndex }
@@ -268,7 +631,7 @@ export class GenealogiesService {
         : {}),
     };
 
-    const [items, total] = await Promise.all([
+    const [rawItems, total] = await Promise.all([
       this.prisma.genealogyPerson.findMany({
         where,
         skip: pagination.skip,
@@ -282,37 +645,126 @@ export class GenealogiesService {
       this.prisma.genealogyPerson.count({ where }),
     ]);
 
+    const items = rawItems.map((gp) => ({
+      ...gp,
+      person: this.scopedAuthz.sanitizePersonForAccessLevel(gp.person, accessLevel),
+    }));
+
     return createPaginatedData(items, total, pagination.page, pagination.limit);
   }
 
   async upsertMember(actorId: string, genealogyId: string, dto: UpsertGenealogyMemberDto) {
     await this.scopedAuthz.assertGenealogyAccess(actorId, genealogyId, 'ADMIN');
-    const member = await this.prisma.genealogyMember.upsert({
-      update: { role: dto.role },
-      where: { genealogyId_userId: { genealogyId, userId: dto.userId } },
-      create: {
-        genealogyId,
-        role: dto.role,
-        userId: dto.userId,
-        invitedById: actorId,
-      },
+    const targetUserId = await this.resolveTargetUserId(dto);
+
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.genealogyMember.findUnique({
+        where: { genealogyId_userId: { genealogyId, userId: targetUserId } },
+      });
+
+      if (
+        existing?.role === GenealogyMemberRole.GENEALOGY_ADMIN &&
+        dto.role !== GenealogyMemberRole.GENEALOGY_ADMIN
+      ) {
+        const adminCount = await tx.genealogyMember.count({
+          where: { genealogyId, role: GenealogyMemberRole.GENEALOGY_ADMIN },
+        });
+        if (adminCount <= 1) {
+          throw new BadRequestException(
+            'Không thể hạ quyền Trưởng ban gia phả cuối cùng của sổ gia phả này',
+          );
+        }
+      }
+
+      const member = await tx.genealogyMember.upsert({
+        update: { role: dto.role },
+        where: { genealogyId_userId: { genealogyId, userId: targetUserId } },
+        create: {
+          genealogyId,
+          role: dto.role,
+          invitedById: actorId,
+          userId: targetUserId,
+        },
+      });
+      await this.auditService.record(
+        {
+          actorId,
+          genealogyId,
+          action: 'UPSERT',
+          afterData: member,
+          entityId: member.id,
+          entityType: 'GenealogyMember',
+          beforeData: existing ? existing : null,
+        },
+        tx,
+      );
+      return member;
     });
-    await this.auditService.record({
-      actorId,
-      genealogyId,
-      action: 'UPSERT',
-      entityId: member.id,
-      entityType: 'GenealogyMember',
-      afterData: member as unknown as Prisma.InputJsonValue,
+  }
+
+  async removeMember(actorId: string, genealogyId: string, targetUserId: string) {
+    await this.scopedAuthz.assertGenealogyAccess(actorId, genealogyId, 'ADMIN');
+    const existing = await this.prisma.genealogyMember.findUnique({
+      where: { genealogyId_userId: { genealogyId, userId: targetUserId } },
     });
-    return member;
+    if (!existing) throw new NotFoundException('Member not found');
+
+    return this.prisma.$transaction(async (tx) => {
+      if (existing.role === GenealogyMemberRole.GENEALOGY_ADMIN) {
+        const adminCount = await tx.genealogyMember.count({
+          where: { genealogyId, role: GenealogyMemberRole.GENEALOGY_ADMIN },
+        });
+        if (adminCount <= 1) {
+          throw new BadRequestException(
+            'Không thể xóa Trưởng ban gia phả cuối cùng của sổ gia phả này',
+          );
+        }
+      }
+
+      await tx.genealogyMember.delete({ where: { id: existing.id } });
+      await tx.branchAccess.deleteMany({
+        where: { userId: targetUserId, branch: { genealogyId } },
+      });
+      await this.auditService.record(
+        {
+          actorId,
+          genealogyId,
+          action: 'DELETE',
+          beforeData: existing,
+          entityId: existing.id,
+          entityType: 'GenealogyMember',
+        },
+        tx,
+      );
+      return { removed: true, userId: targetUserId };
+    });
   }
 
   async listMembers(userId: string, genealogyId: string) {
-    await this.scopedAuthz.assertGenealogyAccess(userId, genealogyId, 'VIEW');
+    const accessLevel = await this.scopedAuthz.assertGenealogyAccess(userId, genealogyId, 'VIEW');
+    const includeEmail = accessLevel === 'ADMIN';
     return this.prisma.genealogyMember.findMany({
       where: { genealogyId },
       orderBy: { joinedAt: 'asc' },
+      include: {
+        user: {
+          select: {
+            id: true,
+            avatar: true,
+            fullName: true,
+            username: true,
+            email: includeEmail,
+          },
+        },
+      },
+    });
+  }
+
+  async listAccessGrants(userId: string, genealogyId: string) {
+    await this.scopedAuthz.assertGenealogyAccess(userId, genealogyId, 'ADMIN');
+    return this.prisma.genealogyAccess.findMany({
+      where: { genealogyId },
+      orderBy: { createdAt: 'desc' },
       include: {
         user: { select: { id: true, email: true, avatar: true, fullName: true, username: true } },
       },
@@ -321,31 +773,60 @@ export class GenealogiesService {
 
   async grantAccess(actorId: string, genealogyId: string, dto: GrantGenealogyAccessDto) {
     await this.scopedAuthz.assertGenealogyAccess(actorId, genealogyId, 'ADMIN');
-    const grant = await this.prisma.genealogyAccess.upsert({
-      where: { genealogyId_userId: { genealogyId, userId: dto.userId } },
-      update: {
-        grantedById: actorId,
-        accessLevel: dto.accessLevel,
-        relationNote: dto.relationNote ?? null,
-        expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : null,
-      },
-      create: {
-        genealogyId,
-        userId: dto.userId,
-        grantedById: actorId,
-        accessLevel: dto.accessLevel,
-        relationNote: dto.relationNote ?? null,
-        expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : null,
-      },
+    const targetUserId = await this.resolveTargetUserId(dto);
+    return this.prisma.$transaction(async (tx) => {
+      const grant = await tx.genealogyAccess.upsert({
+        where: { genealogyId_userId: { genealogyId, userId: targetUserId } },
+        update: {
+          grantedById: actorId,
+          accessLevel: dto.accessLevel,
+          relationNote: dto.relationNote ?? null,
+          expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : null,
+        },
+        create: {
+          genealogyId,
+          grantedById: actorId,
+          userId: targetUserId,
+          accessLevel: dto.accessLevel,
+          relationNote: dto.relationNote ?? null,
+          expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : null,
+        },
+      });
+      await this.auditService.record(
+        {
+          actorId,
+          genealogyId,
+          action: 'GRANT',
+          afterData: grant,
+          entityId: grant.id,
+          entityType: 'GenealogyAccess',
+        },
+        tx,
+      );
+      return grant;
     });
-    await this.auditService.record({
-      actorId,
-      genealogyId,
-      action: 'GRANT',
-      entityId: grant.id,
-      entityType: 'GenealogyAccess',
-      afterData: grant as unknown as Prisma.InputJsonValue,
+  }
+
+  async revokeAccess(actorId: string, genealogyId: string, targetUserId: string) {
+    await this.scopedAuthz.assertGenealogyAccess(actorId, genealogyId, 'ADMIN');
+    const existing = await this.prisma.genealogyAccess.findUnique({
+      where: { genealogyId_userId: { genealogyId, userId: targetUserId } },
     });
-    return grant;
+    if (!existing) throw new NotFoundException('Access grant not found');
+    return this.prisma.$transaction(async (tx) => {
+      await tx.genealogyAccess.delete({ where: { id: existing.id } });
+      await this.auditService.record(
+        {
+          actorId,
+          genealogyId,
+          action: 'REVOKE',
+          beforeData: existing,
+          entityId: existing.id,
+          entityType: 'GenealogyAccess',
+        },
+        tx,
+      );
+      return { revoked: true, userId: targetUserId };
+    });
   }
 }

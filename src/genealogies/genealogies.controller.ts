@@ -1,9 +1,21 @@
-import { Get, Body, Post, Param, Patch, Query, Controller, ParseUUIDPipe } from '@nestjs/common';
+import {
+  Get,
+  Body,
+  Post,
+  Param,
+  Patch,
+  Query,
+  Delete,
+  Controller,
+  ParseUUIDPipe,
+} from '@nestjs/common';
 
 import {
   CreateBranchDto,
+  UpdateBranchDto,
   CreateGenealogyDto,
   UpdateGenealogyDto,
+  GrantBranchAccessDto,
   AddGenealogyPersonDto,
   GrantGenealogyAccessDto,
   UpsertGenealogyMemberDto,
@@ -65,6 +77,54 @@ export class GenealogiesController {
     return this.genealogiesService.listBranches(user.id, id);
   }
 
+  @Patch(':id/branches/:branchId')
+  updateBranch(
+    @CurrentUser() user: UserPayload,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('branchId', new ParseUUIDPipe({ version: '4' })) branchId: string,
+    @Body() dto: UpdateBranchDto,
+  ) {
+    return this.genealogiesService.updateBranch(user.id, id, branchId, dto);
+  }
+
+  @Delete(':id/branches/:branchId')
+  deleteBranch(
+    @CurrentUser() user: UserPayload,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('branchId', new ParseUUIDPipe({ version: '4' })) branchId: string,
+  ) {
+    return this.genealogiesService.deleteBranch(user.id, id, branchId);
+  }
+
+  @Get(':id/branches/:branchId/access')
+  listBranchAccess(
+    @CurrentUser() user: UserPayload,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('branchId', new ParseUUIDPipe({ version: '4' })) branchId: string,
+  ) {
+    return this.genealogiesService.listBranchAccess(user.id, id, branchId);
+  }
+
+  @Post(':id/branches/:branchId/access')
+  grantBranchAccess(
+    @CurrentUser() user: UserPayload,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('branchId', new ParseUUIDPipe({ version: '4' })) branchId: string,
+    @Body() dto: GrantBranchAccessDto,
+  ) {
+    return this.genealogiesService.grantBranchAccess(user.id, id, branchId, dto);
+  }
+
+  @Delete(':id/branches/:branchId/access/:userId')
+  revokeBranchAccess(
+    @CurrentUser() user: UserPayload,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('branchId', new ParseUUIDPipe({ version: '4' })) branchId: string,
+    @Param('userId', new ParseUUIDPipe({ version: '4' })) targetUserId: string,
+  ) {
+    return this.genealogiesService.revokeBranchAccess(user.id, id, branchId, targetUserId);
+  }
+
   @Post(':id/persons')
   upsertPerson(
     @CurrentUser() user: UserPayload,
@@ -72,6 +132,15 @@ export class GenealogiesController {
     @Body() dto: AddGenealogyPersonDto,
   ) {
     return this.genealogiesService.upsertPerson(user.id, id, dto);
+  }
+
+  @Delete(':id/persons/:personId')
+  removePerson(
+    @CurrentUser() user: UserPayload,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('personId', new ParseUUIDPipe({ version: '4' })) personId: string,
+  ) {
+    return this.genealogiesService.removePerson(user.id, id, personId);
   }
 
   @Get(':id/persons')
@@ -102,12 +171,29 @@ export class GenealogiesController {
     return this.genealogiesService.upsertMember(user.id, id, dto);
   }
 
+  @Delete(':id/members/:userId')
+  removeMember(
+    @CurrentUser() user: UserPayload,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('userId', new ParseUUIDPipe({ version: '4' })) targetUserId: string,
+  ) {
+    return this.genealogiesService.removeMember(user.id, id, targetUserId);
+  }
+
   @Get(':id/members')
   listMembers(
     @CurrentUser() user: UserPayload,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
   ) {
     return this.genealogiesService.listMembers(user.id, id);
+  }
+
+  @Get(':id/access-grants')
+  listAccessGrants(
+    @CurrentUser() user: UserPayload,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ) {
+    return this.genealogiesService.listAccessGrants(user.id, id);
   }
 
   @Post(':id/access-grants')
@@ -117,5 +203,14 @@ export class GenealogiesController {
     @Body() dto: GrantGenealogyAccessDto,
   ) {
     return this.genealogiesService.grantAccess(user.id, id, dto);
+  }
+
+  @Delete(':id/access-grants/:userId')
+  revokeAccess(
+    @CurrentUser() user: UserPayload,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('userId', new ParseUUIDPipe({ version: '4' })) targetUserId: string,
+  ) {
+    return this.genealogiesService.revokeAccess(user.id, id, targetUserId);
   }
 }

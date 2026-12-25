@@ -15,11 +15,32 @@ export class TreeController {
     @Query('branchId') branchId?: string,
     @Query('maxDepth') maxDepth?: string,
   ) {
+    const parsedMaxDepth = maxDepth !== undefined ? Number(maxDepth) : undefined;
     return this.treeService.getTraditionalTree(user.id, genealogyId, {
       branchId,
       rootPersonId,
-      maxDepth: maxDepth ? Number(maxDepth) : undefined,
+      maxDepth:
+        parsedMaxDepth !== undefined && Number.isFinite(parsedMaxDepth)
+          ? parsedMaxDepth
+          : undefined,
     });
+  }
+
+  @Get('genealogy/:genealogyId/maternal-navigation/:personId')
+  checkMaternalNavigation(
+    @CurrentUser() user: UserPayload,
+    @Param('genealogyId', new ParseUUIDPipe({ version: '4' })) genealogyId: string,
+    @Param('personId', new ParseUUIDPipe({ version: '4' })) personId: string,
+  ) {
+    return this.treeService.checkMaternalNavigation(user.id, genealogyId, personId);
+  }
+
+  @Get('genealogy/:genealogyId/related-genealogies')
+  listRelatedGenealogies(
+    @CurrentUser() user: UserPayload,
+    @Param('genealogyId', new ParseUUIDPipe({ version: '4' })) genealogyId: string,
+  ) {
+    return this.treeService.listRelatedGenealogies(user.id, genealogyId);
   }
 
   @Get('graph/:personId')
@@ -31,11 +52,12 @@ export class TreeController {
     @Query('includeCrossGenealogy') includeCrossGenealogy?: string,
     @Query('relationKinds') relationKinds?: string,
   ) {
+    const parsedDepth = depth !== undefined ? Number(depth) : undefined;
     return this.treeService.getRelationshipGraph(user.id, personId, {
       genealogyId,
-      depth: depth ? Number(depth) : undefined,
       includeCrossGenealogy: includeCrossGenealogy === 'true',
       relationKinds: relationKinds ? relationKinds.split(',').map((s) => s.trim()) : undefined,
+      depth: parsedDepth !== undefined && Number.isFinite(parsedDepth) ? parsedDepth : undefined,
     });
   }
 }
