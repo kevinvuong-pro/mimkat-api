@@ -80,16 +80,11 @@ const SYSTEM_ROLES = [
 
 const CUSTOM_ROLES = [
   { name: 'moderator', description: 'Community & chat content moderation' },
-  { name: 'support-agent', description: 'Customer support and user assistance' },
-  { name: 'community-manager', description: 'Manage group chats and community announcements' },
   { name: 'notification-broadcaster', description: 'Broadcast notifications to users' },
   { name: 'group-host', description: 'Create and manage group conversations' },
   { name: 'chat-observer', description: 'Read-only chat access without sending' },
-  { name: 'auditor', description: 'Read-only access to roles, permissions, users, and audit logs' },
-  { name: 'qa-tester', description: 'Quality assurance testing access across features' },
-  { name: 'billing-viewer', description: 'View billing reports and usage analytics' },
-  { name: 'content-editor', description: 'Create announcements and edit platform content' },
-  { name: 'operations-lead', description: 'Manage users, roles, and operational settings' },
+  { name: 'auditor', description: 'Read-only access to roles, permissions, and users' },
+  { name: 'operations-lead', description: 'Manage users and view roles' },
   { name: 'guest', description: 'Minimal role with no assigned permissions (RBAC edge case)' },
 ] as const;
 
@@ -187,18 +182,10 @@ const SYSTEM_PERMISSIONS = [
 ] as const;
 
 const CUSTOM_PERMISSIONS = [
-  { action: 'read', resource: 'audit', description: 'View audit logs' },
-  { action: 'export', resource: 'audit', description: 'Export audit logs' },
-  { action: 'read', resource: 'reports', description: 'View operational reports' },
-  { action: 'create', resource: 'reports', description: 'Generate new reports' },
-  { action: 'export', resource: 'reports', description: 'Export reports to CSV/PDF' },
   { action: 'update', resource: 'users', description: 'Update user account status and details' },
   { resource: 'users', action: 'deactivate', description: 'Deactivate user accounts' },
-  { action: 'read', resource: 'settings', description: 'View application settings' },
-  { action: 'update', resource: 'settings', description: 'Modify application settings' },
   { resource: 'chat', action: 'moderate', description: 'Moderate messages and group members' },
   { action: 'delete', resource: 'notifications', description: 'Delete broadcast notifications' },
-  { action: 'read', resource: 'analytics', description: 'View platform usage analytics' },
 ] as const;
 
 const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
@@ -206,14 +193,6 @@ const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
   'system-admin': ['*/*'],
   'chat-observer': ['chat/read', 'notifications/read'],
   user: ['notifications/read', 'notifications/manage_devices', 'chat/read', 'chat/send'],
-  'billing-viewer': ['reports/read', 'reports/export', 'analytics/read', 'notifications/read'],
-  'content-editor': [
-    'notifications/read',
-    'notifications/create',
-    'chat/read',
-    'chat/send',
-    'settings/read',
-  ],
   'group-host': [
     'chat/read',
     'chat/send',
@@ -221,23 +200,7 @@ const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
     'notifications/read',
     'notifications/manage_devices',
   ],
-  auditor: [
-    'roles/read',
-    'permissions/read',
-    'users/read',
-    'audit/read',
-    'audit/export',
-    'reports/read',
-    'analytics/read',
-  ],
-  'support-agent': [
-    'users/read',
-    'chat/read',
-    'chat/send',
-    'notifications/read',
-    'notifications/manage_devices',
-    'notifications/create',
-  ],
+  auditor: ['roles/read', 'permissions/read', 'users/read'],
   'notification-broadcaster': [
     'users/read',
     'notifications/read',
@@ -254,38 +217,12 @@ const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
     'notifications/read',
     'notifications/manage_devices',
   ],
-  'community-manager': [
-    'chat/read',
-    'chat/send',
-    'chat/manage_groups',
-    'notifications/read',
-    'notifications/manage_devices',
-    'notifications/create',
-    'analytics/read',
-  ],
   'operations-lead': [
     'roles/read',
     'users/read',
     'users/update',
     'users/deactivate',
     'users/assign_roles',
-    'settings/read',
-    'settings/update',
-    'reports/read',
-    'reports/create',
-    'audit/read',
-  ],
-  'qa-tester': [
-    'roles/read',
-    'permissions/read',
-    'users/read',
-    'chat/read',
-    'chat/send',
-    'chat/manage_groups',
-    'notifications/read',
-    'notifications/manage_devices',
-    'notifications/create',
-    'reports/read',
   ],
   admin: [
     'roles/read',
@@ -380,7 +317,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       phoneNumber: '+84912000102',
       avatar: avatarUrl('linhtran'),
       email: 'linh.tran@mimkat.dev',
-      roles: ['moderator', 'community-manager'],
+      roles: ['moderator'],
     },
     {
       key: 'u03',
@@ -398,7 +335,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       phoneNumber: '+84912000104',
       avatar: avatarUrl('anhpham'),
       email: 'anh.pham@mimkat.dev',
-      roles: ['support-agent', 'user'],
+      roles: ['user'],
     },
     {
       key: 'u05',
@@ -407,7 +344,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       phoneNumber: '+84912000105',
       avatar: avatarUrl('tuanhoang'),
       email: 'tuan.hoang@mimkat.dev',
-      roles: ['qa-tester', 'group-host'],
+      roles: ['group-host'],
     },
     {
       key: 'u06',
@@ -416,7 +353,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       avatar: avatarUrl('thaovu'),
       email: 'thao.vu@mimkat.dev',
       phoneNumber: '+84912000106',
-      roles: ['content-editor', 'notification-broadcaster'],
+      roles: ['notification-broadcaster'],
     },
     {
       key: 'u07',
@@ -425,7 +362,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       phoneNumber: '+84912000107',
       avatar: avatarUrl('namdang'),
       email: 'nam.dang@mimkat.dev',
-      roles: ['auditor', 'billing-viewer'],
+      roles: ['auditor'],
     },
     {
       key: 'u08',
@@ -621,7 +558,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       key: 'u28',
       hasPassword: false,
       username: 'priyapatel',
-      roles: ['support-agent'],
+      roles: ['user'],
       phoneNumber: '+6591234567',
       avatar: avatarUrl('priyapatel'),
       email: 'google.only4@mimkat.dev',
