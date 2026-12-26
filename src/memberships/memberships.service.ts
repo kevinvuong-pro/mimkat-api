@@ -11,7 +11,6 @@ import {
   UpdateMembershipDto,
   RequestMembershipDto,
 } from '@/memberships/dto/membership.dto';
-import { AuditService } from '@/audit/audit.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { RbacService, SYSTEM_ADMIN_ROLE_NAME } from '@/rbac/rbac.service';
 import { Prisma, MembershipRole, MembershipStatus } from '@/generated/prisma/client';
@@ -27,7 +26,6 @@ export interface ActiveMembershipScope {
 export class MembershipsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly auditService: AuditService,
     private readonly rbacService: RbacService,
   ) {}
 
@@ -321,19 +319,6 @@ export class MembershipsService {
             requestNote: dto.requestNote?.trim() || null,
           },
         });
-        await this.auditService.record(
-          {
-            actorId: userId,
-            afterData: updated,
-            beforeData: existing,
-            entityId: updated.id,
-            action: 'RE_REQUEST_JOIN',
-            genealogyId: dto.genealogyId,
-            reason: dto.requestNote ?? null,
-            entityType: 'GenealogyMembership',
-          },
-          tx,
-        );
         return updated;
       });
     }
@@ -353,18 +338,6 @@ export class MembershipsService {
           requestNote: dto.requestNote?.trim() || null,
         },
       });
-      await this.auditService.record(
-        {
-          actorId: userId,
-          afterData: created,
-          entityId: created.id,
-          action: 'REQUEST_JOIN',
-          genealogyId: dto.genealogyId,
-          reason: dto.requestNote ?? null,
-          entityType: 'GenealogyMembership',
-        },
-        tx,
-      );
       return created;
     });
   }
@@ -484,21 +457,6 @@ export class MembershipsService {
 
       await this.syncUserRolesFromMemberships(tx, target.userId, actorId);
 
-      await this.auditService.record(
-        {
-          actorId,
-          afterData: updated,
-          beforeData: target,
-          approverId: actorId,
-          entityId: membershipId,
-          reason: dto.reviewNote ?? null,
-          genealogyId: target.genealogyId,
-          entityType: 'GenealogyMembership',
-          action: decision === 'APPROVED' ? 'APPROVE_MEMBERSHIP' : 'REJECT_MEMBERSHIP',
-        },
-        tx,
-      );
-
       return updated;
     });
   }
@@ -563,19 +521,6 @@ export class MembershipsService {
 
       await this.syncUserRolesFromMemberships(tx, target.userId, actorId);
 
-      await this.auditService.record(
-        {
-          actorId,
-          afterData: updated,
-          beforeData: target,
-          entityId: membershipId,
-          action: 'UPDATE_MEMBERSHIP',
-          genealogyId: target.genealogyId,
-          entityType: 'GenealogyMembership',
-        },
-        tx,
-      );
-
       return updated;
     });
   }
@@ -607,17 +552,6 @@ export class MembershipsService {
     await this.prisma.$transaction(async (tx) => {
       await tx.genealogyMembership.delete({ where: { id: membershipId } });
       await this.syncUserRolesFromMemberships(tx, target.userId, actorId);
-      await this.auditService.record(
-        {
-          actorId,
-          beforeData: target,
-          entityId: membershipId,
-          action: 'REMOVE_MEMBERSHIP',
-          genealogyId: target.genealogyId,
-          entityType: 'GenealogyMembership',
-        },
-        tx,
-      );
     });
 
     return { deleted: true, id: membershipId };

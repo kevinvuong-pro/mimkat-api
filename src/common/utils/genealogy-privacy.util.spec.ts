@@ -1,7 +1,6 @@
 import 'reflect-metadata';
 
 import { TreeController } from '@/tree/tree.controller';
-import { AuditController } from '@/audit/audit.controller';
 import { ContentController } from '@/content/content.controller';
 import { KinshipController } from '@/kinship/kinship.controller';
 import { PersonsController } from '@/persons/persons.controller';
@@ -169,12 +168,6 @@ describe('Global RBAC Genealogy Privacy & Controller Metadata', () => {
         ContentController.prototype,
         'rsvpEvent',
         { action: 'rsvp', resource: 'content' },
-      ],
-      [
-        'AuditController.list',
-        AuditController.prototype,
-        'list',
-        { action: 'read', resource: 'audit' },
       ],
     ];
 

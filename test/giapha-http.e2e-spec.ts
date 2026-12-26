@@ -5,11 +5,9 @@ import { ValidationPipe, type INestApplication } from '@nestjs/common';
 
 import { RbacService } from '@/rbac/rbac.service';
 import { TreeService } from '@/tree/tree.service';
-import { AuditService } from '@/audit/audit.service';
 import { RbacGuard } from '@/common/guards/rbac.guard';
 import { PrismaService } from '@/prisma/prisma.service';
 import { TreeController } from '@/tree/tree.controller';
-import { AuditController } from '@/audit/audit.controller';
 import { KinshipService } from '@/kinship/kinship.service';
 import { KinshipController } from '@/kinship/kinship.controller';
 import { Gender, ParentChildType, GenealogyVisibility } from '@/generated/prisma/client';
@@ -299,10 +297,10 @@ describe('GiaPha HTTP API Integration (Global RBAC, Tree, Per-Mother Maternal Na
 
     const userPermissions: Record<string, string[]> = {
       guest: [],
+      'clan-admin': ['genealogies/read'],
       'user-y1': ['genealogies/read', 'kinship/read'],
       'user-z1': ['genealogies/read', 'kinship/read'],
-      'clan-admin': ['genealogies/read', 'audit/read'],
-      'sys-admin': ['roles/read', 'users/read', 'audit/read', 'chat/read', 'notifications/read'],
+      'sys-admin': ['roles/read', 'users/read', 'chat/read', 'notifications/read'],
     };
 
     const hasPerm = (uid: string, resource: string, action: string) => {
@@ -311,10 +309,9 @@ describe('GiaPha HTTP API Integration (Global RBAC, Tree, Per-Mother Maternal Na
     };
 
     const moduleRef = await Test.createTestingModule({
-      controllers: [TreeController, KinshipController, AuditController],
+      controllers: [TreeController, KinshipController],
       providers: [
         TreeService,
-        AuditService,
         KinshipService,
         { provide: APP_GUARD, useClass: RbacGuard },
         { useValue: mockPrisma, provide: PrismaService },
@@ -346,22 +343,17 @@ describe('GiaPha HTTP API Integration (Global RBAC, Tree, Per-Mother Maternal Na
     await app.close();
   });
 
-  it('Global RbacGuard blocks guest and system-admin from genealogy trees while allowing audit/read', async () => {
+  it('Global RbacGuard blocks guest and system-admin from genealogy trees', async () => {
     currentTestUserId = 'guest';
 
     await request(app.getHttpServer()).get(`/tree/genealogy/${IDS.gX}/traditional`).expect(403);
 
-    currentTestUserId = 'user-y1';
-    await request(app.getHttpServer()).get('/audit-logs').expect(403);
-
-    // system-admin cannot access genealogy trees (403) and only views system audit logs (200)
+    // system-admin cannot access genealogy trees (403)
     currentTestUserId = 'sys-admin';
     await request(app.getHttpServer()).get(`/tree/genealogy/${IDS.gX}/traditional`).expect(403);
-    await request(app.getHttpServer()).get('/audit-logs').expect(200);
 
     currentTestUserId = 'clan-admin';
     await request(app.getHttpServer()).get(`/tree/genealogy/${IDS.gX}/traditional`).expect(200);
-    await request(app.getHttpServer()).get('/audit-logs').expect(200);
   });
 
   it('GET /tree/genealogy/:id/maternal-navigation/:personId returns 200 for Y1 -> Mother Y and 403 for Y1 -> Co-wife Z', async () => {

@@ -397,16 +397,18 @@ describe('KinshipResolver (25 required bidirectional scenarios)', () => {
     expect(res.aCallsB).toBe('cháu');
   });
 
-  it('10. Cậu và cháu (bên ngoại)', () => {
+  it('10. Không tính toán vai vế cậu (họ ngoại — ngoài phạm vi họ nội)', () => {
     const res = resolver.resolve(fullGraph, 'cau', 'toi');
-    expect(res.bCallsA).toBe('cậu');
-    expect(res.aCallsB).toBe('cháu');
+    expect(res.lineageSide).not.toBe('MATERNAL');
+    expect(res.relationAOfB).not.toContain('cậu');
+    expect(res.relationAOfB).not.toContain('bên ngoại');
   });
 
-  it('11. Dì và cháu (bên ngoại)', () => {
+  it('11. Không tính toán vai vế dì (họ ngoại — ngoài phạm vi họ nội)', () => {
     const res = resolver.resolve(fullGraph, 'di', 'toi');
-    expect(res.bCallsA).toBe('dì');
-    expect(res.aCallsB).toBe('cháu');
+    expect(res.lineageSide).not.toBe('MATERNAL');
+    expect(res.relationAOfB).not.toContain('dì');
+    expect(res.relationAOfB).not.toContain('bên ngoại');
   });
 
   it('12. Quan hệ anh chị em họ', () => {
@@ -421,9 +423,9 @@ describe('KinshipResolver (25 required bidirectional scenarios)', () => {
     expect(res.relationAOfB).toContain('nội');
   });
 
-  it('14. Quan hệ bên ngoại', () => {
+  it('14. Không gán nhãn họ ngoại cho ông ngoại (hệ thống chỉ tập trung họ nội)', () => {
     const res = resolver.resolve(fullGraph, 'ong_ngoai', 'toi');
-    expect(res.relationAOfB).toContain('ngoại');
+    expect(res.relationAOfB).not.toContain('ngoại');
   });
 
   it('15. Quan hệ qua hôn nhân (vợ chồng & bố vợ)', () => {
@@ -631,16 +633,12 @@ describe('KinshipResolver (25 required bidirectional scenarios)', () => {
     ];
     const g = buildKinshipGraph(extNodes, extEdges, ['g1', 'g2']);
 
+    // Maternal in-laws (mợ, dượng bên ngoại) are excluded under patrilineal-only focus
     const mo = resolver.resolve(g, 'mo', 'toi');
-    expect(mo.bCallsA).toBe('mợ');
-    expect(mo.aCallsB).toBe('cháu');
-    const moRev = resolver.resolve(g, 'toi', 'mo');
-    expect(moRev.bCallsA).toBe('cháu');
-    expect(moRev.aCallsB).toBe('mợ');
+    expect(mo.relationAOfB).not.toContain('mợ');
 
     const duongDi = resolver.resolve(g, 'duong_di', 'toi');
-    expect(duongDi.bCallsA).toBe('dượng');
-    expect(duongDi.aCallsB).toBe('cháu');
+    expect(duongDi.relationAOfB).not.toContain('bên ngoại');
 
     const thim = resolver.resolve(g, 'thim', 'toi');
     expect(thim.bCallsA).toBe('thím');

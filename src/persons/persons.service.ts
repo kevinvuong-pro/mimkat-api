@@ -6,7 +6,6 @@ import {
   MediaVisibility,
   VerificationStatus,
 } from '@/generated/prisma/client';
-import { AuditService } from '@/audit/audit.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { MembershipsService } from '@/memberships/memberships.service';
 import { CreatePersonDto, UpdatePersonDto } from '@/persons/dto/person.dto';
@@ -17,14 +16,15 @@ import { isVisibilityAllowed, sanitizeLivingPerson } from '@/common/utils/geneal
 export class PersonsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly auditService: AuditService,
     private readonly membershipsService: MembershipsService,
   ) {}
 
   async create(userId: string, dto: CreatePersonDto) {
-    const accessibleIds = await this.membershipsService.getAccessibleGenealogyIds(userId);
-    if (accessibleIds.length === 0) {
-      throw new ForbiddenException('Bạn chưa tham gia dòng họ nào để tạo hồ sơ thành viên');
+    const managedScopes = await this.membershipsService.getManagedGenealogyScopes(userId);
+    if (managedScopes.length === 0) {
+      throw new ForbiddenException(
+        'Chỉ quản trị viên dòng họ hoặc chi họ mới được tạo hồ sơ thành viên',
+      );
     }
 
     return this.prisma.$transaction(async (tx) => {
@@ -34,17 +34,6 @@ export class PersonsService {
           verificationStatus: VerificationStatus.CONFIRMED,
         },
       });
-
-      await this.auditService.record(
-        {
-          actorId: userId,
-          action: 'CREATE',
-          afterData: person,
-          entityId: person.id,
-          entityType: 'Person',
-        },
-        tx,
-      );
 
       return person;
     });
@@ -277,14 +266,9 @@ export class PersonsService {
       select: { branchId: true, genealogyId: true },
     });
     if (profiles.length === 0) {
-      const accessibleIds = await this.membershipsService.getAccessibleGenealogyIds(userId);
-      const checks = await Promise.all(
-        accessibleIds.map((gid) => this.membershipsService.canManageAnyInGenealogy(userId, gid)),
+      throw new ForbiddenException(
+        'Hồ sơ chưa thuộc dòng họ nào nên không thể chỉnh sửa ngoài phạm vi quản lý',
       );
-      if (!checks.some(Boolean)) {
-        throw new ForbiddenException('Bạn không có quyền chỉnh sửa hồ sơ này');
-      }
-      return profiles;
     }
 
     let allowed = false;
@@ -316,52 +300,27 @@ export class PersonsService {
     });
     if (!existing) throw new NotFoundException('Không tìm thấy hồ sơ');
 
-    const profiles = await this.assertCanEditPerson(userId, personId);
+    await this.assertCanEditPerson(userId, personId);
 
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.person.update({ data: dto, where: { id: personId } });
-      await this.auditService.record(
-        {
-          actorId: userId,
-          action: 'UPDATE',
-          afterData: updated,
-          entityId: personId,
-          beforeData: existing,
-          entityType: 'Person',
-          genealogyId: profiles[0]?.genealogyId ?? null,
-        },
-        tx,
-      );
       return updated;
     });
   }
 
-  async softDelete(userId: string, personId: string, reason?: string) {
+  async softDelete(userId: string, personId: string, _reason?: string) {
     const existing = await this.prisma.person.findFirst({
       where: { id: personId, deletedAt: null },
     });
     if (!existing) throw new NotFoundException('Không tìm thấy hồ sơ');
 
-    const profiles = await this.assertCanEditPerson(userId, personId);
+    await this.assertCanEditPerson(userId, personId);
 
     return this.prisma.$transaction(async (tx) => {
-      const updated = await tx.person.update({
+      await tx.person.update({
         where: { id: personId },
         data: { deletedAt: new Date() },
       });
-      await this.auditService.record(
-        {
-          actorId: userId,
-          afterData: updated,
-          entityId: personId,
-          beforeData: existing,
-          entityType: 'Person',
-          action: 'SOFT_DELETE',
-          reason: reason ?? null,
-          genealogyId: profiles[0]?.genealogyId ?? null,
-        },
-        tx,
-      );
       return { id: personId, deleted: true };
     });
   }

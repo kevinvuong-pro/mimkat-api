@@ -17,7 +17,6 @@ import {
   VerificationStatus,
 } from '@/generated/prisma/client';
 import { RbacService } from '@/rbac/rbac.service';
-import { AuditService } from '@/audit/audit.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { MembershipsService } from '@/memberships/memberships.service';
 import { createPaginatedData, type PaginationParams } from '@/common/utils/pagination.util';
@@ -27,7 +26,6 @@ import { CreateApprovalRequestDto, ReviewApprovalRequestDto } from '@/approvals/
 export class ApprovalsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly auditService: AuditService,
     private readonly rbacService: RbacService,
     @Optional() private readonly membershipsService?: MembershipsService,
   ) {}
@@ -591,19 +589,6 @@ export class ApprovalsService {
         });
       }
 
-      await this.auditService.record(
-        {
-          actorId: userId,
-          action: 'PROPOSE',
-          entityId: request.id,
-          reason: dto.reason ?? null,
-          entityType: 'ApprovalRequest',
-          genealogyId: dto.genealogyId ?? null,
-          afterData: dto.proposedData as Prisma.InputJsonValue,
-        },
-        tx,
-      );
-
       return request;
     });
   }
@@ -760,22 +745,6 @@ export class ApprovalsService {
         });
       }
 
-      await this.auditService.record(
-        {
-          approverId: userId,
-          source: 'APPROVAL_WORKFLOW',
-          actorId: existing.requesterId,
-          entityType: existing.entityType,
-          afterData: existing.proposedData,
-          genealogyId: existing.genealogyId,
-          entityId: appliedEntityId ?? requestId,
-          reason: dto.note ?? existing.reason ?? null,
-          action: `${decision}:${existing.actionType}`,
-          beforeData: existing.beforeSnapshot ? existing.beforeSnapshot : null,
-        },
-        tx,
-      );
-
       return updated;
     });
   }
@@ -803,16 +772,6 @@ export class ApprovalsService {
           toStatus: ApprovalStatus.CANCELLED,
         },
       });
-      await this.auditService.record(
-        {
-          actorId: userId,
-          action: 'CANCEL',
-          entityId: requestId,
-          entityType: 'ApprovalRequest',
-          genealogyId: existing.genealogyId,
-        },
-        tx,
-      );
       return updated;
     });
   }

@@ -26,21 +26,4 @@ export class TreeController {
           : undefined,
     });
   }
-
-  @Get('graph/:personId')
-  @RequirePermission('genealogies', 'read')
-  getRelationshipGraph(
-    @CurrentUser() user: UserPayload,
-    @Param('personId', new ParseUUIDPipe({ version: '4' })) personId: string,
-    @Query('genealogyId') genealogyId?: string,
-    @Query('depth') depth?: string,
-    @Query('relationKinds') relationKinds?: string,
-  ) {
-    const parsedDepth = depth !== undefined ? Number(depth) : undefined;
-    return this.treeService.getRelationshipGraph(user.id, personId, {
-      genealogyId,
-      relationKinds: relationKinds ? relationKinds.split(',').map((s) => s.trim()) : undefined,
-      depth: parsedDepth !== undefined && Number.isFinite(parsedDepth) ? parsedDepth : undefined,
-    });
-  }
 }

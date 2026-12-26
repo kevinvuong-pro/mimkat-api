@@ -1,5 +1,3 @@
-import { ForbiddenException } from '@nestjs/common';
-
 import { TreeService } from '@/tree/tree.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { MembershipsService } from '@/memberships/memberships.service';
@@ -329,18 +327,5 @@ describe('TreeService (Patrilineal Tree Rules, Multi-Wife Grouping, Daughters & 
     expect(daughterNode.spouses.map((s) => s.fullName)).toEqual(['Chồng Z1']);
     expect(daughterNode.children).toEqual([]);
     expect(daughterNode.recordedChildrenCount).toBe(1);
-  });
-
-  it('throws ForbiddenException when read-only user queries RelationshipGraph on a PRIVATE-only centerPersonId', async () => {
-    mockMemberships.canManageAnyInGenealogy.mockResolvedValue(false);
-    mockMemberships.getAccessibleGenealogyIds.mockResolvedValue(['g1']);
-    mockPrisma.person.findFirst.mockResolvedValue({ id: 'secret-person' });
-    mockPrisma.genealogyPerson.findMany.mockResolvedValue([{ privacyLevel: 'PRIVATE' }]);
-
-    await expect(
-      service.getRelationshipGraph('reader-1', 'secret-person', { genealogyId: 'g1' }),
-    ).rejects.toThrow(ForbiddenException);
-
-    expect(mockPrisma.person.findMany).not.toHaveBeenCalled();
   });
 });

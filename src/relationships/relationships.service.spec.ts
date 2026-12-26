@@ -1,7 +1,6 @@
 import { ForbiddenException, BadRequestException } from '@nestjs/common';
 
 import { RbacService } from '@/rbac/rbac.service';
-import { AuditService } from '@/audit/audit.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { ParentChildType } from '@/generated/prisma/client';
 import { MembershipsService } from '@/memberships/memberships.service';
@@ -20,7 +19,6 @@ describe('RelationshipsService (Marriage-Child Integrity, Cycle Checks & Global 
     genealogyPerson: { count: jest.fn(), findMany: jest.fn() },
     $transaction: jest.fn((cb: (tx: typeof mockTx) => unknown) => cb(mockTx)),
   };
-  const mockAudit = { record: jest.fn() };
   const mockRbac = {
     hasAnyPermission: jest.fn(),
   };
@@ -42,7 +40,6 @@ describe('RelationshipsService (Marriage-Child Integrity, Cycle Checks & Global 
     mockMemberships.canManageAnyInGenealogy.mockResolvedValue(true);
     service = new RelationshipsService(
       mockPrisma as unknown as PrismaService,
-      mockAudit as unknown as AuditService,
       mockRbac as unknown as RbacService,
       mockMemberships as unknown as MembershipsService,
     );
@@ -132,14 +129,6 @@ describe('RelationshipsService (Marriage-Child Integrity, Cycle Checks & Global 
     });
 
     expect(created.marriageId).toBe('m-xy');
-    expect(mockAudit.record).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: 'CREATE',
-        actorId: 'admin-1',
-        entityType: 'ParentChildRelationship',
-      }),
-      mockTx,
-    );
   });
 
   it('hides relationships involving PRIVATE / ADMIN_ONLY profiles for read-only RBAC users', async () => {

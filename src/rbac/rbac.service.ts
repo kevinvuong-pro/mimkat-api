@@ -339,14 +339,6 @@ export class RbacService {
           },
         });
 
-        await this.recordSystemAudit(transaction, {
-          actorId,
-          action: 'CREATE',
-          entityType: 'Role',
-          entityId: created.id,
-          afterData: { name: created.name, description: created.description },
-        });
-
         return created;
       },
     );
@@ -402,15 +394,6 @@ export class RbacService {
           },
         });
 
-        await this.recordSystemAudit(transaction, {
-          actorId,
-          action: 'UPDATE',
-          entityId: roleId,
-          entityType: 'Role',
-          beforeData: { name: role.name, description: role.description },
-          afterData: { name: updated.name, description: updated.description },
-        });
-
         return updated;
       },
     );
@@ -427,14 +410,6 @@ export class RbacService {
       this.assertActorCanGrantCodes(actor, extractRolePermissionCodes(role));
 
       await transaction.role.delete({ where: { id: roleId } });
-
-      await this.recordSystemAudit(transaction, {
-        actorId,
-        action: 'DELETE',
-        entityId: roleId,
-        entityType: 'Role',
-        beforeData: { name: role.name, description: role.description },
-      });
     });
   }
 
@@ -450,18 +425,6 @@ export class RbacService {
       if (existing) throw new ConflictException('Permission already exists');
 
       const created = await transaction.permission.create({ data: dto });
-
-      await this.recordSystemAudit(transaction, {
-        actorId,
-        action: 'CREATE',
-        entityId: created.id,
-        entityType: 'Permission',
-        afterData: {
-          action: created.action,
-          resource: created.resource,
-          description: created.description,
-        },
-      });
 
       return created;
     });
@@ -508,23 +471,6 @@ export class RbacService {
           },
         });
 
-        await this.recordSystemAudit(transaction, {
-          actorId,
-          action: 'UPDATE',
-          entityId: permissionId,
-          entityType: 'Permission',
-          afterData: {
-            action: updated.action,
-            resource: updated.resource,
-            description: updated.description,
-          },
-          beforeData: {
-            action: permission.action,
-            resource: permission.resource,
-            description: permission.description,
-          },
-        });
-
         return updated;
       },
     );
@@ -550,18 +496,6 @@ export class RbacService {
 
         await this.assertPermissionUsageCanBeManaged(actor, permissionId, transaction);
         await transaction.permission.delete({ where: { id: permissionId } });
-
-        await this.recordSystemAudit(transaction, {
-          actorId,
-          action: 'DELETE',
-          entityId: permissionId,
-          entityType: 'Permission',
-          beforeData: {
-            action: permission.action,
-            resource: permission.resource,
-            description: permission.description,
-          },
-        });
       },
     );
   }
@@ -656,47 +590,12 @@ export class RbacService {
           });
         }
 
-        await this.recordSystemAudit(transaction, {
-          actorId,
-          entityId: userId,
-          action: 'ASSIGN_ROLES',
-          entityType: 'UserRole',
-          afterData: { roles: roles.map((r) => r.name) },
-          beforeData: { roles: currentRoles.map(({ role }) => role.name) },
-        });
-
         return transaction.userRole.findMany({
           where: { userId },
           include: { role: { select: { id: true, name: true, isSystem: true } } },
         });
       },
     );
-  }
-
-  private async recordSystemAudit(
-    transaction: Prisma.TransactionClient,
-    params: {
-      action: string;
-      actorId: string;
-      entityId: string;
-      entityType: string;
-      afterData?: Prisma.InputJsonValue;
-      beforeData?: Prisma.InputJsonValue;
-    },
-  ) {
-    if (!transaction.auditLog?.create) return;
-    await transaction.auditLog.create({
-      data: {
-        source: 'API',
-        genealogyId: null,
-        action: params.action,
-        actorId: params.actorId,
-        entityId: params.entityId,
-        entityType: params.entityType,
-        afterData: params.afterData ?? Prisma.JsonNull,
-        beforeData: params.beforeData ?? Prisma.JsonNull,
-      },
-    });
   }
 
   private async assertPermissionIdsCanBeGranted(

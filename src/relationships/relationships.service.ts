@@ -14,7 +14,6 @@ import {
   UpdateParentChildDto,
 } from '@/relationships/dto/relationship.dto';
 import { RbacService } from '@/rbac/rbac.service';
-import { AuditService } from '@/audit/audit.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { MembershipsService } from '@/memberships/memberships.service';
 import { isVisibilityAllowed } from '@/common/utils/genealogy-privacy.util';
@@ -24,7 +23,6 @@ import { Prisma, MembershipRole, VerificationStatus } from '@/generated/prisma/c
 export class RelationshipsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly auditService: AuditService,
     private readonly rbacService: RbacService,
     private readonly membershipsService: MembershipsService,
   ) {}
@@ -174,19 +172,6 @@ export class RelationshipsService {
         },
       });
 
-      await this.auditService.record(
-        {
-          afterData: rel,
-          actorId: userId,
-          action: 'CREATE',
-          entityId: rel.id,
-          approverId: userId,
-          genealogyId: dto.genealogyId,
-          entityType: 'ParentChildRelationship',
-        },
-        tx,
-      );
-
       return rel;
     });
   }
@@ -214,18 +199,6 @@ export class RelationshipsService {
         data: dto,
         where: { id },
       });
-      await this.auditService.record(
-        {
-          entityId: id,
-          actorId: userId,
-          action: 'UPDATE',
-          afterData: updated,
-          beforeData: existing,
-          genealogyId: existing.genealogyId,
-          entityType: 'ParentChildRelationship',
-        },
-        tx,
-      );
       return updated;
     });
   }
@@ -241,22 +214,10 @@ export class RelationshipsService {
     ]);
 
     return this.prisma.$transaction(async (tx) => {
-      const deleted = await tx.parentChildRelationship.update({
+      await tx.parentChildRelationship.update({
         where: { id },
         data: { deletedAt: new Date() },
       });
-      await this.auditService.record(
-        {
-          entityId: id,
-          actorId: userId,
-          action: 'DELETE',
-          afterData: deleted,
-          beforeData: existing,
-          genealogyId: existing.genealogyId,
-          entityType: 'ParentChildRelationship',
-        },
-        tx,
-      );
       return { id, deleted: true };
     });
   }
@@ -301,19 +262,6 @@ export class RelationshipsService {
         },
       });
 
-      await this.auditService.record(
-        {
-          actorId: userId,
-          action: 'CREATE',
-          approverId: userId,
-          afterData: marriage,
-          entityId: marriage.id,
-          entityType: 'Marriage',
-          genealogyId: dto.genealogyId,
-        },
-        tx,
-      );
-
       return marriage;
     });
   }
@@ -333,18 +281,6 @@ export class RelationshipsService {
         data: dto,
         where: { id },
       });
-      await this.auditService.record(
-        {
-          entityId: id,
-          actorId: userId,
-          action: 'UPDATE',
-          afterData: updated,
-          beforeData: existing,
-          entityType: 'Marriage',
-          genealogyId: existing.genealogyId,
-        },
-        tx,
-      );
       return updated;
     });
   }
@@ -360,22 +296,10 @@ export class RelationshipsService {
     ]);
 
     return this.prisma.$transaction(async (tx) => {
-      const deleted = await tx.marriage.update({
+      await tx.marriage.update({
         where: { id },
         data: { deletedAt: new Date() },
       });
-      await this.auditService.record(
-        {
-          entityId: id,
-          actorId: userId,
-          action: 'DELETE',
-          afterData: deleted,
-          beforeData: existing,
-          entityType: 'Marriage',
-          genealogyId: existing.genealogyId,
-        },
-        tx,
-      );
       return { id, deleted: true };
     });
   }
@@ -407,19 +331,6 @@ export class RelationshipsService {
         },
       });
 
-      await this.auditService.record(
-        {
-          actorId: userId,
-          action: 'CREATE',
-          afterData: sibling,
-          approverId: userId,
-          entityId: sibling.id,
-          genealogyId: dto.genealogyId,
-          entityType: 'SiblingRelationship',
-        },
-        tx,
-      );
-
       return sibling;
     });
   }
@@ -435,22 +346,10 @@ export class RelationshipsService {
     ]);
 
     return this.prisma.$transaction(async (tx) => {
-      const deleted = await tx.siblingRelationship.update({
+      await tx.siblingRelationship.update({
         where: { id },
         data: { deletedAt: new Date() },
       });
-      await this.auditService.record(
-        {
-          entityId: id,
-          actorId: userId,
-          action: 'DELETE',
-          afterData: deleted,
-          beforeData: existing,
-          entityType: 'SiblingRelationship',
-          genealogyId: existing.genealogyId,
-        },
-        tx,
-      );
       return { id, deleted: true };
     });
   }
@@ -580,17 +479,6 @@ export class RelationshipsService {
           parentChildId: dto.parentChildId ?? null,
         },
       });
-      await this.auditService.record(
-        {
-          actorId: userId,
-          action: 'CREATE',
-          afterData: evidence,
-          entityId: evidence.id,
-          genealogyId: dto.genealogyId,
-          entityType: 'RelationshipEvidence',
-        },
-        tx,
-      );
       return evidence;
     });
   }

@@ -1,7 +1,6 @@
 import { ForbiddenException, BadRequestException } from '@nestjs/common';
 
 import { RbacService } from '@/rbac/rbac.service';
-import { AuditService } from '@/audit/audit.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { ApprovalsService } from '@/approvals/approvals.service';
 import { ApprovalStatus, ParentChildType, ApprovalActionType } from '@/generated/prisma/client';
@@ -11,7 +10,6 @@ describe('ApprovalsService (Transaction Side-Effects, Global RBAC & Audit Log)',
     person: { update: jest.fn() },
     notification: { create: jest.fn() },
     approvalHistory: { create: jest.fn() },
-    personIdentityLink: { update: jest.fn() },
     branch: { update: jest.fn(), findFirst: jest.fn() },
     user: { findMany: jest.fn().mockResolvedValue([]) },
     approvalRequest: { create: jest.fn(), update: jest.fn() },
@@ -31,7 +29,6 @@ describe('ApprovalsService (Transaction Side-Effects, Global RBAC & Audit Log)',
     $transaction: jest.fn((cb: (tx: typeof mockTx) => unknown) => cb(mockTx)),
     approvalRequest: { count: jest.fn(), findMany: jest.fn(), findUnique: jest.fn() },
   };
-  const mockAudit = { record: jest.fn() };
   const mockRbac = {
     hasPermission: jest.fn(),
   };
@@ -42,7 +39,6 @@ describe('ApprovalsService (Transaction Side-Effects, Global RBAC & Audit Log)',
     jest.clearAllMocks();
     service = new ApprovalsService(
       mockPrisma as unknown as PrismaService,
-      mockAudit as unknown as AuditService,
       mockRbac as unknown as RbacService,
     );
   });
@@ -100,15 +96,6 @@ describe('ApprovalsService (Transaction Side-Effects, Global RBAC & Audit Log)',
           type: 'APPROVAL_REVIEWED',
         }),
       }),
-    );
-    expect(mockAudit.record).toHaveBeenCalledWith(
-      expect.objectContaining({
-        actorId: 'member-1',
-        entityId: 'pc-new-1',
-        approverId: 'g-admin',
-        action: 'APPROVED:CREATE',
-      }),
-      mockTx,
     );
   });
 

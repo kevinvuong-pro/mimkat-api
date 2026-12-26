@@ -84,8 +84,6 @@ model User {
   approvalsRequested        ApprovalRequest[]    @relation("ApprovalRequester")
   approvalsReviewed         ApprovalRequest[]    @relation("ApprovalReviewer")
   approvalHistoryActions    ApprovalHistory[]    @relation("ApprovalHistoryActor")
-  auditLogsAsActor          AuditLog[]           @relation("AuditActor")
-  auditLogsAsApprover       AuditLog[]           @relation("AuditApprover")
 
   // GiaPha — Kinship
   kinshipQueries            KinshipQueryHistory[]
@@ -731,7 +729,6 @@ model Genealogy {
   evidences      RelationshipEvidence[]
   ruleSets       KinshipRuleSet[]   @relation("GenealogyRuleSets")
   approvals      ApprovalRequest[]
-  auditLogs      AuditLog[]
   timelineEvents TimelineEvent[]
   albums         Album[]
   media          Media[]
@@ -1107,32 +1104,6 @@ model ApprovalHistory {
 
   @@index([requestId, createdAt])
   @@map("approval_history")
-}
-
-model AuditLog {
-  id String @id @default(uuid())
-
-  genealogyId String?
-  actorId     String?
-  approverId  String?
-  entityType  String
-  entityId    String
-  action      String
-  beforeData  Json?
-  afterData   Json?
-  reason      String?
-  source      String?
-  ipAddress   String?
-  createdAt   DateTime @default(now())
-
-  genealogy Genealogy? @relation(fields: [genealogyId], references: [id], onDelete: SetNull)
-  actor     User?      @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
-  approver  User?      @relation("AuditApprover", fields: [approverId], references: [id], onDelete: SetNull)
-
-  @@index([genealogyId, createdAt])
-  @@index([entityType, entityId, createdAt])
-  @@index([actorId, createdAt])
-  @@map("audit_logs")
 }
 
 // ============================================================

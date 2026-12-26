@@ -361,25 +361,6 @@ CREATE TABLE "approval_history" (
 );
 
 -- CreateTable
-CREATE TABLE "audit_logs" (
-    "id" TEXT NOT NULL,
-    "genealogyId" TEXT,
-    "actorId" TEXT,
-    "approverId" TEXT,
-    "entityType" TEXT NOT NULL,
-    "entityId" TEXT NOT NULL,
-    "action" TEXT NOT NULL,
-    "beforeData" JSONB,
-    "afterData" JSONB,
-    "reason" TEXT,
-    "source" TEXT,
-    "ipAddress" TEXT,
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-
-    CONSTRAINT "audit_logs_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
 CREATE TABLE "timeline_events" (
     "id" TEXT NOT NULL,
     "genealogyId" TEXT NOT NULL,
@@ -653,15 +634,6 @@ CREATE INDEX "approval_requests_entityType_entityId_idx" ON "approval_requests"(
 CREATE INDEX "approval_history_requestId_createdAt_idx" ON "approval_history"("requestId", "createdAt");
 
 -- CreateIndex
-CREATE INDEX "audit_logs_genealogyId_createdAt_idx" ON "audit_logs"("genealogyId", "createdAt");
-
--- CreateIndex
-CREATE INDEX "audit_logs_entityType_entityId_createdAt_idx" ON "audit_logs"("entityType", "entityId", "createdAt");
-
--- CreateIndex
-CREATE INDEX "audit_logs_actorId_createdAt_idx" ON "audit_logs"("actorId", "createdAt");
-
--- CreateIndex
 CREATE INDEX "timeline_events_genealogyId_eventYear_idx" ON "timeline_events"("genealogyId", "eventYear");
 
 -- CreateIndex
@@ -863,15 +835,6 @@ ALTER TABLE "approval_history" ADD CONSTRAINT "approval_history_requestId_fkey" 
 ALTER TABLE "approval_history" ADD CONSTRAINT "approval_history_actorId_fkey" FOREIGN KEY ("actorId") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "audit_logs" ADD CONSTRAINT "audit_logs_genealogyId_fkey" FOREIGN KEY ("genealogyId") REFERENCES "genealogies"("id") ON DELETE SET NULL ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "audit_logs" ADD CONSTRAINT "audit_logs_actorId_fkey" FOREIGN KEY ("actorId") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "audit_logs" ADD CONSTRAINT "audit_logs_approverId_fkey" FOREIGN KEY ("approverId") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
-
--- AddForeignKey
 ALTER TABLE "timeline_events" ADD CONSTRAINT "timeline_events_genealogyId_fkey" FOREIGN KEY ("genealogyId") REFERENCES "genealogies"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
@@ -952,33 +915,19 @@ VALUES
     ('00000000-0000-4000-8000-000000000901', 'read', 'content', 'Xem mốc lịch sử dòng họ, lịch giỗ tổ, sự kiện, bộ sưu tập và tư liệu', CURRENT_TIMESTAMP),
     ('00000000-0000-4000-8000-000000000902', 'manage', 'content', 'Tạo và quản lý mốc lịch sử, sự kiện việc họ, bộ sưu tập và tư liệu lưu trữ', CURRENT_TIMESTAMP),
     ('00000000-0000-4000-8000-000000000903', 'rsvp', 'content', 'Đăng ký xác nhận tham dự giỗ tổ và sự kiện dòng họ', CURRENT_TIMESTAMP),
-    ('00000000-0000-4000-8000-000000000a01', 'read', 'audit', 'Xem nhật ký lịch sử thay đổi theo phạm vi phân quyền', CURRENT_TIMESTAMP),
     ('00000000-0000-4000-8000-000000000b01', 'read', 'memberships', 'Xem danh sách thành viên và yêu cầu tham gia dòng họ/chi họ', CURRENT_TIMESTAMP),
     ('00000000-0000-4000-8000-000000000b02', 'request', 'memberships', 'Gửi yêu cầu tham gia dòng họ/chi họ', CURRENT_TIMESTAMP),
     ('00000000-0000-4000-8000-000000000b03', 'review', 'memberships', 'Phê duyệt hoặc từ chối yêu cầu tham gia dòng họ/chi họ', CURRENT_TIMESTAMP),
     ('00000000-0000-4000-8000-000000000b04', 'manage', 'memberships', 'Thay đổi vai trò hoặc xóa thành viên trong dòng họ/chi họ', CURRENT_TIMESTAMP)
 ON CONFLICT ("resource", "action") DO NOTHING;
 
--- Grant system audit/read to system-admin (no genealogy permissions)
+-- Grant full genealogy & membership permissions to genealogy-admin
 INSERT INTO "role_permissions" ("roleId", "permissionId")
 SELECT r."id", p."id"
 FROM "roles" AS r
 CROSS JOIN "permissions" AS p
-WHERE r."name" = 'system-admin'
-  AND p."resource" = 'audit'
-  AND p."action" = 'read'
-ON CONFLICT DO NOTHING;
-
--- Grant full genealogy & membership permissions to admin and genealogy-admin
-INSERT INTO "role_permissions" ("roleId", "permissionId")
-SELECT r."id", p."id"
-FROM "roles" AS r
-CROSS JOIN "permissions" AS p
-WHERE r."name" IN ('admin', 'genealogy-admin')
-  AND (
-    p."resource" IN ('genealogies', 'persons', 'relationships', 'kinship', 'approvals', 'content', 'memberships', 'notifications', 'chat')
-    OR (p."resource" = 'audit' AND p."action" = 'read')
-  )
+WHERE r."name" = 'genealogy-admin'
+  AND p."resource" IN ('genealogies', 'persons', 'relationships', 'kinship', 'approvals', 'content', 'memberships', 'notifications', 'chat')
 ON CONFLICT DO NOTHING;
 
 -- Grant branch-scoped management permissions to branch-admin
@@ -997,7 +946,6 @@ WHERE r."name" = 'branch-admin'
     OR (p."resource" = 'kinship' AND p."action" = 'read')
     OR (p."resource" = 'approvals' AND p."action" IN ('read', 'create', 'review'))
     OR (p."resource" = 'content' AND p."action" IN ('read', 'manage', 'rsvp'))
-    OR (p."resource" = 'audit' AND p."action" = 'read')
   )
 ON CONFLICT DO NOTHING;
 

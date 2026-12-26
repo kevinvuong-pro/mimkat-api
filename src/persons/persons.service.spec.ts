@@ -1,6 +1,5 @@
 import { NotFoundException, ForbiddenException } from '@nestjs/common';
 
-import { AuditService } from '@/audit/audit.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { PersonsService } from '@/persons/persons.service';
 import { MembershipsService } from '@/memberships/memberships.service';
@@ -11,11 +10,11 @@ describe('PersonsService (Membership-scoped access, no User-Person link)', () =>
     genealogyPerson: { findMany: jest.fn() },
     person: { count: jest.fn(), create: jest.fn(), findMany: jest.fn(), findFirst: jest.fn() },
   };
-  const auditService = { record: jest.fn() };
   const membershipsService = {
     getActiveMembership: jest.fn(),
     canManageAnyInGenealogy: jest.fn(),
     getAccessibleGenealogyIds: jest.fn(),
+    getManagedGenealogyScopes: jest.fn(),
   };
 
   let service: PersonsService;
@@ -24,7 +23,6 @@ describe('PersonsService (Membership-scoped access, no User-Person link)', () =>
     jest.clearAllMocks();
     service = new PersonsService(
       prisma as unknown as PrismaService,
-      auditService as unknown as AuditService,
       membershipsService as unknown as MembershipsService,
     );
   });
@@ -59,10 +57,18 @@ describe('PersonsService (Membership-scoped access, no User-Person link)', () =>
     );
   });
 
-  it('forbids creating a person when user has no approved genealogy memberships', async () => {
-    membershipsService.getAccessibleGenealogyIds.mockResolvedValue([]);
-    await expect(service.create('user-no-clan', { fullName: 'Nguyễn Văn Test' })).rejects.toThrow(
-      ForbiddenException,
-    );
+  it('forbids creating a person when user is not a genealogy or branch admin', async () => {
+    membershipsService.getManagedGenealogyScopes.mockResolvedValue([]);
+    await expect(
+      service.create('user-member-only', { fullName: 'Nguyễn Văn Test' }),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('forbids editing an orphan person not linked to any genealogy', async () => {
+    prisma.person.findFirst.mockResolvedValue({ id: 'orphan-1', fullName: 'Orphan' });
+    prisma.genealogyPerson.findMany.mockResolvedValue([]);
+    await expect(
+      service.update('branch-admin-1', 'orphan-1', { fullName: 'Updated' }),
+    ).rejects.toThrow(ForbiddenException);
   });
 });

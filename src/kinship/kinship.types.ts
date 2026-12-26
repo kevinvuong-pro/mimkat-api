@@ -7,7 +7,6 @@ export type KinshipLineageSide =
   | 'SIBLING'
   | 'UNKNOWN'
   | 'EXTENDED'
-  | 'MATERNAL'
   | 'PATERNAL'
   | 'IN_LAW_PARENTS';
 

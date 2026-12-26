@@ -1,7 +1,6 @@
 import { ConflictException, ForbiddenException } from '@nestjs/common';
 
 import { RbacService } from '@/rbac/rbac.service';
-import { AuditService } from '@/audit/audit.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { MembershipsService } from '@/memberships/memberships.service';
 import { MembershipRole, MembershipStatus } from '@/generated/prisma/client';
@@ -24,7 +23,6 @@ describe('MembershipsService (4-tier RBAC, Join Requests & Scope Isolation)', ()
       findUnique: jest.fn(),
     },
   };
-  const auditService = { record: jest.fn() };
   const rbacService = { isSystemAdmin: jest.fn() };
 
   let service: MembershipsService;
@@ -34,7 +32,6 @@ describe('MembershipsService (4-tier RBAC, Join Requests & Scope Isolation)', ()
     rbacService.isSystemAdmin.mockResolvedValue(false);
     service = new MembershipsService(
       prisma as unknown as PrismaService,
-      auditService as unknown as AuditService,
       rbacService as unknown as RbacService,
     );
   });
@@ -112,7 +109,6 @@ describe('MembershipsService (4-tier RBAC, Join Requests & Scope Isolation)', ()
     });
     expect(res.role).toBe(MembershipRole.MEMBER);
     expect(res.status).toBe(MembershipStatus.PENDING);
-    expect(auditService.record).toHaveBeenCalled();
   });
 
   it('blocks duplicate join request when already PENDING', async () => {

@@ -58,9 +58,7 @@ export class LineageResolver {
     if (first.kind === 'CHILD_TO_PARENT') {
       const parentNode = graph.nodes.get(first.toId);
       const isPaternal = parentNode?.gender === 'MALE' || first.subType?.includes('FATHER');
-      const isMaternal = parentNode?.gender === 'FEMALE' || first.subType?.includes('MOTHER');
       if (isPaternal) return 'PATERNAL';
-      if (isMaternal) return 'MATERNAL';
       return 'EXTENDED';
     }
 
@@ -256,7 +254,7 @@ export class KinshipResolver {
     gender: KinshipGender,
     lineageSide: KinshipLineageSide,
   ) {
-    const side = lineageSide === 'MATERNAL' ? ' ngoại' : lineageSide === 'PATERNAL' ? ' nội' : '';
+    const side = lineageSide === 'PATERNAL' ? ' nội' : '';
     if (delta === 1) {
       return {
         revCall: 'con',
@@ -565,9 +563,7 @@ export class KinshipResolver {
       const side: KinshipLineageSide =
         firstParent?.gender === 'MALE' || path[0].subType?.includes('FATHER')
           ? 'PATERNAL'
-          : firstParent?.gender === 'FEMALE' || path[0].subType?.includes('MOTHER')
-            ? 'MATERNAL'
-            : 'DIRECT';
+          : 'DIRECT';
       const d = this.getDirectAncestorLabel(delta, gA, side);
       return {
         missingData,
@@ -589,7 +585,7 @@ export class KinshipResolver {
       const abs = Math.abs(delta);
       const d = this.getDirectDescendantLabel(abs, gA);
       const firstChild = graph.nodes.get(path[0].toId);
-      const side: KinshipLineageSide = firstChild?.gender === 'MALE' ? 'PATERNAL' : 'MATERNAL';
+      const side: KinshipLineageSide = firstChild?.gender === 'MALE' ? 'PATERNAL' : 'DIRECT';
       const rev = this.getDirectAncestorLabel(abs, gB, side);
       return {
         missingData,
@@ -708,7 +704,7 @@ export class KinshipResolver {
       };
     }
 
-    // 5. Blood Uncle / Aunt (paternal: bác/chú/cô; maternal: cậu/dì)
+    // 5. Blood Uncle / Aunt (paternal: bác/chú/cô only — patrilineal focus)
     if (
       pattern === 'CHILD_TO_PARENT,CHILD_TO_PARENT,PARENT_TO_CHILD' ||
       pattern === 'CHILD_TO_PARENT,SIBLING'
@@ -716,7 +712,6 @@ export class KinshipResolver {
       const parentEdge = path[0];
       const parentNode = graph.nodes.get(parentEdge.toId);
       const isPaternal = parentNode?.gender === 'MALE' || parentEdge.subType?.includes('FATHER');
-      const isMaternal = parentNode?.gender === 'FEMALE' || parentEdge.subType?.includes('MOTHER');
       const isGrandparentPath = pattern === 'CHILD_TO_PARENT,CHILD_TO_PARENT,PARENT_TO_CHILD';
       const cmp = this.seniorityResolver.compareSameGeneration(
         nodeA,
@@ -818,27 +813,9 @@ export class KinshipResolver {
           confidence: hasConflictEdge ? 'CONFLICTED' : 'POSSIBLE',
         };
       }
-
-      if (isMaternal) {
-        const isMale = gA === 'MALE';
-        return {
-          missingData,
-          alternatives,
-          aCallsB: 'cháu',
-          bSelfToA: 'cháu',
-          seniorityB: 'LOWER',
-          relationBOfA: 'cháu',
-          seniorityA: 'HIGHER',
-          confidence: baseConfidence,
-          bCallsA: isMale ? 'cậu' : 'dì',
-          aSelfToB: isMale ? 'cậu' : 'dì',
-          ruleKey: isMale ? 'MATERNAL_UNCLE' : 'MATERNAL_AUNT',
-          relationAOfB: isMale ? 'cậu ruột bên ngoại' : 'dì ruột bên ngoại',
-        };
-      }
     }
 
-    // 5b. Spouses of Uncles / Aunts (bác gái, thím, mợ, dượng)
+    // 5b. Spouses of Uncles / Aunts (bác gái, thím, dượng)
     if (
       pattern === 'CHILD_TO_PARENT,CHILD_TO_PARENT,PARENT_TO_CHILD,MARRIAGE' ||
       pattern === 'CHILD_TO_PARENT,SIBLING,MARRIAGE'
@@ -922,38 +899,6 @@ export class KinshipResolver {
           confidence: baseConfidence,
           ruleKey: 'PATERNAL_UNCLE_IN_LAW',
           relationAOfB: 'dượng (chồng cô bên nội)',
-        };
-      }
-      if (bloodLabel.ruleKey === 'MATERNAL_UNCLE') {
-        return {
-          missingData,
-          bCallsA: 'mợ',
-          aSelfToB: 'mợ',
-          aCallsB: 'cháu',
-          alternatives: [],
-          bSelfToA: 'cháu',
-          seniorityB: 'LOWER',
-          relationBOfA: 'cháu',
-          seniorityA: 'HIGHER',
-          confidence: baseConfidence,
-          ruleKey: 'MATERNAL_AUNT_IN_LAW',
-          relationAOfB: 'mợ (vợ cậu bên ngoại)',
-        };
-      }
-      if (bloodLabel.ruleKey === 'MATERNAL_AUNT') {
-        return {
-          missingData,
-          aCallsB: 'cháu',
-          alternatives: [],
-          bCallsA: 'dượng',
-          bSelfToA: 'cháu',
-          aSelfToB: 'dượng',
-          seniorityB: 'LOWER',
-          relationBOfA: 'cháu',
-          seniorityA: 'HIGHER',
-          confidence: baseConfidence,
-          ruleKey: 'MATERNAL_UNCLE_IN_LAW',
-          relationAOfB: 'dượng (chồng dì bên ngoại)',
         };
       }
     }
@@ -1049,11 +994,7 @@ export class KinshipResolver {
     if (isUpDownCousin) {
       const firstParent = graph.nodes.get(path[0].toId);
       const sideLabel =
-        firstParent?.gender === 'MALE' || path[0].subType?.includes('FATHER')
-          ? 'bên nội'
-          : firstParent?.gender === 'FEMALE' || path[0].subType?.includes('MOTHER')
-            ? 'bên ngoại'
-            : '';
+        firstParent?.gender === 'MALE' || path[0].subType?.includes('FATHER') ? 'bên nội' : '';
       const degreeLabel =
         isUpDownCousin.degree === 1
           ? ''

@@ -94,7 +94,6 @@ Phạm vi của `system-admin` bao gồm:
 
 - Quản trị phân quyền và tài khoản: `roles/*`, `permissions/*`, `users/*`
 - Thông báo và tin nhắn trên hệ thống: `notifications/*`, `chat/*`
-- Xem nhật ký hệ thống (phạm vi quản trị phân quyền): `audit/read`
 - Đặc quyền quản trị RBAC: được phép chỉnh sửa các vai trò hệ thống khác (ngoài
   `system-admin`), tạo/sửa/xóa mọi vai trò và gán bất kỳ vai trò nào cho người
   dùng.
@@ -104,12 +103,12 @@ Phạm vi của `system-admin` bao gồm:
 
 Ngoài RBAC động toàn cục (`roles`, `permissions`, `user_roles`, `role_permissions`), hệ thống sử dụng bảng `genealogy_memberships` để kiểm soát chặt chẽ 4 cấp quyền nghiệp vụ:
 
-1. `system-admin` (Quản trị viên hệ thống): quản trị nền tảng (`roles/*`, `permissions/*`, `users/*`, `notifications/*`, `chat/*`, `audit/read`), **không can thiệp dữ liệu chi tiết bên trong gia phả**.
+1. `system-admin` (Quản trị viên hệ thống): quản trị nền tảng (`roles/*`, `permissions/*`, `users/*`, `notifications/*`, `chat/*`), **không can thiệp dữ liệu chi tiết bên trong gia phả**.
 2. `genealogy-admin` (`GENEALOGY_ADMIN`): quản trị toàn bộ dữ liệu, chi họ, xét duyệt thành viên và phân quyền trong dòng họ được giao.
 3. `branch-admin` (`BRANCH_ADMIN`): quản lý thành viên và dữ liệu trong phạm vi chi họ được giao.
 4. `user` (`MEMBER`): tài khoản mới đăng ký mặc định có role `user`, **chưa thuộc dòng họ nào**. Chỉ sau khi gửi yêu cầu tham gia (`POST /memberships/request`) và được quản trị viên duyệt (`APPROVED`), tài khoản mới xem được cây gia phả họ nội và dữ liệu thuộc phạm vi gia tộc tương ứng.
 
-Tài khoản `User` hoàn toàn **tách biệt với `Person`** (đã gỡ bỏ `user_persons` và `person_identity_links`). Mọi yêu cầu chỉnh sửa dữ liệu cá nhân/gia phả đi qua quy trình `approvals` để quản trị viên xét duyệt và ghi nhận vào `audit_logs`.
+Tài khoản `User` hoàn toàn **tách biệt với `Person`** (đã gỡ bỏ `user_persons` và `person_identity_links`). Mọi yêu cầu chỉnh sửa dữ liệu cá nhân/gia phả đi qua quy trình `approvals` để quản trị viên xét duyệt và lưu lịch sử trong `approval_history`.
 
 **admin (Quản trị viên gia phả)**
 
@@ -434,8 +433,7 @@ Hiện tại, RBAC (`RbacGuard` / `@RequirePermission`) đã được áp dụng
 endpoint quản trị `/admin/rbac/*`, các endpoint thông báo `/notifications/*`,
 `/admin/notifications`, toàn bộ module chat `/chat/*` (cả REST và Socket.IO),
 và toàn bộ các module gia phả (`/genealogies/*`, `/persons/*`,
-`/relationships/*`, `/tree/*`, `/kinship/*`, `/approvals/*`, `/content/*`,
-`/audit-logs/*`).
+`/relationships/*`, `/tree/*`, `/kinship/*`, `/approvals/*`, `/content/*`).
 Các endpoint xác thực và hồ sơ tài khoản cá nhân (`/auth/*`, `/verification/*`,
 `/users/*`) vẫn sử dụng `JwtAuthGuard` hoặc `@Public()` theo phạm vi của người
 dùng hiện tại.

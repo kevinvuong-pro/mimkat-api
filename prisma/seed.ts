@@ -58,8 +58,6 @@ function makeDirectPrivateKey(userA: string, userB: string): string {
 
 const DEFAULT_SEED_PASSWORD = 'Password123!';
 
-const ROLE_GUEST_EMPTY = 'Tài khoản khách (chưa cấp quyền)';
-
 const SYSTEM_ROLES = [
   {
     isSystem: true,
@@ -67,13 +65,6 @@ const SYSTEM_ROLES = [
     id: '00000000-0000-4000-8000-000000000001',
     description:
       'Quản trị viên hệ thống: quản lý tài khoản, vai trò, danh mục quyền, thông báo hệ thống, nhóm trò chuyện và nhật ký hệ thống (không can thiệp dữ liệu gia phả)',
-  },
-  {
-    name: 'admin',
-    isSystem: true,
-    id: '00000000-0000-4000-8000-000000000002',
-    description:
-      'Quản trị viên gia phả: quản lý toàn diện các sổ gia phả, phê duyệt đề xuất, tư liệu sự kiện, tin nhắn, thông báo và phân quyền thành viên',
   },
   {
     name: 'user',
@@ -95,78 +86,6 @@ const SYSTEM_ROLES = [
     id: '00000000-0000-4000-8000-000000000006',
     description:
       'Quản trị viên chi họ: quản lý thành viên, dữ liệu và phê duyệt đề xuất trong phạm vi chi họ được giao',
-  },
-  {
-    isSystem: true,
-    name: 'genealogy-admin',
-    id: '00000000-0000-4000-8000-000000000005',
-    description:
-      'Quản trị viên dòng họ: quản lý toàn bộ dữ liệu, chi họ, phê duyệt thành viên và đề xuất thuộc dòng họ được giao',
-  },
-  {
-    isSystem: true,
-    name: 'branch-admin',
-    id: '00000000-0000-4000-8000-000000000006',
-    description:
-      'Quản trị viên chi họ: quản lý thành viên, dữ liệu và phê duyệt đề xuất trong phạm vi chi họ được giao',
-  },
-] as const;
-
-const CUSTOM_ROLES = [
-  {
-    name: 'Biên tập viên gia phả',
-    id: '00000000-0000-4000-8000-000000000004',
-    description:
-      'Biên soạn sổ gia phả, chi nhánh, hồ sơ tộc nhân, quan hệ huyết thống – hôn nhân, quy tắc xưng hô và tư liệu dòng họ',
-  },
-  {
-    name: 'Hội đồng phê duyệt gia tộc',
-    description:
-      'Thẩm định, phê duyệt hoặc từ chối các đề xuất chỉnh sửa phả hệ, đối chiếu danh tính và kiểm tra lịch sử thay đổi',
-  },
-  {
-    name: 'Trưởng chi / Quản lý nhánh',
-    description:
-      'Cập nhật hồ sơ tộc nhân, quan hệ gia đình trong chi nhánh, tổ chức nhóm trò chuyện chi phái và gửi thông báo việc họ',
-  },
-  {
-    name: 'Quản lý tư liệu & sự kiện dòng họ',
-    description:
-      'Số hóa sắc phong, gia phả cổ, quản lý bộ sưu tập hình ảnh, mốc lịch sử, lịch giỗ tổ và gửi thông báo sự kiện',
-  },
-  {
-    name: 'Cố vấn phả học & quy tắc xưng hô',
-    description:
-      'Tra cứu phả hệ và thiết lập bộ quy tắc xưng hô vùng miền hoặc quy ước riêng cho từng dòng họ',
-  },
-  {
-    name: 'Điều phối nhóm trò chuyện',
-    description:
-      'Tạo và quản lý các phòng trò chuyện trực tuyến của dòng họ, chi nhánh và ban liên lạc',
-  },
-  {
-    name: 'Phụ trách thông báo dòng họ',
-    description:
-      'Soạn và phát thông báo lịch giỗ tổ, họp họ, tin tức quan trọng tới các thành viên',
-  },
-  {
-    name: 'Giám sát nhật ký & phân quyền',
-    description:
-      'Xem danh sách người dùng, vai trò, danh mục quyền và đối soát nhật ký lịch sử thay đổi (chỉ xem)',
-  },
-  {
-    name: 'Thành viên chỉ xem tin nhắn',
-    description: 'Theo dõi các cuộc hội thoại và thông báo trong dòng họ nhưng không gửi tin nhắn',
-  },
-  {
-    name: 'Khách tham quan gia phả',
-    description:
-      'Chỉ xem thông tin gia phả, phả đồ, vai vế và sự kiện công khai; không chỉnh sửa hay nhắn tin',
-  },
-  {
-    name: ROLE_GUEST_EMPTY,
-    description:
-      'Vai trò tối thiểu chưa được gán quyền hạn nào (dùng kiểm thử giới hạn phân quyền)',
   },
 ] as const;
 
@@ -393,14 +312,6 @@ const SYSTEM_PERMISSIONS = [
     description: 'Đăng ký xác nhận tham dự giỗ tổ và sự kiện dòng họ',
   },
 
-  // Nhật ký lịch sử thay đổi (Audit)
-  {
-    action: 'read',
-    resource: 'audit',
-    id: '00000000-0000-4000-8000-000000000a01',
-    description: 'Xem nhật ký lịch sử thay đổi theo phạm vi phân quyền',
-  },
-
   // Thành viên & Yêu cầu tham gia gia tộc (Memberships)
   {
     action: 'read',
@@ -429,51 +340,6 @@ const SYSTEM_PERMISSIONS = [
 ] as const;
 
 const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
-  [ROLE_GUEST_EMPTY]: [],
-  'Thành viên chỉ xem tin nhắn': ['chat/read', 'notifications/read'],
-  'Điều phối nhóm trò chuyện': [
-    'chat/read',
-    'chat/send',
-    'chat/manage_groups',
-    'notifications/read',
-    'notifications/manage_devices',
-  ],
-  'Giám sát nhật ký & phân quyền': [
-    'roles/read',
-    'permissions/read',
-    'users/read',
-    'genealogies/read',
-    'audit/read',
-    'notifications/read',
-  ],
-  'Khách tham quan gia phả': [
-    'genealogies/read',
-    'persons/read',
-    'relationships/read',
-    'kinship/read',
-    'content/read',
-    'notifications/read',
-  ],
-  'Phụ trách thông báo dòng họ': [
-    'users/read',
-    'notifications/read',
-    'notifications/manage_devices',
-    'notifications/create',
-    'chat/read',
-    'chat/send',
-  ],
-  'Cố vấn phả học & quy tắc xưng hô': [
-    'notifications/read',
-    'notifications/manage_devices',
-    'chat/read',
-    'chat/send',
-    'genealogies/read',
-    'persons/read',
-    'relationships/read',
-    'kinship/read',
-    'kinship/manage_rules',
-    'content/read',
-  ],
   user: [
     'notifications/read',
     'notifications/manage_devices',
@@ -487,20 +353,6 @@ const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
     'approvals/read',
     'approvals/create',
     'content/read',
-    'content/rsvp',
-  ],
-  'Quản lý tư liệu & sự kiện dòng họ': [
-    'notifications/read',
-    'notifications/manage_devices',
-    'notifications/create',
-    'chat/read',
-    'chat/send',
-    'memberships/request',
-    'genealogies/read',
-    'persons/read',
-    'kinship/read',
-    'content/read',
-    'content/manage',
     'content/rsvp',
   ],
   // Quản trị viên hệ thống: chỉ quản trị nền tảng + tin nhắn + thông báo + nhật ký hệ thống, KHÔNG có bất kỳ quyền gia phả nào
@@ -519,69 +371,6 @@ const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
     'chat/read',
     'chat/send',
     'chat/manage_groups',
-    'audit/read',
-  ],
-  'Hội đồng phê duyệt gia tộc': [
-    'notifications/read',
-    'notifications/manage_devices',
-    'notifications/create',
-    'chat/read',
-    'chat/send',
-    'genealogies/read',
-    'persons/read',
-    'relationships/read',
-    'kinship/read',
-    'approvals/read',
-    'approvals/create',
-    'approvals/review',
-    'content/read',
-    'content/rsvp',
-    'audit/read',
-  ],
-  'Trưởng chi / Quản lý nhánh': [
-    'notifications/read',
-    'notifications/manage_devices',
-    'notifications/create',
-    'chat/read',
-    'chat/send',
-    'chat/manage_groups',
-    'genealogies/read',
-    'genealogies/update',
-    'persons/read',
-    'persons/create',
-    'persons/update',
-    'relationships/read',
-    'relationships/create',
-    'relationships/update',
-    'kinship/read',
-    'approvals/read',
-    'approvals/create',
-    'content/read',
-    'content/manage',
-    'content/rsvp',
-  ],
-  'Biên tập viên gia phả': [
-    'notifications/read',
-    'notifications/manage_devices',
-    'chat/read',
-    'chat/send',
-    'genealogies/read',
-    'genealogies/create',
-    'genealogies/update',
-    'persons/read',
-    'persons/create',
-    'persons/update',
-    'relationships/read',
-    'relationships/create',
-    'relationships/update',
-    'relationships/delete',
-    'kinship/read',
-    'kinship/manage_rules',
-    'approvals/read',
-    'approvals/create',
-    'content/read',
-    'content/manage',
-    'content/rsvp',
   ],
   'branch-admin': [
     'notifications/read',
@@ -606,7 +395,6 @@ const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
     'content/read',
     'content/manage',
     'content/rsvp',
-    'audit/read',
   ],
   'genealogy-admin': [
     'notifications/read',
@@ -639,48 +427,6 @@ const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
     'content/read',
     'content/manage',
     'content/rsvp',
-    'audit/read',
-  ],
-  admin: [
-    'roles/read',
-    'roles/create',
-    'roles/update',
-    'roles/delete',
-    'permissions/read',
-    'permissions/manage',
-    'users/read',
-    'users/assign_roles',
-    'notifications/read',
-    'notifications/manage_devices',
-    'notifications/create',
-    'chat/read',
-    'chat/send',
-    'chat/manage_groups',
-    'genealogies/read',
-    'genealogies/create',
-    'genealogies/update',
-    'genealogies/delete',
-    'persons/read',
-    'persons/create',
-    'persons/update',
-    'persons/delete',
-    'relationships/read',
-    'relationships/create',
-    'relationships/update',
-    'relationships/delete',
-    'kinship/read',
-    'kinship/manage_rules',
-    'approvals/read',
-    'approvals/create',
-    'approvals/review',
-    'content/read',
-    'content/manage',
-    'content/rsvp',
-    'audit/read',
-    'memberships/read',
-    'memberships/request',
-    'memberships/review',
-    'memberships/manage',
   ],
 };
 
@@ -799,21 +545,21 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
     },
     {
       key: 'u07',
+      roles: ['user'],
       username: 'namdang',
       fullName: 'Đặng Hải Nam',
       phoneNumber: '+84912000107',
       avatar: avatarUrl('namdang'),
       email: 'nam.dang@gia-pha.dev',
-      roles: ['Giám sát nhật ký & phân quyền'],
     },
     {
       key: 'u08',
+      roles: ['user'],
       username: 'vybui',
       fullName: 'Bùi Thảo Vy',
       avatar: avatarUrl('vybui'),
       email: 'vy.bui@gia-pha.dev',
       phoneNumber: '+84912000108',
-      roles: ['Điều phối nhóm trò chuyện', 'user'],
     },
 
     // --- Thành viên dòng họ đã xác thực ---
@@ -945,21 +691,21 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
     },
     {
       key: 'u23',
+      roles: ['user'],
       username: 'baole',
       fullName: 'Lê Gia Bảo',
       avatar: avatarUrl('baole'),
       email: 'bao.le@gia-pha.dev',
       phoneNumber: '+84912000123',
-      roles: ['Khách tham quan gia phả'],
     },
     {
       key: 'u24',
+      roles: ['user'],
       username: 'huongdoan',
       fullName: 'Đoàn Thu Hương',
       phoneNumber: '+84912000124',
       avatar: avatarUrl('huongdoan'),
       email: 'huong.doan@gia-pha.dev',
-      roles: ['Khách tham quan gia phả'],
     },
 
     // --- Tài khoản đăng nhập qua Google OAuth (password: null) ---
@@ -998,6 +744,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
     },
     {
       key: 'u28',
+      roles: ['user'],
       hasPassword: false,
       username: 'thanhhahoang',
       fullName: 'Hoàng Thanh Hà',
@@ -1005,12 +752,12 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       avatar: avatarUrl('thanhhahoang'),
       email: 'google.only4@gia-pha.dev',
       googleId: '100000000000000000104',
-      roles: ['Phụ trách thông báo dòng họ'],
     },
 
     // --- Tài khoản kết hợp Mật khẩu + Google ---
     {
       key: 'u29',
+      roles: ['user'],
       hasPassword: true,
       username: 'hoangquanpham',
       fullName: 'Phạm Hoàng Quân',
@@ -1018,16 +765,15 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       avatar: avatarUrl('hybriduser1'),
       email: 'hybrid.user1@gia-pha.dev',
       googleId: '100000000000000000201',
-      roles: ['user', 'Điều phối nhóm trò chuyện'],
     },
     {
       key: 'u30',
       hasPassword: true,
       username: 'ngochanvu',
       fullName: 'Vũ Ngọc Hân',
+      roles: ['branch-admin'],
       phoneNumber: '+84912000130',
       avatar: avatarUrl('hybriduser2'),
-      roles: ['Biên tập viên gia phả'],
       email: 'hybrid.user2@gia-pha.dev',
       googleId: '100000000000000000202',
     },
@@ -1035,21 +781,21 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
     // --- Thành viên chỉ xem tin nhắn (không gửi tin nhắn) ---
     {
       key: 'u31',
+      roles: ['user'],
       phoneNumber: null,
       fullName: 'Trần Văn Điền',
       username: 'chatobserver1',
       email: 'observer1@gia-pha.dev',
       avatar: avatarUrl('chatobserver1'),
-      roles: ['Thành viên chỉ xem tin nhắn'],
     },
     {
       key: 'u32',
+      roles: ['user'],
       phoneNumber: null,
       fullName: 'Lê Thị Hiền',
       username: 'chatobserver2',
       email: 'observer2@gia-pha.dev',
       avatar: avatarUrl('chatobserver2'),
-      roles: ['Thành viên chỉ xem tin nhắn'],
     },
 
     // --- Tài khoản chưa xác thực email (token còn hiệu lực) ---
@@ -1143,8 +889,8 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       isActive: false,
       phoneNumber: null,
       username: 'tamkhoa2',
+      roles: ['branch-admin'],
       fullName: 'Trần Thị Tạm Ngưng',
-      roles: ['Biên tập viên gia phả'],
       email: 'inactive.user2@gia-pha.dev',
     },
 
@@ -1159,9 +905,9 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       fullName: 'Người Dùng Chưa Phân Quyền',
     },
     {
+      roles: [],
       key: 'u42',
       phoneNumber: null,
-      roles: [ROLE_GUEST_EMPTY],
       username: 'khachtrainghiem',
       fullName: 'Khách Trải Nghiệm',
       avatar: avatarUrl('guestuser'),
@@ -1259,19 +1005,19 @@ const DEVICE_PRESETS = [
 
 const SAMPLE_CHAT_MESSAGES = [
   'Kính chào cô chú anh chị trong ban liên lạc, hôm nay tiến độ số hóa sổ phả tới đâu rồi ạ?',
-  'Mình vừa bổ sung xong bản chụp gia phả cổ Chi Trưởng và đối chiếu năm sinh Âm lịch các cụ đời thứ 3.',
+  'Mình vừa bổ sung xong bản chụp gia phả cổ Chi 1 và đối chiếu năm sinh Âm lịch các cụ đời thứ 3.',
   'Con cháu các nhánh vừa kiểm tra tính năng tra cứu vai vế xưng hô Bắc – Trung – Nam, hiển thị rất rõ ràng!',
-  'Nhờ Hội đồng phê duyệt xem giúp đề xuất cập nhật thứ tự sinh cho hai anh em ở Chi Trưởng nhé.',
+  'Nhờ Hội đồng phê duyệt xem giúp đề xuất cập nhật thứ tự sinh cho hai anh em ở Chi 1 nhé.',
   'Năm nay lễ Giỗ Tổ ngày 15 tháng 8 Âm lịch dự kiến tập trung tại Từ đường lúc 08:00 sáng phải không ạ?',
   'Đúng rồi bác ơi, Ban tổ chức đã gửi thông báo đẩy tới các gia đình để mọi người đăng ký tham dự sớm.',
   'Gia đình cháu ở Hà Nội đăng ký về quê Nam Định từ chiều hôm trước để phụ dọn dẹp nhà thờ Tổ ạ.',
   'Tuyệt quá, nhớ nhắc các em bật thông báo trên điện thoại để nhận lịch họp họ chi tiết nhé!',
-  'Mình vừa tạo thêm phòng trò chuyện riêng cho Chi Thứ để bà con tiện trao đổi việc mừng thọ đầu xuân.',
+  'Mình vừa tạo thêm phòng trò chuyện riêng cho Chi 2 để bà con tiện trao đổi việc mừng thọ đầu xuân.',
   'Đã kiểm tra phân quyền mới: Quản trị viên hệ thống chỉ quản lý tài khoản và phân quyền nền tảng, không can thiệp vào dữ liệu gia phả riêng của các dòng họ.',
   'Mình vừa gửi thông báo nhắc lịch họp mặt đầu xuân tới toàn thể thành viên, mọi người kiểm tra hộp thư thông báo nhé.',
   'Cháu nhận được thông báo ngay trên điện thoại rồi ạ, bấm vào là mở thẳng trang sự kiện dòng họ luôn 👍',
-  'Các bác bên họ Trần ở Huế cũng đã hoàn thiện phần liên kết gia phả bên ngoại qua hồ sơ cụ bà Trần Thị Lan.',
-  'Cảm ơn Ban biên tập, nhờ vậy con cháu tra cứu quan hệ Nội – Ngoại và thông gia rất mạch lạc.',
+  'Ban biên tập đã hoàn thiện cập nhật thông tin các đời họ nội qua hồ sơ ông Nguyễn Văn Minh.',
+  'Cảm ơn Ban biên tập, nhờ vậy con cháu tra cứu quan hệ dòng họ nội rất mạch lạc.',
   'Đây là tin nhắn tổng hợp nội dung dài để kiểm thử hiển thị tóm tắt danh sách hội thoại và thông báo đẩy trên cả trình duyệt máy tính lẫn điện thoại: khi thành viên ngoại tuyến, hệ thống tự động rút gọn nội dung dài quá giới hạn để thông báo luôn gọn gàng, dễ đọc.',
   'Mọi người lưu ý khi thấy hai hồ sơ trùng họ tên thì gửi yêu cầu đối chiếu chứ không tự ý gộp nhé!',
   'Chốt lịch họp Ban biên tập gia phả vào 20:00 tối thứ Bảy tuần này qua nhóm trò chuyện trực tuyến.',
@@ -1424,30 +1170,9 @@ async function main() {
       });
     }
 
-    for (const role of CUSTOM_ROLES) {
-      const id = 'id' in role && role.id ? role.id : seedUuid('role', role.name);
-      roleIdByName.set(role.name, id);
-      allSeededRoleIds.push(id);
-      await prisma.role.upsert({
-        where: { id },
-        update: {
-          isSystem: false,
-          name: role.name,
-          description: role.description,
-        },
-        create: {
-          id,
-          isSystem: false,
-          name: role.name,
-          description: role.description,
-        },
-      });
-    }
-
-    // Remove obsolete non-system roles from older English seeds
+    // Remove obsolete non-system roles and deprecated legacy admin role
     await prisma.role.deleteMany({
       where: {
-        isSystem: false,
         id: { notIn: allSeededRoleIds },
       },
     });
@@ -1575,12 +1300,7 @@ async function main() {
       });
 
       userIdByEmail.set(spec.email, userId);
-      if (
-        isActive &&
-        isEmailVerified &&
-        spec.roles.length > 0 &&
-        !spec.roles.includes(ROLE_GUEST_EMPTY)
-      ) {
+      if (isActive && isEmailVerified && spec.roles.length > 0) {
         activeVerifiedUserIds.push(userId);
       }
 
@@ -1600,77 +1320,6 @@ async function main() {
       where: { userId: { in: allSeededUserIds } },
     });
     await prisma.userRole.createMany({ data: userRoleRows, skipDuplicates: true });
-
-    // Seed system-level RBAC audit logs so system-admin sees platform audit history
-    const systemAuditSpecs = [
-      {
-        actorId: kevinId,
-        entityType: 'Role',
-        action: 'SEED_INIT',
-        createdAt: daysAgo(30),
-        id: seedUuid('sys-audit', 'rbac-init'),
-        entityId: roleIdByName.get('system-admin')!,
-        reason: 'Khởi tạo danh mục vai trò và quyền hạn hệ thống bằng tiếng Việt',
-        afterData: {
-          name: 'system-admin',
-          description: 'Quản trị viên hệ thống độc lập với dữ liệu gia phả',
-        },
-      },
-      {
-        entityId: heyId,
-        actorId: kevinId,
-        action: 'ASSIGN_ROLES',
-        createdAt: daysAgo(28),
-        entityType: 'UserRole',
-        afterData: { roles: ['admin'] },
-        beforeData: { roles: ['user'] },
-        id: seedUuid('sys-audit', 'assign-admin'),
-        reason: 'Bổ nhiệm tài khoản Quản trị viên gia phả phụ trách các dòng họ',
-      },
-      {
-        action: 'CREATE',
-        actorId: kevinId,
-        entityType: 'Role',
-        createdAt: daysAgo(26),
-        id: seedUuid('sys-audit', 'create-council'),
-        entityId: roleIdByName.get('Hội đồng phê duyệt gia tộc')!,
-        reason: 'Thiết lập vai trò Hội đồng phê duyệt gia tộc cho ban thẩm định phả hệ',
-        afterData: {
-          name: 'Hội đồng phê duyệt gia tộc',
-          description: 'Thẩm định, phê duyệt hoặc từ chối các đề xuất chỉnh sửa phả hệ',
-        },
-      },
-    ];
-
-    for (const log of systemAuditSpecs) {
-      await prisma.auditLog.upsert({
-        where: { id: log.id },
-        update: {
-          source: 'SEED',
-          genealogyId: null,
-          action: log.action,
-          reason: log.reason,
-          actorId: log.actorId,
-          entityId: log.entityId,
-          afterData: log.afterData,
-          entityType: log.entityType,
-          beforeData: 'beforeData' in log ? log.beforeData : undefined,
-        },
-        create: {
-          id: log.id,
-          source: 'SEED',
-          genealogyId: null,
-          action: log.action,
-          reason: log.reason,
-          actorId: log.actorId,
-          entityId: log.entityId,
-          afterData: log.afterData,
-          createdAt: log.createdAt,
-          entityType: log.entityType,
-          beforeData: 'beforeData' in log ? log.beforeData : undefined,
-        },
-      });
-    }
 
     const minhId = userIdByEmail.get('minh.nguyen@gia-pha.dev')!;
     const linhId = userIdByEmail.get('linh.tran@gia-pha.dev')!;
@@ -2162,7 +1811,7 @@ async function main() {
         endMinutesAgo: 15,
         createdById: anhId,
         key: 'grp-chi-truong',
-        title: 'Chi Trưởng — Việc họ & Mừng thọ',
+        title: 'Chi 1 — Việc họ & Mừng thọ',
         id: seedUuid('conversation', 'grp-product-design'),
         memberIds: [heyId, linhId, anhId, thaoId, vyId, allChatUsers[12], allChatUsers[13]],
       },

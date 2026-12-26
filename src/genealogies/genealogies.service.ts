@@ -20,7 +20,6 @@ import {
   AddGenealogyPersonDto,
 } from '@/genealogies/dto/genealogy.dto';
 import { RbacService } from '@/rbac/rbac.service';
-import { AuditService } from '@/audit/audit.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { MembershipsService } from '@/memberships/memberships.service';
 import { createPaginatedData, type PaginationParams } from '@/common/utils/pagination.util';
@@ -30,7 +29,6 @@ import { isVisibilityAllowed, sanitizeLivingPerson } from '@/common/utils/geneal
 export class GenealogiesService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly auditService: AuditService,
     private readonly rbacService: RbacService,
     private readonly membershipsService: MembershipsService,
   ) {}
@@ -72,18 +70,6 @@ export class GenealogiesService {
         },
       });
       await this.membershipsService.syncUserRolesFromMemberships(tx, userId, userId);
-
-      await this.auditService.record(
-        {
-          actorId: userId,
-          action: 'CREATE',
-          afterData: genealogy,
-          entityId: genealogy.id,
-          entityType: 'Genealogy',
-          genealogyId: genealogy.id,
-        },
-        tx,
-      );
 
       return genealogy;
     });
@@ -183,18 +169,6 @@ export class GenealogiesService {
 
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.genealogy.update({ data: dto, where: { id: genealogyId } });
-      await this.auditService.record(
-        {
-          genealogyId,
-          actorId: userId,
-          action: 'UPDATE',
-          afterData: updated,
-          beforeData: existing,
-          entityId: genealogyId,
-          entityType: 'Genealogy',
-        },
-        tx,
-      );
       return updated;
     });
   }
@@ -231,17 +205,6 @@ export class GenealogiesService {
           parentBranchId: dto.parentBranchId ?? null,
         },
       });
-      await this.auditService.record(
-        {
-          genealogyId,
-          actorId: userId,
-          action: 'CREATE',
-          afterData: branch,
-          entityId: branch.id,
-          entityType: 'Branch',
-        },
-        tx,
-      );
       return branch;
     });
   }
@@ -282,18 +245,6 @@ export class GenealogiesService {
         data: dto,
         where: { id: branchId },
       });
-      await this.auditService.record(
-        {
-          genealogyId,
-          actorId: userId,
-          action: 'UPDATE',
-          afterData: updated,
-          entityId: branchId,
-          beforeData: existing,
-          entityType: 'Branch',
-        },
-        tx,
-      );
       return updated;
     });
   }
@@ -307,22 +258,10 @@ export class GenealogiesService {
     if (!existing) throw new NotFoundException('Branch not found');
 
     return this.prisma.$transaction(async (tx) => {
-      const deleted = await tx.branch.update({
+      await tx.branch.update({
         where: { id: branchId },
         data: { deletedAt: new Date() },
       });
-      await this.auditService.record(
-        {
-          genealogyId,
-          actorId: userId,
-          action: 'DELETE',
-          afterData: deleted,
-          entityId: branchId,
-          beforeData: existing,
-          entityType: 'Branch',
-        },
-        tx,
-      );
       return { id: branchId, deleted: true };
     });
   }
@@ -372,10 +311,6 @@ export class GenealogiesService {
       }
     }
 
-    const existing = await this.prisma.genealogyPerson.findUnique({
-      where: { genealogyId_personId: { genealogyId, personId: dto.personId } },
-    });
-
     return this.prisma.$transaction(async (tx) => {
       const record = await tx.genealogyPerson.upsert({
         where: { genealogyId_personId: { genealogyId, personId: dto.personId } },
@@ -413,18 +348,6 @@ export class GenealogiesService {
             : {}),
         },
       });
-      await this.auditService.record(
-        {
-          genealogyId,
-          actorId: userId,
-          action: 'UPSERT',
-          afterData: record,
-          entityId: record.id,
-          entityType: 'GenealogyPerson',
-          beforeData: existing ? existing : null,
-        },
-        tx,
-      );
       return record;
     });
   }
@@ -438,22 +361,10 @@ export class GenealogiesService {
     await this.membershipsService.assertCanManageBranch(userId, genealogyId, existing.branchId);
 
     return this.prisma.$transaction(async (tx) => {
-      const removed = await tx.genealogyPerson.update({
+      await tx.genealogyPerson.update({
         where: { id: existing.id },
         data: { deletedAt: new Date() },
       });
-      await this.auditService.record(
-        {
-          genealogyId,
-          actorId: userId,
-          action: 'DELETE',
-          afterData: removed,
-          beforeData: existing,
-          entityId: existing.id,
-          entityType: 'GenealogyPerson',
-        },
-        tx,
-      );
       return { personId, removed: true };
     });
   }

@@ -11,7 +11,6 @@ import { ChatModule } from '@/chat/chat.module';
 import { RbacModule } from '@/rbac/rbac.module';
 import { TreeModule } from '@/tree/tree.module';
 import { AppController } from '@/app.controller';
-import { AuditModule } from '@/audit/audit.module';
 import { RedisModule } from '@/redis/redis.module';
 import { TasksModule } from '@/tasks/tasks.module';
 import { UsersModule } from '@/users/users.module';
@@ -70,7 +69,6 @@ import { ImageProcessingModule } from '@/image-processing/image-processing.modul
     VerificationModule,
     NotificationsModule,
     ImageProcessingModule,
-    AuditModule,
     MembershipsModule,
     ApprovalsModule,
     PersonsModule,
