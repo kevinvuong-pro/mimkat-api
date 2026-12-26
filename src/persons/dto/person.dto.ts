@@ -3,6 +3,7 @@ import {
   Min,
   IsInt,
   IsEnum,
+  IsUUID,
   IsString,
   IsBoolean,
   MaxLength,
@@ -137,6 +138,14 @@ export class CreatePersonDto {
   @IsOptional()
   @IsString()
   notes?: string;
+
+  @IsOptional()
+  @IsUUID('4')
+  genealogyId?: string;
+
+  @IsOptional()
+  @IsUUID('4')
+  branchId?: string;
 }
 
 export class UpdatePersonDto {

@@ -71,4 +71,26 @@ describe('PersonsService (Membership-scoped access, no User-Person link)', () =>
       service.update('branch-admin-1', 'orphan-1', { fullName: 'Updated' }),
     ).rejects.toThrow(ForbiddenException);
   });
+
+  it('creates both Person and GenealogyPerson in one transaction so new records appear in list', async () => {
+    const tx = {
+      person: { create: jest.fn().mockResolvedValue({ id: 'p-new', fullName: 'Nguyễn Văn Mới' }) },
+      genealogyPerson: { create: jest.fn().mockResolvedValue({ id: 'gp-new' }) },
+    };
+    prisma.$transaction.mockImplementation((cb: (t: typeof tx) => unknown) => cb(tx));
+    membershipsService.getManagedGenealogyScopes.mockResolvedValue([
+      { id: 'm-1', genealogyId: 'g-1', role: 'GENEALOGY_ADMIN', branchId: null },
+    ]);
+
+    const res = await service.create('admin-1', { fullName: 'Nguyễn Văn Mới' });
+    expect(res.id).toBe('p-new');
+    expect(tx.person.create).toHaveBeenCalledTimes(1);
+    expect(tx.genealogyPerson.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        personId: 'p-new',
+        genealogyId: 'g-1',
+        branchId: null,
+      }),
+    });
+  });
 });

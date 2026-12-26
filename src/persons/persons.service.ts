@@ -1,4 +1,9 @@
-import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  ForbiddenException,
+  BadRequestException,
+} from '@nestjs/common';
 
 import {
   Prisma,
@@ -27,10 +32,54 @@ export class PersonsService {
       );
     }
 
+    const { genealogyId: rawGenealogyId, branchId: rawBranchId, ...personData } = dto;
+    let targetScope = managedScopes.find((s) => s.genealogyId === rawGenealogyId);
+    if (rawGenealogyId) {
+      if (!targetScope) {
+        throw new ForbiddenException('Bạn không có quyền thêm hồ sơ vào dòng họ này');
+      }
+    } else if (managedScopes.length === 1) {
+      targetScope = managedScopes[0];
+    } else {
+      throw new BadRequestException('Vui lòng chọn dòng họ để gắn hồ sơ cá nhân');
+    }
+
+    let resolvedBranchId: null | string = rawBranchId ?? null;
+    if (targetScope.role === MembershipRole.BRANCH_ADMIN) {
+      if (!targetScope.branchId) {
+        throw new ForbiddenException('Tài khoản quản trị chi họ chưa được gán chi họ cụ thể');
+      }
+      if (resolvedBranchId && resolvedBranchId !== targetScope.branchId) {
+        throw new ForbiddenException(
+          'Quản trị viên chi họ chỉ được thêm hồ sơ vào chi họ được giao',
+        );
+      }
+      resolvedBranchId = targetScope.branchId;
+    }
+
+    if (resolvedBranchId) {
+      const validBranch = await this.prisma.branch.findFirst({
+        select: { id: true },
+        where: { deletedAt: null, id: resolvedBranchId, genealogyId: targetScope.genealogyId },
+      });
+      if (!validBranch) {
+        throw new BadRequestException('Chi họ không thuộc dòng họ đã chọn');
+      }
+    }
+
     return this.prisma.$transaction(async (tx) => {
       const person = await tx.person.create({
         data: {
-          ...dto,
+          ...personData,
+          verificationStatus: VerificationStatus.CONFIRMED,
+        },
+      });
+
+      await tx.genealogyPerson.create({
+        data: {
+          personId: person.id,
+          branchId: resolvedBranchId,
+          genealogyId: targetScope.genealogyId,
           verificationStatus: VerificationStatus.CONFIRMED,
         },
       });
