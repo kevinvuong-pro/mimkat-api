@@ -8,7 +8,7 @@ describe('RbacService', () => {
   const prisma = {
     $transaction: jest.fn(),
     auditLog: { create: jest.fn() },
-    userPerson: { count: jest.fn() },
+    genealogyMembership: { count: jest.fn() },
     user: { count: jest.fn(), findMany: jest.fn(), findUnique: jest.fn() },
     rolePermission: { findMany: jest.fn(), findFirst: jest.fn(), deleteMany: jest.fn() },
     permission: { count: jest.fn(), create: jest.fn(), findMany: jest.fn(), findUnique: jest.fn() },
@@ -53,7 +53,7 @@ describe('RbacService', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
     prisma.$transaction.mockImplementation((operation) => operation(prisma));
-    prisma.userPerson.count.mockResolvedValue(0);
+    prisma.genealogyMembership.count.mockResolvedValue(0);
     const module: TestingModule = await Test.createTestingModule({
       providers: [RbacService, { useValue: prisma, provide: PrismaService }],
     }).compile();
@@ -66,7 +66,7 @@ describe('RbacService', () => {
     prisma.role.count.mockResolvedValue(26);
     prisma.permission.findMany.mockResolvedValue([{ id: 'permission-id' }]);
     prisma.permission.count.mockResolvedValue(1);
-    prisma.user.findMany.mockResolvedValue([{ id: 'user-id', _count: { personLinks: 1 } }]);
+    prisma.user.findMany.mockResolvedValue([{ id: 'user-id', _count: { memberships: 1 } }]);
     prisma.user.count.mockResolvedValue(1);
 
     const pagination = { page: 2, skip: 25, limit: 25 };
@@ -87,8 +87,8 @@ describe('RbacService', () => {
       meta: { page: 2, total: 1, perPage: 25, totalPages: 1 },
     });
     await expect(rbacService.listUsers(' user ', pagination)).resolves.toMatchObject({
-      items: [{ id: 'user-id', hasPersonLink: true }],
       meta: { page: 2, total: 1, perPage: 25, totalPages: 1 },
+      items: [{ id: 'user-id', hasGenealogyMembership: true }],
     });
   });
 
@@ -264,14 +264,14 @@ describe('RbacService', () => {
       { isSystem: true, permissions: [], id: 'system-role-id', name: 'system-admin' },
     ]);
     prisma.userRole.findMany.mockResolvedValue([]);
-    prisma.userPerson.count.mockResolvedValue(1);
+    prisma.genealogyMembership.count.mockResolvedValue(1);
 
     await expect(
       rbacService.assignUserRoles('system-admin-id', 'target-user', {
         roleIds: ['system-role-id'],
       }),
     ).rejects.toThrow(
-      'Không thể gán vai trò quản trị viên hệ thống cho tài khoản đang liên kết với hồ sơ cá nhân trong gia phả',
+      'Không thể gán vai trò quản trị viên hệ thống cho tài khoản đang tham gia dòng họ',
     );
     expect(prisma.userRole.deleteMany).not.toHaveBeenCalled();
   });

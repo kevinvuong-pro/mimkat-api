@@ -14,10 +14,10 @@ CREATE TYPE "DatePrecision" AS ENUM ('EXACT', 'MONTH', 'YEAR', 'APPROXIMATE', 'R
 CREATE TYPE "VerificationStatus" AS ENUM ('CONFIRMED', 'INFERRED', 'POSSIBLE', 'UNKNOWN', 'CONFLICTED');
 
 -- CreateEnum
-CREATE TYPE "UserPersonLinkType" AS ENUM ('SELF', 'MANAGED');
+CREATE TYPE "MembershipStatus" AS ENUM ('PENDING', 'APPROVED', 'REJECTED');
 
 -- CreateEnum
-CREATE TYPE "IdentityLinkStatus" AS ENUM ('PENDING', 'CONFIRMED', 'REJECTED');
+CREATE TYPE "MembershipRole" AS ENUM ('MEMBER', 'BRANCH_ADMIN', 'GENEALOGY_ADMIN');
 
 -- CreateEnum
 CREATE TYPE "GenealogyVisibility" AS ENUM ('PRIVATE', 'UNLISTED', 'PUBLIC');
@@ -38,7 +38,7 @@ CREATE TYPE "KinshipRuleSetScope" AS ENUM ('NATIONAL_NORTH', 'NATIONAL_CENTRAL',
 CREATE TYPE "ApprovalStatus" AS ENUM ('PENDING', 'APPROVED', 'REJECTED', 'CANCELLED');
 
 -- CreateEnum
-CREATE TYPE "ApprovalActionType" AS ENUM ('CREATE', 'UPDATE', 'DELETE', 'LINK_IDENTITY', 'MOVE_BRANCH', 'CHANGE_GENERATION');
+CREATE TYPE "ApprovalActionType" AS ENUM ('CREATE', 'UPDATE', 'DELETE', 'MOVE_BRANCH', 'CHANGE_GENERATION');
 
 -- CreateEnum
 CREATE TYPE "MediaVisibility" AS ENUM ('PUBLIC', 'GENEALOGY', 'BRANCH', 'ADMIN_ONLY', 'PRIVATE');
@@ -95,35 +95,21 @@ CREATE TABLE "persons" (
 );
 
 -- CreateTable
-CREATE TABLE "user_persons" (
+CREATE TABLE "genealogy_memberships" (
     "id" TEXT NOT NULL,
     "userId" TEXT NOT NULL,
-    "personId" TEXT NOT NULL,
-    "linkType" "UserPersonLinkType" NOT NULL DEFAULT 'MANAGED',
-    "isPrimary" BOOLEAN NOT NULL DEFAULT false,
-    "assignedById" TEXT,
-    "notes" TEXT,
+    "genealogyId" TEXT NOT NULL,
+    "branchId" TEXT,
+    "role" "MembershipRole" NOT NULL DEFAULT 'MEMBER',
+    "status" "MembershipStatus" NOT NULL DEFAULT 'PENDING',
+    "requestNote" TEXT,
+    "reviewNote" TEXT,
+    "reviewedById" TEXT,
+    "reviewedAt" TIMESTAMP(3),
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
-    CONSTRAINT "user_persons_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
-CREATE TABLE "person_identity_links" (
-    "id" TEXT NOT NULL,
-    "sourcePersonId" TEXT NOT NULL,
-    "targetPersonId" TEXT NOT NULL,
-    "status" "IdentityLinkStatus" NOT NULL DEFAULT 'PENDING',
-    "reason" TEXT,
-    "evidenceText" TEXT,
-    "proposedById" TEXT,
-    "approvedById" TEXT,
-    "approvedAt" TIMESTAMP(3),
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMP(3) NOT NULL,
-
-    CONSTRAINT "person_identity_links_pkey" PRIMARY KEY ("id")
+    CONSTRAINT "genealogy_memberships_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -501,36 +487,6 @@ CREATE TABLE "event_participants" (
     CONSTRAINT "event_participants_pkey" PRIMARY KEY ("eventId","userId")
 );
 
--- CreateTable
-CREATE TABLE "news_posts" (
-    "id" TEXT NOT NULL,
-    "genealogyId" TEXT NOT NULL,
-    "authorId" TEXT,
-    "title" TEXT NOT NULL,
-    "content" TEXT NOT NULL,
-    "isPinned" BOOLEAN NOT NULL DEFAULT false,
-    "visibility" "MediaVisibility" NOT NULL DEFAULT 'GENEALOGY',
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMP(3) NOT NULL,
-    "deletedAt" TIMESTAMP(3),
-
-    CONSTRAINT "news_posts_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
-CREATE TABLE "comments" (
-    "id" TEXT NOT NULL,
-    "postId" TEXT NOT NULL,
-    "authorId" TEXT,
-    "content" TEXT NOT NULL,
-    "parentId" TEXT,
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMP(3) NOT NULL,
-    "deletedAt" TIMESTAMP(3),
-
-    CONSTRAINT "comments_pkey" PRIMARY KEY ("id")
-);
-
 -- CreateIndex
 CREATE INDEX "persons_fullName_idx" ON "persons"("fullName");
 
@@ -547,22 +503,16 @@ CREATE INDEX "persons_gender_livingStatus_idx" ON "persons"("gender", "livingSta
 CREATE INDEX "persons_deletedAt_idx" ON "persons"("deletedAt");
 
 -- CreateIndex
-CREATE INDEX "user_persons_personId_idx" ON "user_persons"("personId");
+CREATE INDEX "genealogy_memberships_genealogyId_status_idx" ON "genealogy_memberships"("genealogyId", "status");
 
 -- CreateIndex
-CREATE INDEX "user_persons_userId_linkType_idx" ON "user_persons"("userId", "linkType");
+CREATE INDEX "genealogy_memberships_genealogyId_branchId_status_idx" ON "genealogy_memberships"("genealogyId", "branchId", "status");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "user_persons_userId_personId_key" ON "user_persons"("userId", "personId");
+CREATE INDEX "genealogy_memberships_userId_status_idx" ON "genealogy_memberships"("userId", "status");
 
 -- CreateIndex
-CREATE INDEX "person_identity_links_targetPersonId_idx" ON "person_identity_links"("targetPersonId");
-
--- CreateIndex
-CREATE INDEX "person_identity_links_status_idx" ON "person_identity_links"("status");
-
--- CreateIndex
-CREATE UNIQUE INDEX "person_identity_links_sourcePersonId_targetPersonId_key" ON "person_identity_links"("sourcePersonId", "targetPersonId");
+CREATE UNIQUE INDEX "genealogy_memberships_userId_genealogyId_key" ON "genealogy_memberships"("userId", "genealogyId");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "genealogies_slug_key" ON "genealogies"("slug");
@@ -760,18 +710,6 @@ CREATE INDEX "events_deletedAt_idx" ON "events"("deletedAt");
 CREATE INDEX "event_participants_userId_idx" ON "event_participants"("userId");
 
 -- CreateIndex
-CREATE INDEX "news_posts_genealogyId_isPinned_createdAt_idx" ON "news_posts"("genealogyId", "isPinned", "createdAt");
-
--- CreateIndex
-CREATE INDEX "news_posts_deletedAt_idx" ON "news_posts"("deletedAt");
-
--- CreateIndex
-CREATE INDEX "comments_postId_createdAt_idx" ON "comments"("postId", "createdAt");
-
--- CreateIndex
-CREATE INDEX "comments_deletedAt_idx" ON "comments"("deletedAt");
-
--- CreateIndex
 CREATE INDEX "conversations_genealogyId_idx" ON "conversations"("genealogyId");
 
 -- CreateIndex
@@ -784,25 +722,16 @@ ALTER TABLE "conversations" ADD CONSTRAINT "conversations_genealogyId_fkey" FORE
 ALTER TABLE "conversations" ADD CONSTRAINT "conversations_branchId_fkey" FOREIGN KEY ("branchId") REFERENCES "branches"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "user_persons" ADD CONSTRAINT "user_persons_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "genealogy_memberships" ADD CONSTRAINT "genealogy_memberships_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "user_persons" ADD CONSTRAINT "user_persons_personId_fkey" FOREIGN KEY ("personId") REFERENCES "persons"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "genealogy_memberships" ADD CONSTRAINT "genealogy_memberships_reviewedById_fkey" FOREIGN KEY ("reviewedById") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "user_persons" ADD CONSTRAINT "user_persons_assignedById_fkey" FOREIGN KEY ("assignedById") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE "genealogy_memberships" ADD CONSTRAINT "genealogy_memberships_genealogyId_fkey" FOREIGN KEY ("genealogyId") REFERENCES "genealogies"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "person_identity_links" ADD CONSTRAINT "person_identity_links_sourcePersonId_fkey" FOREIGN KEY ("sourcePersonId") REFERENCES "persons"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "person_identity_links" ADD CONSTRAINT "person_identity_links_targetPersonId_fkey" FOREIGN KEY ("targetPersonId") REFERENCES "persons"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "person_identity_links" ADD CONSTRAINT "person_identity_links_proposedById_fkey" FOREIGN KEY ("proposedById") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "person_identity_links" ADD CONSTRAINT "person_identity_links_approvedById_fkey" FOREIGN KEY ("approvedById") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE "genealogy_memberships" ADD CONSTRAINT "genealogy_memberships_branchId_fkey" FOREIGN KEY ("branchId") REFERENCES "branches"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "genealogies" ADD CONSTRAINT "genealogies_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
@@ -993,37 +922,24 @@ ALTER TABLE "event_participants" ADD CONSTRAINT "event_participants_eventId_fkey
 -- AddForeignKey
 ALTER TABLE "event_participants" ADD CONSTRAINT "event_participants_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
--- AddForeignKey
-ALTER TABLE "news_posts" ADD CONSTRAINT "news_posts_genealogyId_fkey" FOREIGN KEY ("genealogyId") REFERENCES "genealogies"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "news_posts" ADD CONSTRAINT "news_posts_authorId_fkey" FOREIGN KEY ("authorId") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "comments" ADD CONSTRAINT "comments_postId_fkey" FOREIGN KEY ("postId") REFERENCES "news_posts"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "comments" ADD CONSTRAINT "comments_authorId_fkey" FOREIGN KEY ("authorId") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "comments" ADD CONSTRAINT "comments_parentId_fkey" FOREIGN KEY ("parentId") REFERENCES "comments"("id") ON DELETE SET NULL ON UPDATE CASCADE;
-
--- Seed Global RBAC Roles & Permissions for Genealogy features
+-- Seed Global RBAC Roles & Permissions for Genealogy features (4-tier model)
 INSERT INTO "roles" ("id", "name", "description", "isSystem", "updatedAt")
 VALUES
-    ('00000000-0000-4000-8000-000000000004', 'Biên tập viên gia phả', 'Biên soạn sổ gia phả, chi nhánh, hồ sơ tộc nhân, quan hệ huyết thống – hôn nhân, quy tắc xưng hô và tư liệu dòng họ', false, CURRENT_TIMESTAMP)
+    ('00000000-0000-4000-8000-000000000004', 'Biên tập viên gia phả', 'Biên soạn sổ gia phả, chi nhánh, hồ sơ tộc nhân, quan hệ huyết thống – hôn nhân, quy tắc xưng hô và tư liệu dòng họ', false, CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000005', 'genealogy-admin', 'Quản trị viên dòng họ: quản lý toàn bộ dữ liệu, chi họ, phê duyệt thành viên và đề xuất thuộc dòng họ được giao', true, CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000006', 'branch-admin', 'Quản trị viên chi họ: quản lý thành viên, dữ liệu và phê duyệt đề xuất trong phạm vi chi họ được giao', true, CURRENT_TIMESTAMP)
 ON CONFLICT ("name") DO NOTHING;
 
 INSERT INTO "permissions" ("id", "action", "resource", "description", "updatedAt")
 VALUES
-    ('00000000-0000-4000-8000-000000000401', 'read', 'genealogies', 'Xem sổ gia phả, chi nhánh, phả đồ truyền thống và sơ đồ họ hàng', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000401', 'read', 'genealogies', 'Xem sổ gia phả, chi nhánh, phả đồ họ nội và sơ đồ họ hàng', CURRENT_TIMESTAMP),
     ('00000000-0000-4000-8000-000000000402', 'create', 'genealogies', 'Khởi tạo sổ gia phả mới cho dòng họ', CURRENT_TIMESTAMP),
     ('00000000-0000-4000-8000-000000000403', 'update', 'genealogies', 'Cập nhật thông tin sổ gia phả, chi nhánh và ghi danh tộc nhân', CURRENT_TIMESTAMP),
     ('00000000-0000-4000-8000-000000000404', 'delete', 'genealogies', 'Xóa chi nhánh hoặc gỡ hồ sơ cá nhân khỏi sổ gia phả', CURRENT_TIMESTAMP),
-    ('00000000-0000-4000-8000-000000000501', 'read', 'persons', 'Xem danh mục hồ sơ cá nhân, tiểu sử và liên kết danh tính', CURRENT_TIMESTAMP),
-    ('00000000-0000-4000-8000-000000000502', 'create', 'persons', 'Tạo hồ sơ cá nhân mới và đề xuất đối chiếu hồ sơ trùng', CURRENT_TIMESTAMP),
-    ('00000000-0000-4000-8000-000000000503', 'update', 'persons', 'Chỉnh sửa tiểu sử cá nhân và liên kết tài khoản thành viên', CURRENT_TIMESTAMP),
-    ('00000000-0000-4000-8000-000000000504', 'delete', 'persons', 'Lưu trữ ẩn hồ sơ cá nhân khỏi danh sách tra cứu', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000501', 'read', 'persons', 'Xem danh mục hồ sơ cá nhân và tiểu sử thành viên gia phả', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000502', 'create', 'persons', 'Tạo hồ sơ thành viên gia phả mới', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000503', 'update', 'persons', 'Chỉnh sửa tiểu sử và thông tin thành viên gia phả', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000504', 'delete', 'persons', 'Lưu trữ ẩn hồ sơ thành viên khỏi danh sách tra cứu', CURRENT_TIMESTAMP),
     ('00000000-0000-4000-8000-000000000601', 'read', 'relationships', 'Xem quan hệ huyết thống cha mẹ – con, anh chị em và hôn nhân', CURRENT_TIMESTAMP),
     ('00000000-0000-4000-8000-000000000602', 'create', 'relationships', 'Tạo quan hệ cha mẹ – con, hôn nhân, anh chị em và đính kèm tư liệu chứng cứ', CURRENT_TIMESTAMP),
     ('00000000-0000-4000-8000-000000000603', 'update', 'relationships', 'Cập nhật thông tin quan hệ cha mẹ – con và hôn nhân', CURRENT_TIMESTAMP),
@@ -1036,7 +952,11 @@ VALUES
     ('00000000-0000-4000-8000-000000000901', 'read', 'content', 'Xem mốc lịch sử dòng họ, lịch giỗ tổ, sự kiện, bộ sưu tập và tư liệu', CURRENT_TIMESTAMP),
     ('00000000-0000-4000-8000-000000000902', 'manage', 'content', 'Tạo và quản lý mốc lịch sử, sự kiện việc họ, bộ sưu tập và tư liệu lưu trữ', CURRENT_TIMESTAMP),
     ('00000000-0000-4000-8000-000000000903', 'rsvp', 'content', 'Đăng ký xác nhận tham dự giỗ tổ và sự kiện dòng họ', CURRENT_TIMESTAMP),
-    ('00000000-0000-4000-8000-000000000a01', 'read', 'audit', 'Xem nhật ký lịch sử thay đổi theo phạm vi phân quyền', CURRENT_TIMESTAMP)
+    ('00000000-0000-4000-8000-000000000a01', 'read', 'audit', 'Xem nhật ký lịch sử thay đổi theo phạm vi phân quyền', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000b01', 'read', 'memberships', 'Xem danh sách thành viên và yêu cầu tham gia dòng họ/chi họ', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000b02', 'request', 'memberships', 'Gửi yêu cầu tham gia dòng họ/chi họ', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000b03', 'review', 'memberships', 'Phê duyệt hoặc từ chối yêu cầu tham gia dòng họ/chi họ', CURRENT_TIMESTAMP),
+    ('00000000-0000-4000-8000-000000000b04', 'manage', 'memberships', 'Thay đổi vai trò hoặc xóa thành viên trong dòng họ/chi họ', CURRENT_TIMESTAMP)
 ON CONFLICT ("resource", "action") DO NOTHING;
 
 -- Grant system audit/read to system-admin (no genealogy permissions)
@@ -1049,19 +969,39 @@ WHERE r."name" = 'system-admin'
   AND p."action" = 'read'
 ON CONFLICT DO NOTHING;
 
--- Grant full genealogy permissions to admin
+-- Grant full genealogy & membership permissions to admin and genealogy-admin
 INSERT INTO "role_permissions" ("roleId", "permissionId")
 SELECT r."id", p."id"
 FROM "roles" AS r
 CROSS JOIN "permissions" AS p
-WHERE r."name" = 'admin'
+WHERE r."name" IN ('admin', 'genealogy-admin')
   AND (
-    p."resource" IN ('genealogies', 'persons', 'relationships', 'kinship', 'approvals', 'content')
+    p."resource" IN ('genealogies', 'persons', 'relationships', 'kinship', 'approvals', 'content', 'memberships', 'notifications', 'chat')
     OR (p."resource" = 'audit' AND p."action" = 'read')
   )
 ON CONFLICT DO NOTHING;
 
--- Grant standard genealogy member permissions to user
+-- Grant branch-scoped management permissions to branch-admin
+INSERT INTO "role_permissions" ("roleId", "permissionId")
+SELECT r."id", p."id"
+FROM "roles" AS r
+CROSS JOIN "permissions" AS p
+WHERE r."name" = 'branch-admin'
+  AND (
+    (p."resource" = 'notifications' AND p."action" IN ('read', 'manage_devices'))
+    OR (p."resource" = 'chat' AND p."action" IN ('read', 'send'))
+    OR (p."resource" = 'memberships' AND p."action" IN ('read', 'request', 'review'))
+    OR (p."resource" = 'genealogies' AND p."action" IN ('read', 'update'))
+    OR (p."resource" = 'persons' AND p."action" IN ('read', 'create', 'update'))
+    OR (p."resource" = 'relationships' AND p."action" IN ('read', 'create', 'update'))
+    OR (p."resource" = 'kinship' AND p."action" = 'read')
+    OR (p."resource" = 'approvals' AND p."action" IN ('read', 'create', 'review'))
+    OR (p."resource" = 'content' AND p."action" IN ('read', 'manage', 'rsvp'))
+    OR (p."resource" = 'audit' AND p."action" = 'read')
+  )
+ON CONFLICT DO NOTHING;
+
+-- Grant standard genealogy member permissions + memberships/request to user
 INSERT INTO "role_permissions" ("roleId", "permissionId")
 SELECT r."id", p."id"
 FROM "roles" AS r
@@ -1071,6 +1011,7 @@ WHERE r."name" = 'user'
     (p."resource" IN ('genealogies', 'persons', 'relationships', 'kinship', 'approvals', 'content') AND p."action" = 'read')
     OR (p."resource" = 'approvals' AND p."action" = 'create')
     OR (p."resource" = 'content' AND p."action" = 'rsvp')
+    OR (p."resource" = 'memberships' AND p."action" = 'request')
   )
 ON CONFLICT DO NOTHING;
 

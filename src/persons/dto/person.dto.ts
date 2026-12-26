@@ -3,20 +3,13 @@ import {
   Min,
   IsInt,
   IsEnum,
-  IsUUID,
   IsString,
   IsBoolean,
   MaxLength,
   IsOptional,
 } from 'class-validator';
 
-import {
-  Gender,
-  CalendarType,
-  LivingStatus,
-  DatePrecision,
-  UserPersonLinkType,
-} from '@/generated/prisma/client';
+import { Gender, CalendarType, LivingStatus, DatePrecision } from '@/generated/prisma/client';
 
 export class CreatePersonDto {
   @IsString()
@@ -273,40 +266,4 @@ export class UpdatePersonDto {
   @IsOptional()
   @IsString()
   notes?: string;
-}
-
-export class LinkUserPersonDto {
-  @IsUUID()
-  userId: string;
-
-  @IsEnum(UserPersonLinkType)
-  linkType: UserPersonLinkType;
-
-  @IsOptional()
-  @IsBoolean()
-  isPrimary?: boolean;
-
-  @IsOptional()
-  @IsString()
-  notes?: string;
-}
-
-export class ProposeIdentityLinkDto {
-  @IsUUID()
-  sourcePersonId: string;
-
-  @IsUUID()
-  targetPersonId: string;
-
-  @IsOptional()
-  @IsUUID()
-  genealogyId?: string;
-
-  @IsOptional()
-  @IsString()
-  reason?: string;
-
-  @IsOptional()
-  @IsString()
-  evidenceText?: string;
 }

@@ -1,11 +1,11 @@
 import { ForbiddenException } from '@nestjs/common';
 
-import { RbacService } from '@/rbac/rbac.service';
 import { TreeService } from '@/tree/tree.service';
 import { PrismaService } from '@/prisma/prisma.service';
-import { Gender, ParentChildType } from '@/generated/prisma/client';
+import { MembershipsService } from '@/memberships/memberships.service';
+import { Gender, MembershipRole, ParentChildType } from '@/generated/prisma/client';
 
-describe('TreeService (Patrilineal Tree Rules, Multi-Wife Grouping, Daughters & Global RBAC Privacy)', () => {
+describe('TreeService (Patrilineal Tree Rules, Multi-Wife Grouping, Daughters & Membership Scoping)', () => {
   const mockPrisma = {
     marriage: { findMany: jest.fn() },
     genealogy: { findMany: jest.fn() },
@@ -13,21 +13,28 @@ describe('TreeService (Patrilineal Tree Rules, Multi-Wife Grouping, Daughters & 
     siblingRelationship: { findMany: jest.fn() },
     parentChildRelationship: { findMany: jest.fn() },
     person: { findMany: jest.fn(), findFirst: jest.fn() },
-    userPerson: { findMany: jest.fn().mockResolvedValue([]) },
   };
-  const mockRbac = {
-    hasAnyPermission: jest.fn(),
+  const mockMemberships = {
+    assertCanReadGenealogy: jest.fn(),
+    canManageAnyInGenealogy: jest.fn(),
+    getAccessibleGenealogyIds: jest.fn(),
   };
 
   let service: TreeService;
 
   beforeEach(() => {
     jest.clearAllMocks();
-    mockRbac.hasAnyPermission.mockResolvedValue(false);
-    mockPrisma.userPerson.findMany.mockResolvedValue([]);
+    mockMemberships.assertCanReadGenealogy.mockResolvedValue({
+      id: 'm1',
+      branchId: null,
+      genealogyId: 'g1',
+      role: MembershipRole.MEMBER,
+    });
+    mockMemberships.getAccessibleGenealogyIds.mockResolvedValue(['g1']);
+    mockMemberships.canManageAnyInGenealogy.mockResolvedValue(false);
     service = new TreeService(
       mockPrisma as unknown as PrismaService,
-      mockRbac as unknown as RbacService,
+      mockMemberships as unknown as MembershipsService,
     );
   });
 
@@ -325,9 +332,9 @@ describe('TreeService (Patrilineal Tree Rules, Multi-Wife Grouping, Daughters & 
   });
 
   it('throws ForbiddenException when read-only user queries RelationshipGraph on a PRIVATE-only centerPersonId', async () => {
-    mockRbac.hasAnyPermission.mockResolvedValue(false);
+    mockMemberships.canManageAnyInGenealogy.mockResolvedValue(false);
+    mockMemberships.getAccessibleGenealogyIds.mockResolvedValue(['g1']);
     mockPrisma.person.findFirst.mockResolvedValue({ id: 'secret-person' });
-    mockPrisma.genealogy.findMany.mockResolvedValue([{ id: 'g1' }]);
     mockPrisma.genealogyPerson.findMany.mockResolvedValue([{ privacyLevel: 'PRIVATE' }]);
 
     await expect(

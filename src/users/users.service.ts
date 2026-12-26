@@ -60,6 +60,10 @@ export class UsersService {
         updatedAt: true,
         phoneNumber: true,
         isEmailVerified: true,
+        memberships: {
+          select: { role: true },
+          where: { status: 'APPROVED' },
+        },
         roles: {
           select: {
             role: {
@@ -78,6 +82,46 @@ export class UsersService {
 
     if (!user) throw new NotFoundException('User not found');
 
+    const effectiveRolesMap = new Map(
+      user.roles.map(({ role }) => [role.name, { name: role.name, description: role.description }]),
+    );
+    const effectivePermissions = new Set(
+      user.roles.flatMap(({ role }) =>
+        role.permissions.map(({ permission }) => `${permission.resource}/${permission.action}`),
+      ),
+    );
+
+    const activeMemberships = (user as { memberships?: Array<{ role: string }> }).memberships ?? [];
+    const missingDerivedRoleNames: string[] = [];
+    for (const m of activeMemberships) {
+      if (m.role === 'GENEALOGY_ADMIN' && !effectiveRolesMap.has('genealogy-admin')) {
+        missingDerivedRoleNames.push('genealogy-admin');
+      } else if (m.role === 'BRANCH_ADMIN' && !effectiveRolesMap.has('branch-admin')) {
+        missingDerivedRoleNames.push('branch-admin');
+      }
+    }
+    if (
+      missingDerivedRoleNames.length > 0 &&
+      typeof (this.prisma as { role?: { findMany?: unknown } }).role?.findMany === 'function'
+    ) {
+      const derivedRoles = await this.prisma.role.findMany({
+        where: { name: { in: [...new Set(missingDerivedRoleNames)] } },
+        select: {
+          name: true,
+          description: true,
+          permissions: {
+            select: { permission: { select: { action: true, resource: true } } },
+          },
+        },
+      });
+      for (const r of derivedRoles ?? []) {
+        effectiveRolesMap.set(r.name, { name: r.name, description: r.description });
+        for (const { permission } of r.permissions ?? []) {
+          effectivePermissions.add(`${permission.resource}/${permission.action}`);
+        }
+      }
+    }
+
     return {
       id: user.id,
       email: user.email,
@@ -90,18 +134,9 @@ export class UsersService {
       phoneNumber: user.phoneNumber,
       hasGoogleAuth: !!user.googleId,
       isEmailVerified: user.isEmailVerified,
+      permissions: [...effectivePermissions],
+      roles: [...effectiveRolesMap.values()],
       avatar: this.resolveAvatarUrl(user.avatar),
-      roles: user.roles.map(({ role }) => ({
-        name: role.name,
-        description: role.description,
-      })),
-      permissions: [
-        ...new Set(
-          user.roles.flatMap(({ role }) =>
-            role.permissions.map(({ permission }) => `${permission.resource}/${permission.action}`),
-          ),
-        ),
-      ],
     };
   }
 

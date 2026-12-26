@@ -1,4 +1,9 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  ForbiddenException,
+  BadRequestException,
+} from '@nestjs/common';
 
 import {
   AddEvidenceDto,
@@ -11,8 +16,9 @@ import {
 import { RbacService } from '@/rbac/rbac.service';
 import { AuditService } from '@/audit/audit.service';
 import { PrismaService } from '@/prisma/prisma.service';
-import { Prisma, VerificationStatus } from '@/generated/prisma/client';
+import { MembershipsService } from '@/memberships/memberships.service';
 import { isVisibilityAllowed } from '@/common/utils/genealogy-privacy.util';
+import { Prisma, MembershipRole, VerificationStatus } from '@/generated/prisma/client';
 
 @Injectable()
 export class RelationshipsService {
@@ -20,14 +26,36 @@ export class RelationshipsService {
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
     private readonly rbacService: RbacService,
+    private readonly membershipsService: MembershipsService,
   ) {}
 
-  private canManageRelationships(userId: string): Promise<boolean> {
-    return this.rbacService.hasAnyPermission(userId, [
-      { action: 'update', resource: 'relationships' },
-      { action: 'delete', resource: 'relationships' },
-      { action: 'update', resource: 'genealogies' },
-    ]);
+  private async assertCanManageRelationshipScope(
+    userId: string,
+    genealogyId: string,
+    personIds: string[],
+  ): Promise<void> {
+    const membership = await this.membershipsService.assertCanReadGenealogy(userId, genealogyId);
+    if (membership.role === MembershipRole.GENEALOGY_ADMIN) {
+      return;
+    }
+    if (membership.role === MembershipRole.BRANCH_ADMIN && membership.branchId) {
+      if (personIds.length === 0) return;
+      const branchMatches = await this.prisma.genealogyPerson.count({
+        where: {
+          genealogyId,
+          deletedAt: null,
+          branchId: membership.branchId,
+          personId: { in: [...new Set(personIds)] },
+        },
+      });
+      if (branchMatches > 0) return;
+      throw new ForbiddenException(
+        'Quản trị viên chi họ chỉ được quản lý quan hệ của thành viên thuộc chi họ được giao',
+      );
+    }
+    throw new ForbiddenException(
+      'Chỉ quản trị viên dòng họ hoặc chi họ mới được chỉnh sửa quan hệ gia đình',
+    );
   }
 
   /**
@@ -112,6 +140,10 @@ export class RelationshipsService {
     if (dto.parentId === dto.childId) {
       throw new BadRequestException('A person cannot be their own parent');
     }
+    await this.assertCanManageRelationshipScope(userId, dto.genealogyId, [
+      dto.parentId,
+      dto.childId,
+    ]);
 
     return this.prisma.$transaction(async (tx) => {
       await this.assertPersonsInGenealogy(tx, dto.genealogyId, [dto.parentId, dto.childId]);
@@ -164,6 +196,10 @@ export class RelationshipsService {
       where: { id, deletedAt: null },
     });
     if (!existing) throw new NotFoundException('Parent-child relationship not found');
+    await this.assertCanManageRelationshipScope(userId, existing.genealogyId, [
+      existing.parentId,
+      existing.childId,
+    ]);
 
     return this.prisma.$transaction(async (tx) => {
       if (dto.marriageId) {
@@ -199,6 +235,10 @@ export class RelationshipsService {
       where: { id, deletedAt: null },
     });
     if (!existing) throw new NotFoundException('Parent-child relationship not found');
+    await this.assertCanManageRelationshipScope(userId, existing.genealogyId, [
+      existing.parentId,
+      existing.childId,
+    ]);
 
     return this.prisma.$transaction(async (tx) => {
       const deleted = await tx.parentChildRelationship.update({
@@ -225,6 +265,10 @@ export class RelationshipsService {
     if (dto.personAId === dto.personBId) {
       throw new BadRequestException('A person cannot marry themselves');
     }
+    await this.assertCanManageRelationshipScope(userId, dto.genealogyId, [
+      dto.personAId,
+      dto.personBId,
+    ]);
 
     return this.prisma.$transaction(async (tx) => {
       await this.assertPersonsInGenealogy(tx, dto.genealogyId, [dto.personAId, dto.personBId]);
@@ -279,6 +323,10 @@ export class RelationshipsService {
       where: { id, deletedAt: null },
     });
     if (!existing) throw new NotFoundException('Marriage not found');
+    await this.assertCanManageRelationshipScope(userId, existing.genealogyId, [
+      existing.personAId,
+      existing.personBId,
+    ]);
 
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.marriage.update({
@@ -306,6 +354,10 @@ export class RelationshipsService {
       where: { id, deletedAt: null },
     });
     if (!existing) throw new NotFoundException('Marriage not found');
+    await this.assertCanManageRelationshipScope(userId, existing.genealogyId, [
+      existing.personAId,
+      existing.personBId,
+    ]);
 
     return this.prisma.$transaction(async (tx) => {
       const deleted = await tx.marriage.update({
@@ -332,6 +384,10 @@ export class RelationshipsService {
     if (dto.personAId === dto.personBId) {
       throw new BadRequestException('A person cannot be their own sibling');
     }
+    await this.assertCanManageRelationshipScope(userId, dto.genealogyId, [
+      dto.personAId,
+      dto.personBId,
+    ]);
     const [first, second] = [dto.personAId, dto.personBId].sort();
 
     return this.prisma.$transaction(async (tx) => {
@@ -373,6 +429,10 @@ export class RelationshipsService {
       where: { id, deletedAt: null },
     });
     if (!existing) throw new NotFoundException('Sibling relationship not found');
+    await this.assertCanManageRelationshipScope(userId, existing.genealogyId, [
+      existing.personAId,
+      existing.personBId,
+    ]);
 
     return this.prisma.$transaction(async (tx) => {
       const deleted = await tx.siblingRelationship.update({
@@ -396,8 +456,11 @@ export class RelationshipsService {
   }
 
   async listByGenealogy(userId: string, genealogyId: string) {
-    const [canManage, profiles, rawParentChildren, rawMarriages, rawSiblings] = await Promise.all([
-      this.canManageRelationships(userId),
+    const membership = await this.membershipsService.assertCanReadGenealogy(userId, genealogyId);
+    const canManage =
+      membership.role === MembershipRole.GENEALOGY_ADMIN ||
+      membership.role === MembershipRole.BRANCH_ADMIN;
+    const [profiles, rawParentChildren, rawMarriages, rawSiblings] = await Promise.all([
       this.prisma.genealogyPerson.findMany({
         where: { genealogyId, deletedAt: null },
         select: { personId: true, privacyLevel: true },
@@ -468,28 +531,33 @@ export class RelationshipsService {
       );
     }
 
+    const involvedPersonIds: string[] = [];
     if (dto.parentChildId) {
       const pc = await this.prisma.parentChildRelationship.findFirst({
-        select: { id: true },
+        select: { id: true, childId: true, parentId: true },
         where: { deletedAt: null, id: dto.parentChildId, genealogyId: dto.genealogyId },
       });
       if (!pc)
         throw new BadRequestException('Parent-child relationship not found in this genealogy');
+      involvedPersonIds.push(pc.parentId, pc.childId);
     }
     if (dto.marriageId) {
       const m = await this.prisma.marriage.findFirst({
-        select: { id: true },
+        select: { id: true, personAId: true, personBId: true },
         where: { deletedAt: null, id: dto.marriageId, genealogyId: dto.genealogyId },
       });
       if (!m) throw new BadRequestException('Marriage not found in this genealogy');
+      involvedPersonIds.push(m.personAId, m.personBId);
     }
     if (dto.siblingId) {
       const s = await this.prisma.siblingRelationship.findFirst({
-        select: { id: true },
+        select: { id: true, personAId: true, personBId: true },
         where: { deletedAt: null, id: dto.siblingId, genealogyId: dto.genealogyId },
       });
       if (!s) throw new BadRequestException('Sibling relationship not found in this genealogy');
+      involvedPersonIds.push(s.personAId, s.personBId);
     }
+    await this.assertCanManageRelationshipScope(userId, dto.genealogyId, involvedPersonIds);
     if (dto.mediaId) {
       const media = await this.prisma.media.findFirst({
         select: { id: true },

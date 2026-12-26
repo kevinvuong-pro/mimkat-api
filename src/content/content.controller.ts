@@ -39,8 +39,11 @@ export class ContentController {
 
   @Get('events/:genealogyId')
   @RequirePermission('content', 'read')
-  listEvents(@Param('genealogyId', new ParseUUIDPipe({ version: '4' })) genealogyId: string) {
-    return this.contentService.listEvents(genealogyId);
+  listEvents(
+    @CurrentUser() user: UserPayload,
+    @Param('genealogyId', new ParseUUIDPipe({ version: '4' })) genealogyId: string,
+  ) {
+    return this.contentService.listEvents(user.id, genealogyId);
   }
 
   @Post('events/:eventId/rsvp')

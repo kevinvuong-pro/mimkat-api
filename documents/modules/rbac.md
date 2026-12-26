@@ -98,9 +98,18 @@ Phạm vi của `system-admin` bao gồm:
 - Đặc quyền quản trị RBAC: được phép chỉnh sửa các vai trò hệ thống khác (ngoài
   `system-admin`), tạo/sửa/xóa mọi vai trò và gán bất kỳ vai trò nào cho người
   dùng.
-- Ràng buộc tách biệt danh tính: tài khoản `system-admin` **không được liên kết
-  với bất kỳ hồ sơ cá nhân (`Person`) nào** trong gia phả và **chỉ giữ duy nhất
-  vai trò `system-admin`** (không gộp chung với các vai trò khác).
+- Ràng buộc tách biệt danh tính: tài khoản `system-admin` **không được tham gia dòng họ (`genealogy_memberships`)** và **chỉ giữ duy nhất vai trò `system-admin`** (không gộp chung với các vai trò khác).
+
+**Phạm vi quyền theo dòng họ / chi họ (`genealogy_memberships`)**
+
+Ngoài RBAC động toàn cục (`roles`, `permissions`, `user_roles`, `role_permissions`), hệ thống sử dụng bảng `genealogy_memberships` để kiểm soát chặt chẽ 4 cấp quyền nghiệp vụ:
+
+1. `system-admin` (Quản trị viên hệ thống): quản trị nền tảng (`roles/*`, `permissions/*`, `users/*`, `notifications/*`, `chat/*`, `audit/read`), **không can thiệp dữ liệu chi tiết bên trong gia phả**.
+2. `genealogy-admin` (`GENEALOGY_ADMIN`): quản trị toàn bộ dữ liệu, chi họ, xét duyệt thành viên và phân quyền trong dòng họ được giao.
+3. `branch-admin` (`BRANCH_ADMIN`): quản lý thành viên và dữ liệu trong phạm vi chi họ được giao.
+4. `user` (`MEMBER`): tài khoản mới đăng ký mặc định có role `user`, **chưa thuộc dòng họ nào**. Chỉ sau khi gửi yêu cầu tham gia (`POST /memberships/request`) và được quản trị viên duyệt (`APPROVED`), tài khoản mới xem được cây gia phả họ nội và dữ liệu thuộc phạm vi gia tộc tương ứng.
+
+Tài khoản `User` hoàn toàn **tách biệt với `Person`** (đã gỡ bỏ `user_persons` và `person_identity_links`). Mọi yêu cầu chỉnh sửa dữ liệu cá nhân/gia phả đi qua quy trình `approvals` để quản trị viên xét duyệt và ghi nhận vào `audit_logs`.
 
 **admin (Quản trị viên gia phả)**
 

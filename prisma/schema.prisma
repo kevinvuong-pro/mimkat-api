@@ -64,11 +64,9 @@ model User {
   conversationsCreated    Conversation[]       @relation("ConversationCreator")
   sentMessages            ChatMessage[]
 
-  // GiaPha — Identity Links
-  personLinks               UserPerson[]
-  personLinksAssigned       UserPerson[]         @relation("UserPersonAssignedBy")
-  identityLinksProposed     PersonIdentityLink[] @relation("IdentityLinkProposer")
-  identityLinksApproved     PersonIdentityLink[] @relation("IdentityLinkApprover")
+  // GiaPha — Memberships & Join Requests
+  memberships         GenealogyMembership[] @relation("UserMemberships")
+  membershipsReviewed GenealogyMembership[] @relation("MembershipReviewer")
 
   // GiaPha — Genealogy
   genealogiesCreated        Genealogy[]          @relation("GenealogyCreator")
@@ -98,8 +96,6 @@ model User {
   timelineEventsCreated     TimelineEvent[]      @relation("TimelineCreator")
   eventsCreated             Event[]              @relation("EventCreator")
   eventParticipations       EventParticipant[]
-  newsPostsAuthored         NewsPost[]           @relation("NewsAuthor")
-  commentsAuthored          Comment[]            @relation("CommentAuthor")
 
   // Indexes
   @@index([isEmailVerified, createdAt])
@@ -502,15 +498,16 @@ enum VerificationStatus {
   CONFLICTED
 }
 
-enum UserPersonLinkType {
-  SELF
-  MANAGED
+enum MembershipStatus {
+  PENDING
+  APPROVED
+  REJECTED
 }
 
-enum IdentityLinkStatus {
-  PENDING
-  CONFIRMED
-  REJECTED
+enum MembershipRole {
+  MEMBER
+  BRANCH_ADMIN
+  GENEALOGY_ADMIN
 }
 
 enum GenealogyVisibility {
@@ -564,7 +561,6 @@ enum ApprovalActionType {
   CREATE
   UPDATE
   DELETE
-  LINK_IDENTITY
   MOVE_BRANCH
   CHANGE_GENERATION
 }
@@ -596,7 +592,7 @@ enum RsvpStatus {
 }
 
 // ============================================================
-// GIAPHA — IDENTITY (PERSON, USER_PERSON, IDENTITY_LINK)
+// GIAPHA — PERSON & MEMBERSHIP
 // ============================================================
 
 model Person {
@@ -649,22 +645,19 @@ model Person {
   deletedAt          DateTime?
 
   // Relations
-  userLinks              UserPerson[]
-  genealogyProfiles      GenealogyPerson[]
-  branchHeads            Branch[]                  @relation("BranchHead")
-  identityLinksAsSource  PersonIdentityLink[]      @relation("IdentitySource")
-  identityLinksAsTarget  PersonIdentityLink[]      @relation("IdentityTarget")
-  parentRelationships    ParentChildRelationship[] @relation("ParentPerson")
-  childRelationships     ParentChildRelationship[] @relation("ChildPerson")
-  marriagesAsA           Marriage[]                @relation("MarriagePersonA")
-  marriagesAsB           Marriage[]                @relation("MarriagePersonB")
-  siblingsAsA            SiblingRelationship[]     @relation("SiblingPersonA")
-  siblingsAsB            SiblingRelationship[]     @relation("SiblingPersonB")
-  kinshipQueriesAsA      KinshipQueryHistory[]     @relation("KinshipPersonA")
-  kinshipQueriesAsB      KinshipQueryHistory[]     @relation("KinshipPersonB")
-  timelineEvents         TimelineEvent[]
-  mediaItems             Media[]
-  events                 Event[]
+  genealogyProfiles   GenealogyPerson[]
+  branchHeads         Branch[]                  @relation("BranchHead")
+  parentRelationships ParentChildRelationship[] @relation("ParentPerson")
+  childRelationships  ParentChildRelationship[] @relation("ChildPerson")
+  marriagesAsA        Marriage[]                @relation("MarriagePersonA")
+  marriagesAsB        Marriage[]                @relation("MarriagePersonB")
+  siblingsAsA         SiblingRelationship[]     @relation("SiblingPersonA")
+  siblingsAsB         SiblingRelationship[]     @relation("SiblingPersonB")
+  kinshipQueriesAsA   KinshipQueryHistory[]     @relation("KinshipPersonA")
+  kinshipQueriesAsB   KinshipQueryHistory[]     @relation("KinshipPersonB")
+  timelineEvents      TimelineEvent[]
+  mediaItems          Media[]
+  events              Event[]
 
   @@index([fullName])
   @@index([birthYear])
@@ -674,51 +667,34 @@ model Person {
   @@map("persons")
 }
 
-model UserPerson {
+model GenealogyMembership {
   id String @id @default(uuid())
 
-  userId       String
-  personId     String
-  linkType     UserPersonLinkType @default(MANAGED)
-  isPrimary    Boolean            @default(false)
-  assignedById String?
-  notes        String?
-  createdAt    DateTime           @default(now())
-  updatedAt    DateTime           @updatedAt
+  userId      String
+  genealogyId String
+  branchId    String?
 
-  user       User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  person     Person @relation(fields: [personId], references: [id], onDelete: Cascade)
-  assignedBy User?  @relation("UserPersonAssignedBy", fields: [assignedById], references: [id], onDelete: SetNull)
+  role   MembershipRole   @default(MEMBER)
+  status MembershipStatus @default(PENDING)
 
-  @@unique([userId, personId])
-  @@index([personId])
-  @@index([userId, linkType])
-  @@map("user_persons")
-}
+  requestNote  String?
+  reviewNote   String?
+  reviewedById String?
+  reviewedAt   DateTime?
 
-model PersonIdentityLink {
-  id String @id @default(uuid())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  sourcePersonId String
-  targetPersonId String
-  status         IdentityLinkStatus @default(PENDING)
-  reason         String?
-  evidenceText   String?
-  proposedById   String?
-  approvedById   String?
-  approvedAt     DateTime?
-  createdAt      DateTime           @default(now())
-  updatedAt      DateTime           @updatedAt
+  user       User      @relation("UserMemberships", fields: [userId], references: [id], onDelete: Cascade)
+  reviewedBy User?     @relation("MembershipReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  genealogy  Genealogy @relation(fields: [genealogyId], references: [id], onDelete: Cascade)
+  branch     Branch?   @relation(fields: [branchId], references: [id], onDelete: SetNull)
 
-  sourcePerson Person @relation("IdentitySource", fields: [sourcePersonId], references: [id], onDelete: Cascade)
-  targetPerson Person @relation("IdentityTarget", fields: [targetPersonId], references: [id], onDelete: Cascade)
-  proposedBy   User?  @relation("IdentityLinkProposer", fields: [proposedById], references: [id], onDelete: SetNull)
-  approvedBy   User?  @relation("IdentityLinkApprover", fields: [approvedById], references: [id], onDelete: SetNull)
-
-  @@unique([sourcePersonId, targetPersonId])
-  @@index([targetPersonId])
-  @@index([status])
-  @@map("person_identity_links")
+  @@unique([userId, genealogyId])
+  @@index([genealogyId, status])
+  @@index([genealogyId, branchId, status])
+  @@index([userId, status])
+  @@map("genealogy_memberships")
 }
 
 // ============================================================
@@ -744,8 +720,9 @@ model Genealogy {
   updatedAt   DateTime  @updatedAt
   deletedAt   DateTime?
 
-  createdBy      User?              @relation("GenealogyCreator", fields: [createdById], references: [id], onDelete: SetNull)
-  defaultRuleSet KinshipRuleSet?    @relation("GenealogyDefaultRuleSet", fields: [defaultRuleSetId], references: [id], onDelete: SetNull)
+  createdBy      User?                     @relation("GenealogyCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  defaultRuleSet KinshipRuleSet?           @relation("GenealogyDefaultRuleSet", fields: [defaultRuleSetId], references: [id], onDelete: SetNull)
+  memberships    GenealogyMembership[]
   branches       Branch[]
   persons        GenealogyPerson[]
   parentChildren ParentChildRelationship[]
@@ -759,7 +736,6 @@ model Genealogy {
   albums         Album[]
   media          Media[]
   events         Event[]
-  newsPosts      NewsPost[]
   conversations  Conversation[]
 
   @@index([visibility])
@@ -788,7 +764,8 @@ model Branch {
   genealogy     Genealogy         @relation(fields: [genealogyId], references: [id], onDelete: Cascade)
   parentBranch  Branch?           @relation("BranchHierarchy", fields: [parentBranchId], references: [id], onDelete: SetNull)
   childBranches Branch[]          @relation("BranchHierarchy")
-  headPerson    Person?           @relation("BranchHead", fields: [headPersonId], references: [id], onDelete: SetNull)
+  headPerson    Person?               @relation("BranchHead", fields: [headPersonId], references: [id], onDelete: SetNull)
+  memberships   GenealogyMembership[]
   persons       GenealogyPerson[]
   ruleSets      KinshipRuleSet[]  @relation("BranchRuleSets")
   approvals     ApprovalRequest[]
@@ -1318,47 +1295,4 @@ model EventParticipant {
   @@id([eventId, userId])
   @@index([userId])
   @@map("event_participants")
-}
-
-model NewsPost {
-  id String @id @default(uuid())
-
-  genealogyId String
-  authorId    String?
-  title       String
-  content     String
-  isPinned    Boolean         @default(false)
-  visibility  MediaVisibility @default(GENEALOGY)
-  createdAt   DateTime        @default(now())
-  updatedAt   DateTime        @updatedAt
-  deletedAt   DateTime?
-
-  genealogy Genealogy @relation(fields: [genealogyId], references: [id], onDelete: Cascade)
-  author    User?     @relation("NewsAuthor", fields: [authorId], references: [id], onDelete: SetNull)
-  comments  Comment[]
-
-  @@index([genealogyId, isPinned, createdAt])
-  @@index([deletedAt])
-  @@map("news_posts")
-}
-
-model Comment {
-  id String @id @default(uuid())
-
-  postId    String
-  authorId  String?
-  content   String
-  parentId  String?
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
-  deletedAt DateTime?
-
-  post    NewsPost  @relation(fields: [postId], references: [id], onDelete: Cascade)
-  author  User?     @relation("CommentAuthor", fields: [authorId], references: [id], onDelete: SetNull)
-  parent  Comment?  @relation("CommentReplies", fields: [parentId], references: [id], onDelete: SetNull)
-  replies Comment[] @relation("CommentReplies")
-
-  @@index([postId, createdAt])
-  @@index([deletedAt])
-  @@map("comments")
 }

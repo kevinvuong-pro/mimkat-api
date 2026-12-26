@@ -1,28 +1,15 @@
-import {
-  Injectable,
-  NotFoundException,
-  ForbiddenException,
-  BadRequestException,
-} from '@nestjs/common';
+import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
 
 import {
-  CreatePersonDto,
-  UpdatePersonDto,
-  LinkUserPersonDto,
-  ProposeIdentityLinkDto,
-} from '@/persons/dto/person.dto';
-import {
   Prisma,
-  ApprovalStatus,
+  MembershipRole,
   MediaVisibility,
-  ApprovalActionType,
-  IdentityLinkStatus,
   VerificationStatus,
 } from '@/generated/prisma/client';
 import { AuditService } from '@/audit/audit.service';
 import { PrismaService } from '@/prisma/prisma.service';
-import { RbacService, SYSTEM_ADMIN_ROLE_NAME } from '@/rbac/rbac.service';
-import { TreeService, type MaternalGenealogyTarget } from '@/tree/tree.service';
+import { MembershipsService } from '@/memberships/memberships.service';
+import { CreatePersonDto, UpdatePersonDto } from '@/persons/dto/person.dto';
 import { createPaginatedData, type PaginationParams } from '@/common/utils/pagination.util';
 import { isVisibilityAllowed, sanitizeLivingPerson } from '@/common/utils/genealogy-privacy.util';
 
@@ -31,19 +18,15 @@ export class PersonsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
-    private readonly rbacService: RbacService,
-    private readonly treeService: TreeService,
+    private readonly membershipsService: MembershipsService,
   ) {}
 
-  private canManagePersons(userId: string): Promise<boolean> {
-    return this.rbacService.hasAnyPermission(userId, [
-      { action: 'update', resource: 'persons' },
-      { action: 'delete', resource: 'persons' },
-      { action: 'update', resource: 'genealogies' },
-    ]);
-  }
-
   async create(userId: string, dto: CreatePersonDto) {
+    const accessibleIds = await this.membershipsService.getAccessibleGenealogyIds(userId);
+    if (accessibleIds.length === 0) {
+      throw new ForbiddenException('Bạn chưa tham gia dòng họ nào để tạo hồ sơ thành viên');
+    }
+
     return this.prisma.$transaction(async (tx) => {
       const person = await tx.person.create({
         data: {
@@ -68,8 +51,33 @@ export class PersonsService {
   }
 
   async findAll(userId: string, pagination: PaginationParams, search?: string) {
-    const canManage = await this.canManagePersons(userId);
-    const andClauses: Prisma.PersonWhereInput[] = [];
+    const accessibleIds = await this.membershipsService.getAccessibleGenealogyIds(userId);
+    if (accessibleIds.length === 0) {
+      return createPaginatedData([], 0, pagination.page, pagination.limit);
+    }
+
+    const managedChecks = await Promise.all(
+      accessibleIds.map((gid) => this.membershipsService.canManageAnyInGenealogy(userId, gid)),
+    );
+    const canManageAny = managedChecks.some(Boolean);
+
+    const andClauses: Prisma.PersonWhereInput[] = [
+      {
+        genealogyProfiles: {
+          some: {
+            deletedAt: null,
+            genealogyId: { in: accessibleIds },
+            ...(canManageAny
+              ? {}
+              : {
+                  privacyLevel: {
+                    notIn: [MediaVisibility.PRIVATE, MediaVisibility.ADMIN_ONLY],
+                  },
+                }),
+          },
+        },
+      },
+    ];
 
     if (search?.trim()) {
       andClauses.push({
@@ -81,28 +89,9 @@ export class PersonsService {
       });
     }
 
-    if (!canManage) {
-      andClauses.push({
-        OR: [
-          { userLinks: { some: { userId } } },
-          { genealogyProfiles: { none: { deletedAt: null } } },
-          {
-            genealogyProfiles: {
-              some: {
-                deletedAt: null,
-                privacyLevel: {
-                  notIn: [MediaVisibility.PRIVATE, MediaVisibility.ADMIN_ONLY],
-                },
-              },
-            },
-          },
-        ],
-      });
-    }
-
     const where: Prisma.PersonWhereInput = {
+      AND: andClauses,
       deletedAt: null,
-      ...(andClauses.length ? { AND: andClauses } : {}),
     };
 
     const [rawItems, total] = await Promise.all([
@@ -111,192 +100,226 @@ export class PersonsService {
         skip: pagination.skip,
         take: pagination.limit,
         orderBy: { fullName: 'asc' },
-        include: canManage
-          ? undefined
-          : {
-              userLinks: { where: { userId }, select: { id: true } },
-            },
       }),
       this.prisma.person.count({ where }),
     ]);
 
-    if (canManage) {
-      return createPaginatedData(rawItems, total, pagination.page, pagination.limit);
-    }
-
-    const items = rawItems.map((item) => {
-      const hasDirect = Boolean((item as { userLinks?: unknown[] }).userLinks?.length);
-      const sanitized = sanitizeLivingPerson(item, false, hasDirect);
-      const { userLinks: _ul, ...cleanItem } = sanitized as typeof sanitized & {
-        userLinks?: unknown;
-      };
-      return cleanItem;
-    });
-
+    const items = rawItems.map((p) => sanitizeLivingPerson(p, canManageAny, false));
     return createPaginatedData(items, total, pagination.page, pagination.limit);
   }
 
   async findOne(userId: string, personId: string) {
-    const [canManage, canUpdatePerson, canManageContent, directLink] = await Promise.all([
-      this.canManagePersons(userId),
-      this.rbacService.hasPermission(userId, 'persons', 'update'),
-      this.rbacService.hasPermission(userId, 'content', 'manage'),
-      this.prisma.userPerson.findUnique({
-        select: { id: true },
-        where: { userId_personId: { userId, personId } },
-      }),
-    ]);
+    const accessibleIds = await this.membershipsService.getAccessibleGenealogyIds(userId);
+    if (accessibleIds.length === 0) {
+      throw new ForbiddenException('Bạn chưa tham gia dòng họ nào để xem hồ sơ này');
+    }
 
     const person = await this.prisma.person.findFirst({
       where: { id: personId, deletedAt: null },
       include: {
-        userLinks: { select: { id: true, userId: true, linkType: true, isPrimary: true } },
         genealogyProfiles: {
-          where: { deletedAt: null, genealogy: { deletedAt: null } },
+          where: { deletedAt: null, genealogyId: { in: accessibleIds } },
           include: {
             branch: { select: { id: true, code: true, name: true } },
             genealogy: { select: { id: true, name: true, slug: true, surname: true } },
           },
         },
-        mediaItems: {
-          where: { deletedAt: null, genealogy: { deletedAt: null } },
-          select: {
-            id: true,
-            title: true,
-            mimeType: true,
-            isDocument: true,
-            visibility: true,
-            genealogyId: true,
-            uploadedById: true,
+        siblingsAsA: {
+          where: { deletedAt: null, genealogyId: { in: accessibleIds } },
+          include: {
+            personB: {
+              select: {
+                id: true,
+                gender: true,
+                fullName: true,
+                birthYear: true,
+                livingStatus: true,
+              },
+            },
+          },
+        },
+        siblingsAsB: {
+          where: { deletedAt: null, genealogyId: { in: accessibleIds } },
+          include: {
+            personA: {
+              select: {
+                id: true,
+                gender: true,
+                fullName: true,
+                birthYear: true,
+                livingStatus: true,
+              },
+            },
+          },
+        },
+        marriagesAsA: {
+          where: { deletedAt: null, genealogyId: { in: accessibleIds } },
+          include: {
+            personB: {
+              select: {
+                id: true,
+                gender: true,
+                fullName: true,
+                birthYear: true,
+                deathYear: true,
+                livingStatus: true,
+              },
+            },
+          },
+        },
+        marriagesAsB: {
+          where: { deletedAt: null, genealogyId: { in: accessibleIds } },
+          include: {
+            personA: {
+              select: {
+                id: true,
+                gender: true,
+                fullName: true,
+                birthYear: true,
+                deathYear: true,
+                livingStatus: true,
+              },
+            },
+          },
+        },
+        childRelationships: {
+          where: { deletedAt: null, genealogyId: { in: accessibleIds } },
+          include: {
+            parent: {
+              select: {
+                id: true,
+                gender: true,
+                fullName: true,
+                birthYear: true,
+                deathYear: true,
+                livingStatus: true,
+              },
+            },
+          },
+        },
+        parentRelationships: {
+          orderBy: [{ birthOrder: 'asc' }, { createdAt: 'asc' }],
+          where: { deletedAt: null, genealogyId: { in: accessibleIds } },
+          include: {
+            child: {
+              select: {
+                id: true,
+                gender: true,
+                fullName: true,
+                birthYear: true,
+                deathYear: true,
+                livingStatus: true,
+              },
+            },
           },
         },
       },
     });
-    if (!person) throw new NotFoundException('Person not found');
 
-    const visibleProfiles = person.genealogyProfiles.filter((gp) =>
-      isVisibilityAllowed(gp.privacyLevel, canManage, Boolean(directLink)),
+    if (!person || person.genealogyProfiles.length === 0) {
+      throw new NotFoundException('Không tìm thấy hồ sơ trong phạm vi dòng họ được phép xem');
+    }
+
+    const managedChecks = await Promise.all(
+      person.genealogyProfiles.map((gp) =>
+        this.membershipsService.canManageAnyInGenealogy(userId, gp.genealogyId),
+      ),
     );
+    const canManage = managedChecks.some(Boolean);
+
     if (
       !canManage &&
-      !directLink &&
-      person.genealogyProfiles.length > 0 &&
-      !visibleProfiles.length
+      !person.genealogyProfiles.some((gp) => isVisibilityAllowed(gp.privacyLevel, false))
     ) {
-      throw new ForbiddenException('Insufficient permissions for this private person profile');
+      throw new ForbiddenException('Bạn không có quyền xem hồ sơ này');
     }
 
-    const maternalTargets: MaternalGenealogyTarget[] = [];
-    const seenTargetGenealogyIds = new Set<string>();
-    for (const gp of visibleProfiles) {
-      const targetsMap = await this.treeService.getAuthorizedMaternalTargetsMap(
-        userId,
-        gp.genealogyId,
-      );
-      const target = targetsMap.get(personId);
-      if (target && !seenTargetGenealogyIds.has(target.genealogyId)) {
-        seenTargetGenealogyIds.add(target.genealogyId);
-        maternalTargets.push(target);
-      }
-    }
-
-    const [rawParents, rawChildren, rawMarriages] = await Promise.all([
-      this.prisma.parentChildRelationship.findMany({
-        where: { deletedAt: null, childId: personId, genealogy: { deletedAt: null } },
-        include: {
-          parent: { select: { id: true, gender: true, fullName: true, birthYear: true } },
-        },
-      }),
-      this.prisma.parentChildRelationship.findMany({
-        where: { deletedAt: null, parentId: personId, genealogy: { deletedAt: null } },
-        include: {
-          child: { select: { id: true, gender: true, fullName: true, birthYear: true } },
-        },
-      }),
-      this.prisma.marriage.findMany({
-        where: {
-          deletedAt: null,
-          genealogy: { deletedAt: null },
-          OR: [{ personAId: personId }, { personBId: personId }],
-        },
-        include: {
-          personA: { select: { id: true, gender: true, fullName: true } },
-          personB: { select: { id: true, gender: true, fullName: true } },
-        },
-      }),
-    ]);
-
-    const relatedPersonIds = [
-      ...new Set([
-        ...rawParents.map((p) => p.parentId),
-        ...rawChildren.map((c) => c.childId),
-        ...rawMarriages.flatMap((m) => [m.personAId, m.personBId]),
-      ]),
+    const safe = sanitizeLivingPerson(person, canManage, false);
+    const marriages = [
+      ...person.marriagesAsA.map((m) => ({
+        ...m,
+        spouse: sanitizeLivingPerson(m.personB, canManage, false),
+      })),
+      ...person.marriagesAsB.map((m) => ({
+        ...m,
+        spouse: sanitizeLivingPerson(m.personA, canManage, false),
+      })),
     ];
 
-    const visibleRelatedIds = new Set<string>([personId]);
-    if (canManage) {
-      for (const id of relatedPersonIds) visibleRelatedIds.add(id);
-    } else if (relatedPersonIds.length > 0) {
-      const relProfiles = await this.prisma.genealogyPerson.findMany({
-        select: { personId: true, privacyLevel: true },
-        where: {
-          deletedAt: null,
-          genealogy: { deletedAt: null },
-          personId: { in: relatedPersonIds },
-        },
-      });
-      const profilesByPerson = new Map<string, MediaVisibility[]>();
-      for (const rp of relProfiles) {
-        const list = profilesByPerson.get(rp.personId) ?? [];
-        list.push(rp.privacyLevel);
-        profilesByPerson.set(rp.personId, list);
+    return {
+      ...safe,
+      marriages,
+      genealogyProfiles: person.genealogyProfiles,
+      children: person.parentRelationships.map((r) => ({
+        ...r,
+        child: sanitizeLivingPerson(r.child, canManage, false),
+      })),
+      parents: person.childRelationships.map((r) => ({
+        ...r,
+        parent: sanitizeLivingPerson(r.parent, canManage, false),
+      })),
+      siblings: [
+        ...person.siblingsAsA.map((s) => ({
+          ...s,
+          sibling: sanitizeLivingPerson(s.personB, canManage, false),
+        })),
+        ...person.siblingsAsB.map((s) => ({
+          ...s,
+          sibling: sanitizeLivingPerson(s.personA, canManage, false),
+        })),
+      ],
+    };
+  }
+
+  private async assertCanEditPerson(userId: string, personId: string) {
+    const profiles = await this.prisma.genealogyPerson.findMany({
+      where: { personId, deletedAt: null },
+      select: { branchId: true, genealogyId: true },
+    });
+    if (profiles.length === 0) {
+      const accessibleIds = await this.membershipsService.getAccessibleGenealogyIds(userId);
+      const checks = await Promise.all(
+        accessibleIds.map((gid) => this.membershipsService.canManageAnyInGenealogy(userId, gid)),
+      );
+      if (!checks.some(Boolean)) {
+        throw new ForbiddenException('Bạn không có quyền chỉnh sửa hồ sơ này');
       }
-      for (const id of relatedPersonIds) {
-        const levels = profilesByPerson.get(id);
-        if (!levels || levels.some((lvl) => isVisibilityAllowed(lvl, false))) {
-          visibleRelatedIds.add(id);
-        }
-      }
+      return profiles;
     }
 
-    const parents = rawParents.filter((p) => visibleRelatedIds.has(p.parentId));
-    const children = rawChildren.filter((c) => visibleRelatedIds.has(c.childId));
-    const marriages = rawMarriages.filter(
-      (m) => visibleRelatedIds.has(m.personAId) && visibleRelatedIds.has(m.personBId),
-    );
-
-    const visibleMediaItems = person.mediaItems.filter((m) =>
-      isVisibilityAllowed(m.visibility, canManage || canManageContent, m.uploadedById === userId),
-    );
-
-    const sanitized = sanitizeLivingPerson(person, canManage, Boolean(directLink));
-
-    return {
-      ...sanitized,
-      maternalTargets,
-      canEdit: canUpdatePerson,
-      genealogyProfiles: visibleProfiles,
-      relationships: { parents, children, marriages },
-      mediaItems: visibleMediaItems.map(({ genealogyId: _g, uploadedById: _u, ...rest }) => rest),
-      userLinks: canUpdatePerson
-        ? person.userLinks
-        : person.userLinks.filter((l) => l.userId === userId),
-    };
+    let allowed = false;
+    for (const gp of profiles) {
+      const membership = await this.membershipsService.getActiveMembership(userId, gp.genealogyId);
+      if (!membership) continue;
+      if (membership.role === MembershipRole.GENEALOGY_ADMIN) {
+        allowed = true;
+        break;
+      }
+      if (
+        membership.role === MembershipRole.BRANCH_ADMIN &&
+        membership.branchId &&
+        gp.branchId === membership.branchId
+      ) {
+        allowed = true;
+        break;
+      }
+    }
+    if (!allowed) {
+      throw new ForbiddenException('Bạn không có quyền chỉnh sửa hồ sơ ngoài phạm vi quản lý');
+    }
+    return profiles;
   }
 
   async update(userId: string, personId: string, dto: UpdatePersonDto) {
     const existing = await this.prisma.person.findFirst({
       where: { id: personId, deletedAt: null },
     });
-    if (!existing) throw new NotFoundException('Person not found');
+    if (!existing) throw new NotFoundException('Không tìm thấy hồ sơ');
+
+    const profiles = await this.assertCanEditPerson(userId, personId);
 
     return this.prisma.$transaction(async (tx) => {
-      const updated = await tx.person.update({
-        data: dto,
-        where: { id: personId },
-      });
-
+      const updated = await tx.person.update({ data: dto, where: { id: personId } });
       await this.auditService.record(
         {
           actorId: userId,
@@ -305,10 +328,10 @@ export class PersonsService {
           entityId: personId,
           beforeData: existing,
           entityType: 'Person',
+          genealogyId: profiles[0]?.genealogyId ?? null,
         },
         tx,
       );
-
       return updated;
     });
   }
@@ -317,171 +340,29 @@ export class PersonsService {
     const existing = await this.prisma.person.findFirst({
       where: { id: personId, deletedAt: null },
     });
-    if (!existing) throw new NotFoundException('Person not found');
+    if (!existing) throw new NotFoundException('Không tìm thấy hồ sơ');
+
+    const profiles = await this.assertCanEditPerson(userId, personId);
 
     return this.prisma.$transaction(async (tx) => {
-      const now = new Date();
-      const deleted = await tx.person.update({
+      const updated = await tx.person.update({
         where: { id: personId },
-        data: { deletedAt: now },
-      });
-      await tx.genealogyPerson.updateMany({
-        data: { deletedAt: now },
-        where: { personId, deletedAt: null },
+        data: { deletedAt: new Date() },
       });
       await this.auditService.record(
         {
           actorId: userId,
-          action: 'DELETE',
-          afterData: deleted,
+          afterData: updated,
           entityId: personId,
           beforeData: existing,
           entityType: 'Person',
+          action: 'SOFT_DELETE',
           reason: reason ?? null,
+          genealogyId: profiles[0]?.genealogyId ?? null,
         },
         tx,
       );
       return { id: personId, deleted: true };
-    });
-  }
-
-  async linkUser(actorId: string, personId: string, dto: LinkUserPersonDto) {
-    const [person, targetUser] = await Promise.all([
-      this.prisma.person.findFirst({
-        select: { id: true },
-        where: { id: personId, deletedAt: null },
-      }),
-      this.prisma.user.findUnique({
-        where: { id: dto.userId },
-        select: {
-          id: true,
-          roles: { select: { role: { select: { name: true } } } },
-        },
-      }),
-    ]);
-    if (!person) throw new NotFoundException('Person not found');
-    if (!targetUser) throw new NotFoundException('Target user not found');
-
-    const isTargetSystemAdmin = targetUser.roles?.some(
-      ({ role }) => role.name === SYSTEM_ADMIN_ROLE_NAME,
-    );
-    if (isTargetSystemAdmin) {
-      throw new BadRequestException(
-        'Tài khoản quản trị viên hệ thống không được phép liên kết với hồ sơ cá nhân trong gia phả',
-      );
-    }
-
-    const link = await this.prisma.userPerson.upsert({
-      where: { userId_personId: { personId, userId: dto.userId } },
-      update: {
-        assignedById: actorId,
-        linkType: dto.linkType,
-        notes: dto.notes ?? null,
-        isPrimary: dto.isPrimary ?? false,
-      },
-      create: {
-        personId,
-        userId: dto.userId,
-        assignedById: actorId,
-        linkType: dto.linkType,
-        notes: dto.notes ?? null,
-        isPrimary: dto.isPrimary ?? false,
-      },
-    });
-
-    await this.auditService.record({
-      actorId,
-      action: 'LINK',
-      afterData: link,
-      entityId: link.id,
-      entityType: 'UserPerson',
-    });
-
-    return link;
-  }
-
-  /**
-   * Proposes linking two Person records as the same individual.
-   * Never auto-merges; creates an ApprovalRequest and records an AuditLog entry.
-   */
-  async proposeIdentityLink(userId: string, dto: ProposeIdentityLinkDto) {
-    if (dto.sourcePersonId === dto.targetPersonId) {
-      throw new BadRequestException('Cannot link a person to themselves');
-    }
-
-    const foundPersons = await this.prisma.person.count({
-      where: { deletedAt: null, id: { in: [dto.sourcePersonId, dto.targetPersonId] } },
-    });
-    if (foundPersons < 2) {
-      throw new NotFoundException('One or both person records not found');
-    }
-
-    const [first, second] = [dto.sourcePersonId, dto.targetPersonId].sort();
-    return this.prisma.$transaction(async (tx) => {
-      const link = await tx.personIdentityLink.upsert({
-        where: { sourcePersonId_targetPersonId: { sourcePersonId: first, targetPersonId: second } },
-        update: {
-          proposedById: userId,
-          reason: dto.reason ?? null,
-          status: IdentityLinkStatus.PENDING,
-          evidenceText: dto.evidenceText ?? null,
-        },
-        create: {
-          proposedById: userId,
-          sourcePersonId: first,
-          targetPersonId: second,
-          reason: dto.reason ?? null,
-          status: IdentityLinkStatus.PENDING,
-          evidenceText: dto.evidenceText ?? null,
-        },
-      });
-
-      await tx.approvalRequest.create({
-        data: {
-          entityId: link.id,
-          requesterId: userId,
-          reason: dto.reason ?? null,
-          status: ApprovalStatus.PENDING,
-          entityType: 'PersonIdentityLink',
-          genealogyId: dto.genealogyId ?? null,
-          actionType: ApprovalActionType.LINK_IDENTITY,
-          proposedData: {
-            linkId: link.id,
-            sourcePersonId: first,
-            targetPersonId: second,
-            evidenceText: dto.evidenceText ?? null,
-          },
-        },
-      });
-
-      await this.auditService.record(
-        {
-          actorId: userId,
-          afterData: link,
-          entityId: link.id,
-          action: 'PROPOSE_LINK',
-          reason: dto.reason ?? null,
-          entityType: 'PersonIdentityLink',
-          genealogyId: dto.genealogyId ?? null,
-        },
-        tx,
-      );
-
-      return link;
-    });
-  }
-
-  async listIdentityLinks(userId: string) {
-    const canManage = await this.canManagePersons(userId);
-
-    return this.prisma.personIdentityLink.findMany({
-      orderBy: { createdAt: 'desc' },
-      include: {
-        approvedBy: { select: { id: true, fullName: true, email: canManage } },
-        proposedBy: { select: { id: true, fullName: true, email: canManage } },
-        sourcePerson: { select: { id: true, fullName: true, birthYear: true } },
-        targetPerson: { select: { id: true, fullName: true, birthYear: true } },
-      },
     });
   }
 }

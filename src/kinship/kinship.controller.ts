@@ -1,5 +1,5 @@
 import { Get, Body, Post, Param, Controller, ParseUUIDPipe } from '@nestjs/common';
-import { IsIn, IsInt, IsUUID, IsString, IsBoolean, MaxLength, IsOptional } from 'class-validator';
+import { IsIn, IsInt, IsUUID, IsString, MaxLength, IsOptional } from 'class-validator';
 
 import { KinshipService } from '@/kinship/kinship.service';
 import { CurrentUser, type UserPayload, RequirePermission } from '@/common/decorators';
@@ -14,10 +14,6 @@ class ResolveKinshipDto {
   @IsOptional()
   @IsUUID()
   genealogyId?: string;
-
-  @IsOptional()
-  @IsBoolean()
-  includeCrossGenealogy?: boolean;
 
   @IsOptional()
   @IsIn(['vi-north', 'vi-central', 'vi-south'])
@@ -81,17 +77,19 @@ export class KinshipController {
   @Get('genealogy/:genealogyId/rules')
   @RequirePermission('kinship', 'read')
   listGenealogyRules(
+    @CurrentUser() user: UserPayload,
     @Param('genealogyId', new ParseUUIDPipe({ version: '4' })) genealogyId: string,
   ) {
-    return this.kinshipService.listGenealogyRules(genealogyId);
+    return this.kinshipService.listGenealogyRules(user.id, genealogyId);
   }
 
   @Post('genealogy/:genealogyId/rules')
   @RequirePermission('kinship', 'manage_rules')
   upsertGenealogyRule(
+    @CurrentUser() user: UserPayload,
     @Param('genealogyId', new ParseUUIDPipe({ version: '4' })) genealogyId: string,
     @Body() dto: UpsertGenealogyKinshipRuleDto,
   ) {
-    return this.kinshipService.upsertGenealogyRule(genealogyId, dto);
+    return this.kinshipService.upsertGenealogyRule(user.id, genealogyId, dto);
   }
 }

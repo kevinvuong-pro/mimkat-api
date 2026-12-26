@@ -58,13 +58,12 @@ export class AuditService {
     },
     userId?: string,
   ) {
-    const canReadGenealogies =
-      userId && this.rbacService
-        ? await this.rbacService.hasPermission(userId, 'genealogies', 'read')
-        : true;
+    const isSysAdmin =
+      userId && this.rbacService ? await this.rbacService.isSystemAdmin(userId) : false;
 
     const where: Prisma.AuditLogWhereInput = {};
-    if (!canReadGenealogies) {
+    if (isSysAdmin) {
+      // system-admin only reads platform RBAC logs, never internal genealogy logs
       if (filters.genealogyId) {
         return createPaginatedData([], 0, pagination.page, pagination.limit);
       }
@@ -78,6 +77,29 @@ export class AuditService {
       where.entityType = filters.entityType
         ? filters.entityType
         : { in: [...SYSTEM_AUDIT_ENTITY_TYPES] };
+    } else if (userId) {
+      const managedMemberships =
+        (await this.prisma.genealogyMembership?.findMany({
+          select: { genealogyId: true },
+          where: {
+            userId,
+            status: 'APPROVED',
+            role: { in: ['GENEALOGY_ADMIN', 'BRANCH_ADMIN'] },
+          },
+        })) ?? [];
+      const managedGenealogyIds = managedMemberships.map((m) => m.genealogyId);
+      if (managedGenealogyIds.length === 0) {
+        return createPaginatedData([], 0, pagination.page, pagination.limit);
+      }
+      if (filters.genealogyId) {
+        if (!managedGenealogyIds.includes(filters.genealogyId)) {
+          return createPaginatedData([], 0, pagination.page, pagination.limit);
+        }
+        where.genealogyId = filters.genealogyId;
+      } else {
+        where.genealogyId = { in: managedGenealogyIds };
+      }
+      if (filters.entityType) where.entityType = filters.entityType;
     } else {
       if (filters.entityType) where.entityType = filters.entityType;
       if (filters.genealogyId) where.genealogyId = filters.genealogyId;

@@ -163,6 +163,7 @@ describe('ApprovalsService (Transaction Side-Effects, Global RBAC & Audit Log)',
 
     await expect(
       service.createRequest('member-1', {
+        entityId: 'p1',
         genealogyId: 'g1',
         entityType: 'Person',
         branchId: 'branch-from-g2',
@@ -210,5 +211,26 @@ describe('ApprovalsService (Transaction Side-Effects, Global RBAC & Audit Log)',
       ForbiddenException,
     );
     expect(mockTx.branch.update).not.toHaveBeenCalled();
+  });
+
+  it('Rejects UPDATE approval request when entityId is omitted', async () => {
+    await expect(
+      service.createRequest('member-1', {
+        genealogyId: 'g1',
+        entityType: 'Person',
+        actionType: ApprovalActionType.UPDATE,
+        proposedData: { fullName: 'Updated Name' },
+      }),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('Rejects approval request creation when genealogyId is missing', async () => {
+    await expect(
+      service.createRequest('member-1', {
+        entityType: 'Person',
+        actionType: ApprovalActionType.CREATE,
+        proposedData: { fullName: 'No Clan' },
+      }),
+    ).rejects.toThrow(BadRequestException);
   });
 });

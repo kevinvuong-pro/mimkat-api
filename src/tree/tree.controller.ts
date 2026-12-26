@@ -27,25 +27,6 @@ export class TreeController {
     });
   }
 
-  @Get('genealogy/:genealogyId/maternal-navigation/:personId')
-  @RequirePermission('genealogies', 'read')
-  checkMaternalNavigation(
-    @CurrentUser() user: UserPayload,
-    @Param('genealogyId', new ParseUUIDPipe({ version: '4' })) genealogyId: string,
-    @Param('personId', new ParseUUIDPipe({ version: '4' })) personId: string,
-  ) {
-    return this.treeService.checkMaternalNavigation(user.id, genealogyId, personId);
-  }
-
-  @Get('genealogy/:genealogyId/related-genealogies')
-  @RequirePermission('genealogies', 'read')
-  listRelatedGenealogies(
-    @CurrentUser() user: UserPayload,
-    @Param('genealogyId', new ParseUUIDPipe({ version: '4' })) genealogyId: string,
-  ) {
-    return this.treeService.listRelatedGenealogies(user.id, genealogyId);
-  }
-
   @Get('graph/:personId')
   @RequirePermission('genealogies', 'read')
   getRelationshipGraph(
@@ -53,13 +34,11 @@ export class TreeController {
     @Param('personId', new ParseUUIDPipe({ version: '4' })) personId: string,
     @Query('genealogyId') genealogyId?: string,
     @Query('depth') depth?: string,
-    @Query('includeCrossGenealogy') includeCrossGenealogy?: string,
     @Query('relationKinds') relationKinds?: string,
   ) {
     const parsedDepth = depth !== undefined ? Number(depth) : undefined;
     return this.treeService.getRelationshipGraph(user.id, personId, {
       genealogyId,
-      includeCrossGenealogy: includeCrossGenealogy === 'true',
       relationKinds: relationKinds ? relationKinds.split(',').map((s) => s.trim()) : undefined,
       depth: parsedDepth !== undefined && Number.isFinite(parsedDepth) ? parsedDepth : undefined,
     });

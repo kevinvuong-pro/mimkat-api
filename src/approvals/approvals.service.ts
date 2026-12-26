@@ -1,4 +1,5 @@
 import {
+  Optional,
   Injectable,
   NotFoundException,
   ForbiddenException,
@@ -10,6 +11,7 @@ import {
   SiblingType,
   ApprovalStatus,
   MarriageStatus,
+  MembershipRole,
   ParentChildType,
   ApprovalActionType,
   VerificationStatus,
@@ -17,6 +19,7 @@ import {
 import { RbacService } from '@/rbac/rbac.service';
 import { AuditService } from '@/audit/audit.service';
 import { PrismaService } from '@/prisma/prisma.service';
+import { MembershipsService } from '@/memberships/memberships.service';
 import { createPaginatedData, type PaginationParams } from '@/common/utils/pagination.util';
 import { CreateApprovalRequestDto, ReviewApprovalRequestDto } from '@/approvals/dto/approval.dto';
 
@@ -26,6 +29,7 @@ export class ApprovalsService {
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
     private readonly rbacService: RbacService,
+    @Optional() private readonly membershipsService?: MembershipsService,
   ) {}
 
   private async wouldCreateParentChildCycle(
@@ -72,22 +76,6 @@ export class ApprovalsService {
         ? req.proposedData
         : {}
     ) as Record<string, unknown>;
-
-    if (req.entityType === 'PersonIdentityLink') {
-      const linkId = req.entityId ?? (typeof data.linkId === 'string' ? data.linkId : null);
-      if (linkId) {
-        await tx.personIdentityLink.update({
-          where: { id: linkId },
-          data: {
-            status: 'CONFIRMED',
-            approvedAt: new Date(),
-            approvedById: reviewerId,
-          },
-        });
-        return linkId;
-      }
-      return null;
-    }
 
     if (req.entityType === 'Person') {
       if (req.actionType === ApprovalActionType.CREATE) {
@@ -167,6 +155,27 @@ export class ApprovalsService {
           updateFields.livingStatus = data.livingStatus as 'ALIVE' | 'UNKNOWN' | 'DECEASED';
         }
         await tx.person.update({ data: updateFields, where: { id: req.entityId } });
+        if (
+          req.genealogyId &&
+          (typeof data.branchId === 'string' ||
+            typeof data.generationIndex === 'number' ||
+            typeof data.birthOrderInFamily === 'number')
+        ) {
+          await tx.genealogyPerson.updateMany({
+            where: { deletedAt: null, personId: req.entityId, genealogyId: req.genealogyId },
+            data: {
+              ...(typeof data.branchId === 'string' && data.branchId
+                ? { branchId: data.branchId }
+                : {}),
+              ...(typeof data.generationIndex === 'number'
+                ? { generationIndex: data.generationIndex }
+                : {}),
+              ...(typeof data.birthOrderInFamily === 'number'
+                ? { birthOrderInFamily: data.birthOrderInFamily }
+                : {}),
+            },
+          });
+        }
         return req.entityId;
       }
 
@@ -459,23 +468,68 @@ export class ApprovalsService {
         });
         return created.id;
       }
+      if (req.actionType === ApprovalActionType.UPDATE && req.entityId) {
+        const target = await tx.branch.findFirst({
+          select: { id: true },
+          where: { deletedAt: null, id: req.entityId, genealogyId: req.genealogyId },
+        });
+        if (!target) {
+          throw new ForbiddenException('Branch does not belong to this genealogy');
+        }
+        await tx.branch.update({
+          where: { id: req.entityId },
+          data: {
+            ...(typeof data.name === 'string' && data.name.trim()
+              ? { name: data.name.trim() }
+              : {}),
+            ...(typeof data.code === 'string' ? { code: data.code || null } : {}),
+            ...(typeof data.description === 'string' ? { description: data.description } : {}),
+          },
+        });
+        return req.entityId;
+      }
     }
 
     return req.entityId;
   }
 
   async createRequest(userId: string, dto: CreateApprovalRequestDto) {
-    if (dto.branchId) {
-      if (!dto.genealogyId) {
-        throw new BadRequestException('genealogyId is required when branchId is specified');
-      }
+    if (!dto.genealogyId) {
+      throw new BadRequestException('genealogyId is required when creating an approval request');
+    }
+    if (this.membershipsService) {
+      await this.membershipsService.assertCanReadGenealogy(userId, dto.genealogyId);
+    }
+
+    if (
+      (dto.actionType === ApprovalActionType.UPDATE ||
+        dto.actionType === ApprovalActionType.DELETE) &&
+      !dto.entityId
+    ) {
+      throw new BadRequestException(
+        'entityId is required when proposing an UPDATE or DELETE request',
+      );
+    }
+
+    let resolvedBranchId = dto.branchId ?? null;
+    if (resolvedBranchId) {
       const branch = await this.prisma.branch.findFirst({
         select: { id: true },
-        where: { deletedAt: null, id: dto.branchId, genealogyId: dto.genealogyId },
+        where: { deletedAt: null, id: resolvedBranchId, genealogyId: dto.genealogyId },
       });
       if (!branch) {
         throw new BadRequestException('Specified branch does not belong to this genealogy');
       }
+    } else if (
+      dto.entityType === 'Person' &&
+      dto.entityId &&
+      typeof this.prisma.genealogyPerson?.findFirst === 'function'
+    ) {
+      const gp = await this.prisma.genealogyPerson.findFirst({
+        select: { branchId: true },
+        where: { deletedAt: null, personId: dto.entityId, genealogyId: dto.genealogyId },
+      });
+      resolvedBranchId = gp?.branchId ?? null;
     }
 
     return this.prisma.$transaction(async (tx) => {
@@ -483,9 +537,9 @@ export class ApprovalsService {
         data: {
           requesterId: userId,
           actionType: dto.actionType,
+          branchId: resolvedBranchId,
           entityType: dto.entityType,
           reason: dto.reason ?? null,
-          branchId: dto.branchId ?? null,
           entityId: dto.entityId ?? null,
           status: ApprovalStatus.PENDING,
           genealogyId: dto.genealogyId ?? null,
@@ -506,40 +560,30 @@ export class ApprovalsService {
         },
       });
 
-      // Notify users holding Global RBAC `approvals/review` (or `*/*`) permission
-      const reviewers =
-        (await tx.user?.findMany({
-          select: { id: true },
+      // Notify only GENEALOGY_ADMIN and matching BRANCH_ADMIN of THIS genealogy
+      const clanAdminMemberships =
+        (await tx.genealogyMembership?.findMany({
+          select: { userId: true },
           where: {
-            isActive: true,
-            id: { not: userId },
-            roles: {
-              some: {
-                role: {
-                  permissions: {
-                    some: {
-                      permission: {
-                        OR: [
-                          { action: '*', resource: '*' },
-                          { action: '*', resource: 'approvals' },
-                          { resource: '*', action: 'review' },
-                          { action: 'review', resource: 'approvals' },
-                        ],
-                      },
-                    },
-                  },
-                },
-              },
-            },
+            status: 'APPROVED',
+            userId: { not: userId },
+            genealogyId: dto.genealogyId,
+            OR: [
+              { role: MembershipRole.GENEALOGY_ADMIN },
+              ...(resolvedBranchId
+                ? [{ branchId: resolvedBranchId, role: MembershipRole.BRANCH_ADMIN }]
+                : []),
+            ],
           },
         })) ?? [];
 
-      for (const reviewer of reviewers) {
+      const notifiedUserIds = new Set(clanAdminMemberships.map((m) => m.userId));
+      for (const reviewerId of notifiedUserIds) {
         await tx.notification.create({
           data: {
             actorId: userId,
             url: '/approvals',
-            userId: reviewer.id,
+            userId: reviewerId,
             type: 'APPROVAL_REQUESTED',
             title: `Yêu cầu phê duyệt mới (${dto.entityType})`,
             body: dto.reason ?? `Đề xuất ${dto.actionType} trên ${dto.entityType}`,
@@ -564,18 +608,59 @@ export class ApprovalsService {
     });
   }
 
+  private canActorReviewRequest(
+    managedScopes: Array<{ genealogyId: string; role: MembershipRole; branchId: null | string }>,
+    req: { entityType: string; branchId: null | string; genealogyId: null | string },
+  ): boolean {
+    if (!req.genealogyId) return false;
+    for (const s of managedScopes) {
+      if (s.genealogyId !== req.genealogyId) continue;
+      if (s.role === MembershipRole.GENEALOGY_ADMIN) return true;
+      if (
+        s.role === MembershipRole.BRANCH_ADMIN &&
+        s.branchId &&
+        req.entityType !== 'Branch' &&
+        req.branchId === s.branchId
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   async list(
     userId: string,
     pagination: PaginationParams,
     filters: { mineOnly?: boolean; genealogyId?: string; status?: ApprovalStatus },
   ) {
-    const canReviewAll = await this.rbacService.hasPermission(userId, 'approvals', 'review');
-    const where: Prisma.ApprovalRequestWhereInput = {};
-    if (filters.status) where.status = filters.status;
-    if (filters.genealogyId) where.genealogyId = filters.genealogyId;
-    if (filters.mineOnly || !canReviewAll) {
-      where.requesterId = userId;
+    const managedScopes = this.membershipsService
+      ? await this.membershipsService.getManagedGenealogyScopes(userId)
+      : [];
+
+    const andClauses: Prisma.ApprovalRequestWhereInput[] = [];
+    if (filters.status) andClauses.push({ status: filters.status });
+    if (filters.genealogyId) andClauses.push({ genealogyId: filters.genealogyId });
+
+    if (filters.mineOnly || managedScopes.length === 0) {
+      andClauses.push({ requesterId: userId });
+    } else {
+      const scopeOrClauses: Prisma.ApprovalRequestWhereInput[] = [{ requesterId: userId }];
+      for (const s of managedScopes) {
+        if (s.role === MembershipRole.GENEALOGY_ADMIN) {
+          scopeOrClauses.push({ genealogyId: s.genealogyId });
+        } else if (s.role === MembershipRole.BRANCH_ADMIN && s.branchId) {
+          scopeOrClauses.push({
+            branchId: s.branchId,
+            genealogyId: s.genealogyId,
+            entityType: { not: 'Branch' },
+          });
+        }
+      }
+      andClauses.push({ OR: scopeOrClauses });
     }
+
+    const where: Prisma.ApprovalRequestWhereInput =
+      andClauses.length === 1 ? andClauses[0] : andClauses.length > 1 ? { AND: andClauses } : {};
 
     const [items, total] = await Promise.all([
       this.prisma.approvalRequest.findMany({
@@ -596,7 +681,11 @@ export class ApprovalsService {
 
     const enrichedItems = items.map((req) => ({
       ...req,
-      canReview: canReviewAll && req.status === ApprovalStatus.PENDING,
+      canReview:
+        req.status === ApprovalStatus.PENDING &&
+        (this.membershipsService
+          ? this.canActorReviewRequest(managedScopes, req)
+          : managedScopes.length > 0),
     }));
 
     return createPaginatedData(enrichedItems, total, pagination.page, pagination.limit);
@@ -613,20 +702,25 @@ export class ApprovalsService {
     if (existing.status !== ApprovalStatus.PENDING) {
       throw new BadRequestException(`Request is already ${existing.status}`);
     }
+    if (this.membershipsService) {
+      if (!existing.genealogyId) {
+        throw new ForbiddenException('Yêu cầu không gắn với dòng họ hợp lệ');
+      }
+      if (existing.entityType === 'Branch' || !existing.branchId) {
+        await this.membershipsService.assertCanManageGenealogy(userId, existing.genealogyId);
+      } else {
+        await this.membershipsService.assertCanManageBranch(
+          userId,
+          existing.genealogyId,
+          existing.branchId,
+        );
+      }
+    }
 
     return this.prisma.$transaction(async (tx) => {
       let appliedEntityId = existing.entityId;
       if (decision === 'APPROVED') {
         appliedEntityId = await this.applyApprovedMutation(tx, userId, existing);
-      } else if (existing.entityType === 'PersonIdentityLink' && existing.entityId) {
-        await tx.personIdentityLink.update({
-          where: { id: existing.entityId },
-          data: {
-            status: 'REJECTED',
-            approvedById: userId,
-            approvedAt: new Date(),
-          },
-        });
       }
 
       const updated = await tx.approvalRequest.update({

@@ -2,9 +2,16 @@ import {
   Injectable,
   ConflictException,
   NotFoundException,
+  ForbiddenException,
   BadRequestException,
 } from '@nestjs/common';
 
+import {
+  Prisma,
+  MembershipRole,
+  MembershipStatus,
+  GenealogyVisibility,
+} from '@/generated/prisma/client';
 import {
   CreateBranchDto,
   UpdateBranchDto,
@@ -15,7 +22,7 @@ import {
 import { RbacService } from '@/rbac/rbac.service';
 import { AuditService } from '@/audit/audit.service';
 import { PrismaService } from '@/prisma/prisma.service';
-import { Prisma, GenealogyVisibility } from '@/generated/prisma/client';
+import { MembershipsService } from '@/memberships/memberships.service';
 import { createPaginatedData, type PaginationParams } from '@/common/utils/pagination.util';
 import { isVisibilityAllowed, sanitizeLivingPerson } from '@/common/utils/genealogy-privacy.util';
 
@@ -25,24 +32,17 @@ export class GenealogiesService {
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
     private readonly rbacService: RbacService,
+    private readonly membershipsService: MembershipsService,
   ) {}
 
-  private hasManageAccess(userId: string): Promise<boolean> {
-    return this.rbacService.hasAnyPermission(userId, [
-      { action: 'update', resource: 'genealogies' },
-      { action: 'delete', resource: 'genealogies' },
-    ]);
-  }
-
-  private canViewSensitivePersons(userId: string): Promise<boolean> {
-    return this.rbacService.hasAnyPermission(userId, [
-      { action: 'update', resource: 'genealogies' },
-      { action: 'update', resource: 'persons' },
-      { action: 'delete', resource: 'persons' },
-    ]);
-  }
-
   async create(userId: string, dto: CreateGenealogyDto) {
+    const isSysAdmin = await this.rbacService.isSystemAdmin(userId);
+    if (isSysAdmin) {
+      throw new ForbiddenException(
+        'Quản trị viên hệ thống không được tạo hoặc quản lý dữ liệu chi tiết gia phả',
+      );
+    }
+
     const existing = await this.prisma.genealogy.findUnique({ where: { slug: dto.slug } });
     if (existing) throw new ConflictException(`Genealogy slug "${dto.slug}" already exists`);
 
@@ -60,6 +60,19 @@ export class GenealogiesService {
         },
       });
 
+      // Creator automatically becomes approved GENEALOGY_ADMIN of the new genealogy
+      await tx.genealogyMembership.create({
+        data: {
+          userId,
+          reviewedById: userId,
+          reviewedAt: new Date(),
+          genealogyId: genealogy.id,
+          status: MembershipStatus.APPROVED,
+          role: MembershipRole.GENEALOGY_ADMIN,
+        },
+      });
+      await this.membershipsService.syncUserRolesFromMemberships(tx, userId, userId);
+
       await this.auditService.record(
         {
           actorId: userId,
@@ -76,9 +89,15 @@ export class GenealogiesService {
     });
   }
 
-  async findAll(_userId: string, pagination: PaginationParams, search?: string) {
+  async findAll(userId: string, pagination: PaginationParams, search?: string) {
+    const accessibleIds = await this.membershipsService.getAccessibleGenealogyIds(userId);
+    if (accessibleIds.length === 0) {
+      return createPaginatedData([], 0, pagination.page, pagination.limit);
+    }
+
     const where: Prisma.GenealogyWhereInput = {
       deletedAt: null,
+      id: { in: accessibleIds },
       ...(search?.trim()
         ? {
             OR: [
@@ -98,10 +117,15 @@ export class GenealogiesService {
         orderBy: { createdAt: 'desc' },
         include: {
           defaultRuleSet: { select: { id: true, code: true, name: true, scope: true } },
+          memberships: {
+            where: { userId },
+            select: { id: true, role: true, status: true, branchId: true },
+          },
           _count: {
             select: {
               persons: { where: { deletedAt: null } },
               branches: { where: { deletedAt: null } },
+              memberships: { where: { status: MembershipStatus.PENDING } },
             },
           },
         },
@@ -109,10 +133,20 @@ export class GenealogiesService {
       this.prisma.genealogy.count({ where }),
     ]);
 
-    return createPaginatedData(items, total, pagination.page, pagination.limit);
+    return createPaginatedData(
+      items.map(({ memberships, ...g }) => ({
+        ...g,
+        myMembership: memberships[0] ?? null,
+      })),
+      total,
+      pagination.page,
+      pagination.limit,
+    );
   }
 
-  async findOne(_userId: string, genealogyId: string) {
+  async findOne(userId: string, genealogyId: string) {
+    const myMembership = await this.membershipsService.assertCanReadGenealogy(userId, genealogyId);
+
     const genealogy = await this.prisma.genealogy.findFirst({
       where: { deletedAt: null, id: genealogyId },
       include: {
@@ -122,6 +156,7 @@ export class GenealogiesService {
             persons: { where: { deletedAt: null } },
             marriages: { where: { deletedAt: null } },
             parentChildren: { where: { deletedAt: null } },
+            memberships: { where: { status: MembershipStatus.PENDING } },
           },
         },
         branches: {
@@ -135,10 +170,12 @@ export class GenealogiesService {
       },
     });
     if (!genealogy) throw new NotFoundException('Genealogy not found');
-    return genealogy;
+    return { ...genealogy, myMembership };
   }
 
   async update(userId: string, genealogyId: string, dto: UpdateGenealogyDto) {
+    await this.membershipsService.assertCanManageGenealogy(userId, genealogyId);
+
     const existing = await this.prisma.genealogy.findFirst({
       where: { deletedAt: null, id: genealogyId },
     });
@@ -163,6 +200,8 @@ export class GenealogiesService {
   }
 
   async createBranch(userId: string, genealogyId: string, dto: CreateBranchDto) {
+    await this.membershipsService.assertCanManageGenealogy(userId, genealogyId);
+
     const genealogy = await this.prisma.genealogy.findFirst({
       select: { id: true },
       where: { deletedAt: null, id: genealogyId },
@@ -208,6 +247,8 @@ export class GenealogiesService {
   }
 
   async updateBranch(userId: string, genealogyId: string, branchId: string, dto: UpdateBranchDto) {
+    await this.membershipsService.assertCanManageGenealogy(userId, genealogyId);
+
     const existing = await this.prisma.branch.findFirst({
       where: { genealogyId, id: branchId, deletedAt: null },
     });
@@ -258,6 +299,8 @@ export class GenealogiesService {
   }
 
   async deleteBranch(userId: string, genealogyId: string, branchId: string) {
+    await this.membershipsService.assertCanManageGenealogy(userId, genealogyId);
+
     const existing = await this.prisma.branch.findFirst({
       where: { genealogyId, id: branchId, deletedAt: null },
     });
@@ -284,7 +327,9 @@ export class GenealogiesService {
     });
   }
 
-  async listBranches(_userId: string, genealogyId: string) {
+  async listBranches(userId: string, genealogyId: string) {
+    await this.membershipsService.assertCanReadGenealogy(userId, genealogyId);
+
     const genealogy = await this.prisma.genealogy.findFirst({
       select: { id: true },
       where: { deletedAt: null, id: genealogyId },
@@ -302,6 +347,8 @@ export class GenealogiesService {
   }
 
   async upsertPerson(userId: string, genealogyId: string, dto: AddGenealogyPersonDto) {
+    await this.membershipsService.assertCanManageBranch(userId, genealogyId, dto.branchId ?? null);
+
     const [genealogy, personExists] = await Promise.all([
       this.prisma.genealogy.findFirst({
         select: { id: true },
@@ -388,6 +435,8 @@ export class GenealogiesService {
     });
     if (!existing) throw new NotFoundException('Person is not in this genealogy');
 
+    await this.membershipsService.assertCanManageBranch(userId, genealogyId, existing.branchId);
+
     return this.prisma.$transaction(async (tx) => {
       const removed = await tx.genealogyPerson.update({
         where: { id: existing.id },
@@ -415,21 +464,18 @@ export class GenealogiesService {
     pagination: PaginationParams,
     filters?: { search?: string; branchId?: string; generationIndex?: number },
   ) {
-    const [genealogy, canManage, canViewSensitive, selfLinks] = await Promise.all([
-      this.prisma.genealogy.findFirst({
-        select: { id: true },
-        where: { deletedAt: null, id: genealogyId },
-      }),
-      this.hasManageAccess(userId),
-      this.canViewSensitivePersons(userId),
-      this.prisma.userPerson.findMany({
-        where: { userId },
-        select: { personId: true },
-      }),
-    ]);
+    const membership = await this.membershipsService.assertCanReadGenealogy(userId, genealogyId);
+    const canManage =
+      membership.role === MembershipRole.GENEALOGY_ADMIN ||
+      membership.role === MembershipRole.BRANCH_ADMIN;
+    const canViewSensitive = canManage;
+
+    const genealogy = await this.prisma.genealogy.findFirst({
+      select: { id: true },
+      where: { deletedAt: null, id: genealogyId },
+    });
     if (!genealogy) throw new NotFoundException('Genealogy not found');
 
-    const directPersonIds = new Set(selfLinks.map((l) => l.personId));
     const allowedPrivacy: Prisma.GenealogyPersonWhereInput = canManage
       ? {}
       : { privacyLevel: { notIn: ['PRIVATE', 'ADMIN_ONLY'] } };
@@ -470,7 +516,7 @@ export class GenealogiesService {
       .filter((gp) => isVisibilityAllowed(gp.privacyLevel, canManage))
       .map((gp) => ({
         ...gp,
-        person: sanitizeLivingPerson(gp.person, canViewSensitive, directPersonIds.has(gp.personId)),
+        person: sanitizeLivingPerson(gp.person, canViewSensitive, false),
       }));
 
     return createPaginatedData(items, total, pagination.page, pagination.limit);

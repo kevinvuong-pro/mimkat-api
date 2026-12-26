@@ -1,37 +1,50 @@
-import { BadRequestException } from '@nestjs/common';
+import { ForbiddenException, BadRequestException } from '@nestjs/common';
 
 import { RbacService } from '@/rbac/rbac.service';
 import { AuditService } from '@/audit/audit.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { ParentChildType } from '@/generated/prisma/client';
+import { MembershipsService } from '@/memberships/memberships.service';
 import { RelationshipsService } from '@/relationships/relationships.service';
 
 describe('RelationshipsService (Marriage-Child Integrity, Cycle Checks & Global RBAC Privacy)', () => {
   const mockTx = {
-    genealogyPerson: { findMany: jest.fn() },
     marriage: { create: jest.fn(), findFirst: jest.fn() },
+    genealogyPerson: { count: jest.fn(), findMany: jest.fn() },
     parentChildRelationship: { create: jest.fn(), findMany: jest.fn() },
   };
   const mockPrisma = {
     marriage: { findMany: jest.fn() },
-    genealogyPerson: { findMany: jest.fn() },
     siblingRelationship: { findMany: jest.fn() },
     parentChildRelationship: { findMany: jest.fn() },
+    genealogyPerson: { count: jest.fn(), findMany: jest.fn() },
     $transaction: jest.fn((cb: (tx: typeof mockTx) => unknown) => cb(mockTx)),
   };
   const mockAudit = { record: jest.fn() };
   const mockRbac = {
     hasAnyPermission: jest.fn(),
   };
+  const mockMemberships = {
+    assertCanReadGenealogy: jest.fn(),
+    canManageAnyInGenealogy: jest.fn(),
+  };
 
   let service: RelationshipsService;
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockMemberships.assertCanReadGenealogy.mockResolvedValue({
+      id: 'm1',
+      branchId: null,
+      genealogyId: 'g1',
+      role: 'GENEALOGY_ADMIN',
+    });
+    mockMemberships.canManageAnyInGenealogy.mockResolvedValue(true);
     service = new RelationshipsService(
       mockPrisma as unknown as PrismaService,
       mockAudit as unknown as AuditService,
       mockRbac as unknown as RbacService,
+      mockMemberships as unknown as MembershipsService,
     );
   });
 
@@ -130,7 +143,12 @@ describe('RelationshipsService (Marriage-Child Integrity, Cycle Checks & Global 
   });
 
   it('hides relationships involving PRIVATE / ADMIN_ONLY profiles for read-only RBAC users', async () => {
-    mockRbac.hasAnyPermission.mockResolvedValue(false);
+    mockMemberships.assertCanReadGenealogy.mockResolvedValue({
+      branchId: null,
+      id: 'm-reader',
+      role: 'MEMBER',
+      genealogyId: 'g1',
+    });
     mockPrisma.genealogyPerson.findMany.mockResolvedValue([
       { personId: 'p-public', privacyLevel: 'GENEALOGY' },
       { personId: 'p-private', privacyLevel: 'PRIVATE' },
@@ -149,5 +167,39 @@ describe('RelationshipsService (Marriage-Child Integrity, Cycle Checks & Global 
 
     const res = await service.listByGenealogy('reader-user', 'g1');
     expect(res.parentChildren).toHaveLength(0);
+  });
+
+  it('blocks non-member from reading or mutating relationships of another genealogy (IDOR)', async () => {
+    mockMemberships.assertCanReadGenealogy.mockRejectedValue(
+      new ForbiddenException('Not a member of this genealogy'),
+    );
+    await expect(service.listByGenealogy('stranger', 'g-other')).rejects.toThrow(
+      ForbiddenException,
+    );
+    await expect(
+      service.createMarriage('stranger', {
+        personAId: 'p1',
+        personBId: 'p2',
+        genealogyId: 'g-other',
+      }),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('blocks BRANCH_ADMIN from modifying a marriage where neither spouse belongs to their branch', async () => {
+    mockMemberships.assertCanReadGenealogy.mockResolvedValue({
+      id: 'm-ba',
+      genealogyId: 'g1',
+      branchId: 'branch-1',
+      role: 'BRANCH_ADMIN',
+    });
+    mockPrisma.genealogyPerson.count.mockResolvedValue(0);
+
+    await expect(
+      service.createMarriage('branch-1-admin', {
+        genealogyId: 'g1',
+        personAId: 'p-branch-2-a',
+        personBId: 'p-branch-2-b',
+      }),
+    ).rejects.toThrow(ForbiddenException);
   });
 });

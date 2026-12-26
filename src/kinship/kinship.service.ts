@@ -1,11 +1,11 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
 
-import { RbacService } from '@/rbac/rbac.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { KinshipResolver } from '@/kinship/kinship-engine';
 import { REGIONAL_RULESETS } from '@/kinship/regional-rules';
 import { KinshipRuleSetScope } from '@/generated/prisma/client';
 import { buildKinshipGraph } from '@/kinship/relationship-path-finder';
+import { MembershipsService } from '@/memberships/memberships.service';
 import { isVisibilityAllowed } from '@/common/utils/genealogy-privacy.util';
 import type { KinshipRuleOverride, KinshipResolutionResult } from '@/kinship/kinship.types';
 
@@ -13,7 +13,6 @@ export interface ResolveKinshipQueryDto {
   personAId: string;
   personBId: string;
   genealogyId?: string;
-  includeCrossGenealogy?: boolean;
   regionCode?: 'vi-north' | 'vi-south' | 'vi-central';
 }
 
@@ -35,7 +34,7 @@ export class KinshipService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly rbacService: RbacService,
+    private readonly membershipsService: MembershipsService,
   ) {}
 
   async listRuleSets() {
@@ -54,7 +53,8 @@ export class KinshipService {
     };
   }
 
-  async listGenealogyRules(genealogyId: string) {
+  async listGenealogyRules(userId: string, genealogyId: string) {
+    await this.membershipsService.assertCanReadGenealogy(userId, genealogyId);
     return this.prisma.kinshipRule.findMany({
       orderBy: [{ priority: 'desc' }, { ruleKey: 'asc' }],
       where: {
@@ -64,7 +64,12 @@ export class KinshipService {
     });
   }
 
-  async upsertGenealogyRule(genealogyId: string, dto: UpsertGenealogyKinshipRuleInput) {
+  async upsertGenealogyRule(
+    userId: string,
+    genealogyId: string,
+    dto: UpsertGenealogyKinshipRuleInput,
+  ) {
+    await this.membershipsService.assertCanManageGenealogy(userId, genealogyId);
     const genealogy = await this.prisma.genealogy.findFirst({
       where: { deletedAt: null, id: genealogyId },
       select: { id: true, name: true, slug: true, defaultRuleSetId: true },
@@ -115,25 +120,24 @@ export class KinshipService {
   }
 
   async resolve(userId: string, dto: ResolveKinshipQueryDto): Promise<KinshipResolutionResult> {
-    const [canManage, allGenealogies] = await Promise.all([
-      this.rbacService.hasAnyPermission(userId, [
-        { action: 'update', resource: 'genealogies' },
-        { action: 'update', resource: 'persons' },
-      ]),
-      this.prisma.genealogy.findMany({
-        select: { id: true },
-        where: { deletedAt: null },
-      }),
-    ]);
+    const accessibleIds = await this.membershipsService.getAccessibleGenealogyIds(userId);
+    if (!accessibleIds.length) {
+      throw new ForbiddenException('Bạn chưa tham gia dòng họ nào để tra cứu vai vế');
+    }
 
-    const allIds = allGenealogies.map((g) => g.id);
-    const scopeIds = dto.includeCrossGenealogy
-      ? allIds
-      : dto.genealogyId
-        ? allIds.includes(dto.genealogyId)
-          ? [dto.genealogyId]
-          : []
-        : allIds;
+    let scopeIds: string[];
+    if (dto.genealogyId) {
+      await this.membershipsService.assertCanReadGenealogy(userId, dto.genealogyId);
+      scopeIds = [dto.genealogyId];
+    } else {
+      scopeIds = accessibleIds;
+    }
+
+    const canManageChecks = await Promise.all(
+      scopeIds.map((gid) => this.membershipsService.canManageAnyInGenealogy(userId, gid)),
+    );
+    const canManage = canManageChecks.some(Boolean);
+    const allIds = scopeIds;
 
     if (!scopeIds.length) {
       return this.resolver.resolve(buildKinshipGraph([], [], []), dto.personAId, dto.personBId, {
@@ -191,31 +195,7 @@ export class KinshipService {
       isVisibilityAllowed(gp.privacyLevel, canManage),
     );
 
-    const allProfilePersonIds = [...new Set(visibleProfiles.map((gp) => gp.personId))];
-    const confirmedIdentityLinks = allProfilePersonIds.length
-      ? ((await this.prisma.personIdentityLink?.findMany({
-          select: { sourcePersonId: true, targetPersonId: true },
-          where: {
-            status: 'CONFIRMED',
-            sourcePersonId: { in: allProfilePersonIds },
-            targetPersonId: { in: allProfilePersonIds },
-          },
-        })) ?? [])
-      : [];
-
-    const parentUF = new Map<string, string>();
-    const findCanonical = (id: string): string => {
-      const p = parentUF.get(id);
-      if (!p || p === id) return id;
-      const root = findCanonical(p);
-      parentUF.set(id, root);
-      return root;
-    };
-    for (const link of confirmedIdentityLinks) {
-      const rA = findCanonical(link.sourcePersonId);
-      const rB = findCanonical(link.targetPersonId);
-      if (rA !== rB) parentUF.set(rB, rA);
-    }
+    const findCanonical = (id: string): string => id;
 
     for (const gp of visibleProfiles) {
       const canonicalId = findCanonical(gp.personId);

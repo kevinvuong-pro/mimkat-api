@@ -59,6 +59,10 @@ export class RbacService {
       where: { id: userId },
       select: {
         isActive: true,
+        memberships: {
+          select: { role: true },
+          where: { status: 'APPROVED' },
+        },
         roles: {
           select: {
             role: {
@@ -85,6 +89,35 @@ export class RbacService {
         ),
       ),
     );
+
+    if (!isSystemAdmin) {
+      const activeMemberships =
+        (user as { memberships?: Array<{ role: string }> }).memberships ?? [];
+      const derivedRoleNames = new Set<string>();
+      const existingRoleNames = new Set(user.roles.map(({ role }) => role.name));
+      for (const m of activeMemberships) {
+        if (m.role === 'GENEALOGY_ADMIN' && !existingRoleNames.has('genealogy-admin')) {
+          derivedRoleNames.add('genealogy-admin');
+        } else if (m.role === 'BRANCH_ADMIN' && !existingRoleNames.has('branch-admin')) {
+          derivedRoleNames.add('branch-admin');
+        }
+      }
+      if (derivedRoleNames.size > 0 && typeof database.role?.findMany === 'function') {
+        const derivedRoles = await database.role.findMany({
+          where: { name: { in: [...derivedRoleNames] } },
+          select: {
+            permissions: {
+              select: { permission: { select: { action: true, resource: true } } },
+            },
+          },
+        });
+        for (const r of derivedRoles ?? []) {
+          for (const { permission } of r.permissions ?? []) {
+            grants.add(permissionCode(permission.resource, permission.action));
+          }
+        }
+      }
+    }
 
     return { grants, isSystemAdmin };
   }
@@ -251,7 +284,7 @@ export class RbacService {
           fullName: true,
           isActive: true,
           username: true,
-          _count: { select: { personLinks: true } },
+          _count: { select: { memberships: true } },
           roles: { select: { role: { select: { id: true, name: true, isSystem: true } } } },
         },
       }),
@@ -266,7 +299,7 @@ export class RbacService {
       this.config?.get<string>('CLOUDINARY_CLOUD_NAME') ?? process.env.CLOUDINARY_CLOUD_NAME;
     const resolvedUsers = users.map(({ _count, ...user }) => ({
       ...user,
-      hasPersonLink: (_count?.personLinks ?? 0) > 0,
+      hasGenealogyMembership: (_count?.memberships ?? 0) > 0,
       avatar: buildAvatarUrl(user.avatar, s3Endpoint, s3BucketName, {
         storageProvider,
         cloudinaryCloudName,
@@ -576,11 +609,11 @@ export class RbacService {
             );
           }
 
-          const linkedPersonCount =
-            (await transaction.userPerson?.count({ where: { userId } })) ?? 0;
-          if (linkedPersonCount > 0) {
+          const membershipCount =
+            (await transaction.genealogyMembership?.count({ where: { userId } })) ?? 0;
+          if (membershipCount > 0) {
             throw new ConflictException(
-              'Không thể gán vai trò quản trị viên hệ thống cho tài khoản đang liên kết với hồ sơ cá nhân trong gia phả',
+              'Không thể gán vai trò quản trị viên hệ thống cho tài khoản đang tham gia dòng họ',
             );
           }
         }

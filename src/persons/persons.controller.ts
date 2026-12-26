@@ -10,14 +10,9 @@ import {
   ParseUUIDPipe,
 } from '@nestjs/common';
 
-import {
-  CreatePersonDto,
-  UpdatePersonDto,
-  LinkUserPersonDto,
-  ProposeIdentityLinkDto,
-} from '@/persons/dto/person.dto';
 import { PersonsService } from '@/persons/persons.service';
 import { getPaginationParams } from '@/common/utils/pagination.util';
+import { CreatePersonDto, UpdatePersonDto } from '@/persons/dto/person.dto';
 import { CurrentUser, type UserPayload, RequirePermission } from '@/common/decorators';
 
 @Controller('persons')
@@ -39,18 +34,6 @@ export class PersonsController {
     @Query('search') search?: string,
   ) {
     return this.personsService.findAll(user.id, getPaginationParams(page, limit), search);
-  }
-
-  @Get('identity-links')
-  @RequirePermission('persons', 'read')
-  listIdentityLinks(@CurrentUser() user: UserPayload) {
-    return this.personsService.listIdentityLinks(user.id);
-  }
-
-  @Post('identity-links')
-  @RequirePermission('persons', 'create')
-  proposeIdentityLink(@CurrentUser() user: UserPayload, @Body() dto: ProposeIdentityLinkDto) {
-    return this.personsService.proposeIdentityLink(user.id, dto);
   }
 
   @Get(':id')
@@ -80,15 +63,5 @@ export class PersonsController {
     @Query('reason') reason?: string,
   ) {
     return this.personsService.softDelete(user.id, id, reason);
-  }
-
-  @Post(':id/link-user')
-  @RequirePermission('persons', 'update')
-  linkUser(
-    @CurrentUser() user: UserPayload,
-    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
-    @Body() dto: LinkUserPersonDto,
-  ) {
-    return this.personsService.linkUser(user.id, id, dto);
   }
 }

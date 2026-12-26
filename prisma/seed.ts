@@ -10,6 +10,7 @@ import {
   ConversationType,
   NotificationDeliveryStatus,
 } from '../src/generated/prisma/client.js';
+import { seedGiaPha } from './seed-giapha.js';
 
 // ============================================================
 // HELPERS & DETERMINISTIC UUIDS (UUID v4 compliant)
@@ -79,7 +80,35 @@ const SYSTEM_ROLES = [
     isSystem: true,
     id: '00000000-0000-4000-8000-000000000003',
     description:
-      'Thành viên dòng họ: tra cứu gia phả, vai vế xưng hô, gửi đề xuất bổ sung, báo danh sự kiện, nhắn tin và nhận thông báo',
+      'Tài khoản người dùng thông thường: gửi yêu cầu tham gia dòng họ/chi họ, tra cứu gia phả được duyệt, gửi đề xuất chỉnh sửa, nhắn tin và nhận thông báo',
+  },
+  {
+    isSystem: true,
+    name: 'genealogy-admin',
+    id: '00000000-0000-4000-8000-000000000005',
+    description:
+      'Quản trị viên dòng họ: quản lý toàn bộ dữ liệu, chi họ, phê duyệt thành viên và đề xuất thuộc dòng họ được giao',
+  },
+  {
+    isSystem: true,
+    name: 'branch-admin',
+    id: '00000000-0000-4000-8000-000000000006',
+    description:
+      'Quản trị viên chi họ: quản lý thành viên, dữ liệu và phê duyệt đề xuất trong phạm vi chi họ được giao',
+  },
+  {
+    isSystem: true,
+    name: 'genealogy-admin',
+    id: '00000000-0000-4000-8000-000000000005',
+    description:
+      'Quản trị viên dòng họ: quản lý toàn bộ dữ liệu, chi họ, phê duyệt thành viên và đề xuất thuộc dòng họ được giao',
+  },
+  {
+    isSystem: true,
+    name: 'branch-admin',
+    id: '00000000-0000-4000-8000-000000000006',
+    description:
+      'Quản trị viên chi họ: quản lý thành viên, dữ liệu và phê duyệt đề xuất trong phạm vi chi họ được giao',
   },
 ] as const;
 
@@ -371,6 +400,32 @@ const SYSTEM_PERMISSIONS = [
     id: '00000000-0000-4000-8000-000000000a01',
     description: 'Xem nhật ký lịch sử thay đổi theo phạm vi phân quyền',
   },
+
+  // Thành viên & Yêu cầu tham gia gia tộc (Memberships)
+  {
+    action: 'read',
+    resource: 'memberships',
+    id: '00000000-0000-4000-8000-000000000b01',
+    description: 'Xem danh sách thành viên và yêu cầu tham gia dòng họ/chi họ',
+  },
+  {
+    action: 'request',
+    resource: 'memberships',
+    id: '00000000-0000-4000-8000-000000000b02',
+    description: 'Gửi yêu cầu tham gia dòng họ/chi họ',
+  },
+  {
+    action: 'review',
+    resource: 'memberships',
+    id: '00000000-0000-4000-8000-000000000b03',
+    description: 'Phê duyệt hoặc từ chối yêu cầu tham gia dòng họ/chi họ',
+  },
+  {
+    action: 'manage',
+    resource: 'memberships',
+    id: '00000000-0000-4000-8000-000000000b04',
+    description: 'Thay đổi vai trò hoặc xóa thành viên trong dòng họ/chi họ',
+  },
 ] as const;
 
 const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
@@ -424,6 +479,7 @@ const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
     'notifications/manage_devices',
     'chat/read',
     'chat/send',
+    'memberships/request',
     'genealogies/read',
     'persons/read',
     'relationships/read',
@@ -439,6 +495,7 @@ const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
     'notifications/create',
     'chat/read',
     'chat/send',
+    'memberships/request',
     'genealogies/read',
     'persons/read',
     'kinship/read',
@@ -526,6 +583,64 @@ const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
     'content/manage',
     'content/rsvp',
   ],
+  'branch-admin': [
+    'notifications/read',
+    'notifications/manage_devices',
+    'chat/read',
+    'chat/send',
+    'memberships/read',
+    'memberships/request',
+    'memberships/review',
+    'genealogies/read',
+    'genealogies/update',
+    'persons/read',
+    'persons/create',
+    'persons/update',
+    'relationships/read',
+    'relationships/create',
+    'relationships/update',
+    'kinship/read',
+    'approvals/read',
+    'approvals/create',
+    'approvals/review',
+    'content/read',
+    'content/manage',
+    'content/rsvp',
+    'audit/read',
+  ],
+  'genealogy-admin': [
+    'notifications/read',
+    'notifications/manage_devices',
+    'notifications/create',
+    'chat/read',
+    'chat/send',
+    'chat/manage_groups',
+    'memberships/read',
+    'memberships/request',
+    'memberships/review',
+    'memberships/manage',
+    'genealogies/read',
+    'genealogies/create',
+    'genealogies/update',
+    'genealogies/delete',
+    'persons/read',
+    'persons/create',
+    'persons/update',
+    'persons/delete',
+    'relationships/read',
+    'relationships/create',
+    'relationships/update',
+    'relationships/delete',
+    'kinship/read',
+    'kinship/manage_rules',
+    'approvals/read',
+    'approvals/create',
+    'approvals/review',
+    'content/read',
+    'content/manage',
+    'content/rsvp',
+    'audit/read',
+  ],
   admin: [
     'roles/read',
     'roles/create',
@@ -562,6 +677,10 @@ const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
     'content/manage',
     'content/rsvp',
     'audit/read',
+    'memberships/read',
+    'memberships/request',
+    'memberships/review',
+    'memberships/manage',
   ],
 };
 
@@ -579,8 +698,8 @@ const PRIMARY_USERS = [
   },
   {
     googleId: null,
-    roles: ['admin'],
     username: 'heytacuong',
+    roles: ['genealogy-admin'],
     phoneNumber: '+84902345678',
     fullName: 'Nguyễn Minh Long',
     email: 'hey.tacuong@gmail.com',
@@ -627,11 +746,11 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
     {
       key: 'u01',
       username: 'minhnguyen',
-      fullName: 'Nguyễn Đức Minh',
+      fullName: 'Vũ Đức Minh',
+      roles: ['genealogy-admin'],
       phoneNumber: '+84912000101',
       avatar: avatarUrl('minhnguyen'),
       email: 'minh.nguyen@gia-pha.dev',
-      roles: ['admin', 'Giám sát nhật ký & phân quyền'],
     },
     {
       key: 'u02',
@@ -640,16 +759,16 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       phoneNumber: '+84912000102',
       avatar: avatarUrl('linhtran'),
       email: 'linh.tran@gia-pha.dev',
-      roles: ['Biên tập viên gia phả', 'Điều phối nhóm trò chuyện'],
+      roles: ['branch-admin', 'user'],
     },
     {
       key: 'u03',
+      roles: ['user'],
       username: 'huyle',
       fullName: 'Lê Quang Huy',
       avatar: avatarUrl('huyle'),
       email: 'huy.le@gia-pha.dev',
       phoneNumber: '+84912000103',
-      roles: ['Hội đồng phê duyệt gia tộc', 'Phụ trách thông báo dòng họ'],
     },
     {
       key: 'u04',
@@ -658,25 +777,25 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       phoneNumber: '+84912000104',
       avatar: avatarUrl('anhpham'),
       email: 'anh.pham@gia-pha.dev',
-      roles: ['Trưởng chi / Quản lý nhánh', 'user'],
+      roles: ['branch-admin', 'user'],
     },
     {
       key: 'u05',
+      roles: ['user'],
       username: 'tuanhoang',
       fullName: 'Hoàng Anh Tuấn',
       phoneNumber: '+84912000105',
       avatar: avatarUrl('tuanhoang'),
       email: 'tuan.hoang@gia-pha.dev',
-      roles: ['Cố vấn phả học & quy tắc xưng hô', 'Điều phối nhóm trò chuyện'],
     },
     {
       key: 'u06',
+      roles: ['user'],
       username: 'thaovu',
       fullName: 'Vũ Thu Thảo',
       avatar: avatarUrl('thaovu'),
       phoneNumber: '+84912000106',
       email: 'thao.vu@gia-pha.dev',
-      roles: ['Quản lý tư liệu & sự kiện dòng họ', 'Phụ trách thông báo dòng họ'],
     },
     {
       key: 'u07',
@@ -1396,8 +1515,8 @@ async function main() {
     const heyId = userIdByEmail.get('hey.tacuong@gmail.com')!;
     const taCuongId = userIdByEmail.get('tacuong.vuong@gmail.com')!;
 
-    // Guarantee system-admin never has any Person link
-    await prisma.userPerson.deleteMany({ where: { userId: kevinId } });
+    // Guarantee system-admin never has any genealogy membership
+    await prisma.genealogyMembership.deleteMany({ where: { userId: kevinId } });
 
     const userRoleRows: Prisma.UserRoleCreateManyInput[] = [
       {
@@ -1408,7 +1527,7 @@ async function main() {
       {
         userId: heyId,
         assignedBy: kevinId,
-        roleId: roleIdByName.get('admin')!,
+        roleId: roleIdByName.get('genealogy-admin')!,
       },
       {
         assignedBy: heyId,
@@ -2275,6 +2394,11 @@ async function main() {
     await prisma.notificationDelivery.createMany({ data: deliveryRows });
 
     // ----------------------------------------------------------
+    // KHỞI TẠO TOÀN BỘ DỮ LIỆU GIA PHẢ, CHI HỌ, THÀNH VIÊN & MEMBERSHIP
+    // ----------------------------------------------------------
+    await seedGiaPha(prisma);
+
+    // ----------------------------------------------------------
     // TỔNG KẾT
     // ----------------------------------------------------------
     const [
@@ -2290,7 +2414,12 @@ async function main() {
       msgCount,
       notifCount,
       deliveryCount,
-      sysAdminPersonLinks,
+      genealogyCount,
+      branchCount,
+      personCount,
+      membershipCount,
+      approvalCount,
+      sysAdminMemberships,
     ] = await Promise.all([
       prisma.role.count(),
       prisma.permission.count(),
@@ -2304,29 +2433,39 @@ async function main() {
       prisma.chatMessage.count(),
       prisma.notification.count(),
       prisma.notificationDelivery.count(),
-      prisma.userPerson.count({
+      prisma.genealogy.count(),
+      prisma.branch.count(),
+      prisma.person.count(),
+      prisma.genealogyMembership.count(),
+      prisma.approvalRequest.count(),
+      prisma.genealogyMembership.count({
         where: { user: { roles: { some: { role: { name: 'system-admin' } } } } },
       }),
     ]);
 
-    console.warn('Hoàn tất khởi tạo dữ liệu mẫu Phân quyền, Tin nhắn và Thông báo!');
+    console.warn('Hoàn tất khởi tạo dữ liệu mẫu toàn hệ thống Gia Phả Việt!');
     console.warn(
       JSON.stringify(
         {
           roles: roleCount,
           users: userCount,
           fcmTokens: fcmCount,
+          persons: personCount,
+          branches: branchCount,
           chatMessages: msgCount,
           sessions: sessionCount,
           conversations: convCount,
           userRoles: userRoleCount,
           notifications: notifCount,
+          genealogies: genealogyCount,
           permissions: permissionCount,
           rolePermissions: rolePermCount,
+          approvalRequests: approvalCount,
           conversationMembers: memberCount,
+          genealogyMemberships: membershipCount,
           notificationDeliveries: deliveryCount,
           defaultSeedPassword: DEFAULT_SEED_PASSWORD,
-          systemAdminPersonLinks: sysAdminPersonLinks,
+          systemAdminMemberships: sysAdminMemberships,
         },
         null,
         2,
