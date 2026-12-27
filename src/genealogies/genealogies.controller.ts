@@ -16,6 +16,7 @@ import {
   CreateGenealogyDto,
   UpdateGenealogyDto,
   AddGenealogyPersonDto,
+  UpdateGenealogyPersonDto,
 } from '@/genealogies/dto/genealogy.dto';
 import { getPaginationParams } from '@/common/utils/pagination.util';
 import { GenealogiesService } from '@/genealogies/genealogies.service';
@@ -103,12 +104,33 @@ export class GenealogiesController {
 
   @Post(':id/persons')
   @RequirePermission('genealogies', 'update')
-  upsertPerson(
+  addPerson(
     @CurrentUser() user: UserPayload,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Body() dto: AddGenealogyPersonDto,
   ) {
-    return this.genealogiesService.upsertPerson(user.id, id, dto);
+    return this.genealogiesService.addPerson(user.id, id, dto);
+  }
+
+  @Get(':id/persons/:personId')
+  @RequirePermission('genealogies', 'read')
+  getPerson(
+    @CurrentUser() user: UserPayload,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('personId', new ParseUUIDPipe({ version: '4' })) personId: string,
+  ) {
+    return this.genealogiesService.getPerson(user.id, id, personId);
+  }
+
+  @Patch(':id/persons/:personId')
+  @RequirePermission('genealogies', 'update')
+  updatePerson(
+    @CurrentUser() user: UserPayload,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('personId', new ParseUUIDPipe({ version: '4' })) personId: string,
+    @Body() dto: UpdateGenealogyPersonDto,
+  ) {
+    return this.genealogiesService.updatePerson(user.id, id, personId, dto);
   }
 
   @Delete(':id/persons/:personId')

@@ -3,11 +3,9 @@ import 'reflect-metadata';
 import { TreeController } from '@/tree/tree.controller';
 import { ContentController } from '@/content/content.controller';
 import { KinshipController } from '@/kinship/kinship.controller';
-import { PersonsController } from '@/persons/persons.controller';
 import { ApprovalsController } from '@/approvals/approvals.controller';
 import { LivingStatus, MediaVisibility } from '@/generated/prisma/client';
 import { GenealogiesController } from '@/genealogies/genealogies.controller';
-import { RelationshipsController } from '@/relationships/relationships.controller';
 import { REQUIRED_PERMISSION_KEY } from '@/common/decorators/require-permission.decorator';
 import { isVisibilityAllowed, sanitizeLivingPerson } from '@/common/utils/genealogy-privacy.util';
 
@@ -92,40 +90,28 @@ describe('Global RBAC Genealogy Privacy & Controller Metadata', () => {
         { action: 'delete', resource: 'genealogies' },
       ],
       [
-        'PersonsController.create',
-        PersonsController.prototype,
-        'create',
-        { action: 'create', resource: 'persons' },
+        'GenealogiesController.addPerson',
+        GenealogiesController.prototype,
+        'addPerson',
+        { action: 'update', resource: 'genealogies' },
       ],
       [
-        'PersonsController.findAll',
-        PersonsController.prototype,
-        'findAll',
-        { action: 'read', resource: 'persons' },
+        'GenealogiesController.getPerson',
+        GenealogiesController.prototype,
+        'getPerson',
+        { action: 'read', resource: 'genealogies' },
       ],
       [
-        'PersonsController.update',
-        PersonsController.prototype,
-        'update',
-        { action: 'update', resource: 'persons' },
+        'GenealogiesController.updatePerson',
+        GenealogiesController.prototype,
+        'updatePerson',
+        { action: 'update', resource: 'genealogies' },
       ],
       [
-        'PersonsController.remove',
-        PersonsController.prototype,
-        'remove',
-        { action: 'delete', resource: 'persons' },
-      ],
-      [
-        'RelationshipsController.createParentChild',
-        RelationshipsController.prototype,
-        'createParentChild',
-        { action: 'create', resource: 'relationships' },
-      ],
-      [
-        'RelationshipsController.listByGenealogy',
-        RelationshipsController.prototype,
-        'listByGenealogy',
-        { action: 'read', resource: 'relationships' },
+        'GenealogiesController.removePerson',
+        GenealogiesController.prototype,
+        'removePerson',
+        { action: 'delete', resource: 'genealogies' },
       ],
       [
         'TreeController.getTraditionalTree',
