@@ -1,7 +1,7 @@
 import { LivingStatus, MediaVisibility } from '@/generated/prisma/client';
 
 /**
- * Checks whether a genealogy profile, album, or media item is visible under Global RBAC.
+ * Checks whether a person profile, album, or media item is visible.
  * - Users with edit/manage permission (`canManage = true`) or the item's uploader can see all visibilities.
  * - Read-only users (`canManage = false`) can see PUBLIC and GENEALOGY items,
  *   while PRIVATE and ADMIN_ONLY items remain restricted.
@@ -17,14 +17,12 @@ export function isVisibilityAllowed(
 
 /**
  * Masks sensitive personal details of living persons (`LivingStatus.ALIVE`) when viewed
- * by users without person-editing privileges (`persons/update` / `persons/delete`) and
- * without a direct `UserPerson` link.
+ * by users without person-editing privileges (`canViewSensitive = false`).
  */
 export function sanitizeLivingPerson<
   T extends {
     livingStatus: string;
     notes?: null | string;
-    customFields?: unknown;
     birthDay?: null | number;
     biography?: null | string;
     birthMonth?: null | number;
@@ -46,7 +44,6 @@ export function sanitizeLivingPerson<
     birthMonth: null,
     birthPlace: null,
     occupation: null,
-    customFields: null,
     birthDateText: null,
     historicalNotes: null,
   };

@@ -202,3 +202,160 @@ export class CreateMediaItemDto {
   @IsBoolean()
   isDocument?: boolean;
 }
+
+export class UpdateTimelineEventDto {
+  @IsOptional()
+  @IsUUID()
+  personId?: null | string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  title?: string;
+
+  @IsOptional()
+  @IsString()
+  description?: null | string;
+
+  @IsOptional()
+  @IsString()
+  category?: null | string;
+
+  @IsOptional()
+  @IsEnum(CalendarType)
+  calendar?: CalendarType;
+
+  @IsOptional()
+  @IsEnum(DatePrecision)
+  datePrecision?: DatePrecision;
+
+  @IsOptional()
+  @IsInt()
+  eventYear?: null | number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(12)
+  eventMonth?: null | number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(31)
+  eventDay?: null | number;
+
+  @IsOptional()
+  @IsBoolean()
+  isLeapMonth?: boolean;
+
+  @IsOptional()
+  @IsString()
+  dateText?: null | string;
+}
+
+export class UpdateClanEventDto {
+  @IsOptional()
+  @IsUUID()
+  personId?: null | string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  title?: string;
+
+  @IsOptional()
+  @IsString()
+  description?: null | string;
+
+  @IsOptional()
+  @IsString()
+  location?: null | string;
+
+  @IsOptional()
+  @IsEnum(EventType)
+  type?: EventType;
+
+  @IsOptional()
+  @IsEnum(CalendarType)
+  calendar?: CalendarType;
+
+  @IsOptional()
+  @IsInt()
+  eventYear?: null | number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(12)
+  eventMonth?: null | number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(31)
+  eventDay?: null | number;
+
+  @IsOptional()
+  @IsBoolean()
+  isLeapMonth?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  isRecurring?: boolean;
+
+  @IsOptional()
+  @IsISO8601()
+  startsAt?: null | string;
+
+  @IsOptional()
+  @IsISO8601()
+  endsAt?: null | string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  reminderDaysBefore?: null | number;
+}
+
+export class UpdateAlbumDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  title?: string;
+
+  @IsOptional()
+  @IsString()
+  description?: null | string;
+
+  @IsOptional()
+  @IsEnum(MediaVisibility)
+  visibility?: MediaVisibility;
+}
+
+export class UpdateMediaItemDto {
+  @IsOptional()
+  @IsUUID()
+  albumId?: null | string;
+
+  @IsOptional()
+  @IsUUID()
+  personId?: null | string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  title?: string;
+
+  @IsOptional()
+  @IsString()
+  description?: null | string;
+
+  @IsOptional()
+  @IsEnum(MediaVisibility)
+  visibility?: MediaVisibility;
+
+  @IsOptional()
+  @IsBoolean()
+  isDocument?: boolean;
+}

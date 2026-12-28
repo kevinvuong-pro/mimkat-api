@@ -37,7 +37,6 @@ describe('Global RBAC Genealogy Privacy & Controller Metadata', () => {
       biography: 'Tiểu sử chi tiết',
       livingStatus: LivingStatus.ALIVE,
       historicalNotes: 'Tư liệu nội bộ',
-      customFields: { phone: '0901234567' },
     };
 
     it('masks sensitive fields of living persons for read-only users without direct link', () => {
@@ -50,7 +49,6 @@ describe('Global RBAC Genealogy Privacy & Controller Metadata', () => {
       expect(sanitized.occupation).toBeNull();
       expect(sanitized.biography).toBeNull();
       expect(sanitized.notes).toBeNull();
-      expect(sanitized.customFields).toBeNull();
     });
 
     it('preserves full fields for users with edit permissions or direct UserPerson link or deceased ancestors', () => {

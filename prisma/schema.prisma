@@ -76,9 +76,6 @@ model User {
   marriagesApproved         Marriage[]                @relation("MarriageApprover")
   parentChildCreated        ParentChildRelationship[] @relation("ParentChildCreator")
   parentChildApproved       ParentChildRelationship[] @relation("ParentChildApprover")
-  siblingsCreated           SiblingRelationship[]     @relation("SiblingCreator")
-  siblingsApproved          SiblingRelationship[]     @relation("SiblingApprover")
-  evidencesCreated          RelationshipEvidence[]    @relation("EvidenceCreator")
 
   // GiaPha — Governance
   approvalsRequested        ApprovalRequest[]    @relation("ApprovalRequester")
@@ -519,14 +516,6 @@ enum MarriageStatus {
   UNKNOWN
 }
 
-enum SiblingType {
-  FULL
-  PATERNAL_HALF
-  MATERNAL_HALF
-  ADOPTIVE
-  UNKNOWN
-}
-
 enum ApprovalStatus {
   PENDING
   APPROVED
@@ -571,9 +560,10 @@ enum RsvpStatus {
 // ============================================================
 
 model Person {
-  id String @id @default(uuid())
+  id          String @id @default(uuid())
+  genealogyId String
 
-  // Names (never used alone to auto-merge)
+  // Names
   fullName     String
   commonName   String?
   courtesyName String? // Tên tự / tên hiệu / tên khác
@@ -581,6 +571,13 @@ model Person {
   // Demographics
   gender       Gender       @default(UNKNOWN)
   livingStatus LivingStatus @default(UNKNOWN)
+
+  // Genealogy Placement Metadata
+  generationIndex    Int?
+  birthOrderInFamily Int?
+  isPatrilineal      Boolean         @default(true)
+  isPrimaryAncestor  Boolean         @default(false)
+  privacyLevel       MediaVisibility @default(GENEALOGY)
 
   // Fuzzy Birth Date (Solar / Lunar)
   birthCalendar      CalendarType  @default(SOLAR)
@@ -611,7 +608,6 @@ model Person {
   occupation      String?
   historicalNotes String?
   notes           String?
-  customFields    Json?
 
   // Metadata
   verificationStatus VerificationStatus @default(UNKNOWN)
@@ -620,17 +616,18 @@ model Person {
   deletedAt          DateTime?
 
   // Relations
-  genealogyProfiles   GenealogyPerson[]
+  genealogy           Genealogy                 @relation(fields: [genealogyId], references: [id], onDelete: Cascade)
   parentRelationships ParentChildRelationship[] @relation("ParentPerson")
   childRelationships  ParentChildRelationship[] @relation("ChildPerson")
   marriagesAsA        Marriage[]                @relation("MarriagePersonA")
   marriagesAsB        Marriage[]                @relation("MarriagePersonB")
-  siblingsAsA         SiblingRelationship[]     @relation("SiblingPersonA")
-  siblingsAsB         SiblingRelationship[]     @relation("SiblingPersonB")
   timelineEvents      TimelineEvent[]
   mediaItems          Media[]
   events              Event[]
 
+  @@index([genealogyId])
+  @@index([genealogyId, generationIndex])
+  @@index([genealogyId, deletedAt])
   @@index([fullName])
   @@index([birthYear])
   @@index([deathYear])
@@ -686,11 +683,9 @@ model Genealogy {
 
   createdBy      User?                     @relation("GenealogyCreator", fields: [createdById], references: [id], onDelete: SetNull)
   memberships    GenealogyMembership[]
-  persons        GenealogyPerson[]
+  persons        Person[]
   parentChildren ParentChildRelationship[]
   marriages      Marriage[]
-  siblings       SiblingRelationship[]
-  evidences      RelationshipEvidence[]
   approvals      ApprovalRequest[]
   timelineEvents TimelineEvent[]
   albums         Album[]
@@ -701,37 +696,6 @@ model Genealogy {
   @@index([createdById])
   @@index([deletedAt])
   @@map("genealogies")
-}
-
-model GenealogyPerson {
-  id String @id @default(uuid())
-
-  genealogyId String
-  personId    String
-
-  // Genealogy-specific metadata (isolated from other genealogies)
-  localName          String?
-  generationIndex    Int?
-  birthOrderInFamily Int?
-  isPatrilineal      Boolean            @default(true)
-  isPrimaryAncestor  Boolean            @default(false)
-  privacyLevel       MediaVisibility    @default(GENEALOGY)
-  notes              String?
-  customFields       Json?
-  verificationStatus VerificationStatus @default(UNKNOWN)
-
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
-  deletedAt DateTime?
-
-  genealogy Genealogy @relation(fields: [genealogyId], references: [id], onDelete: Cascade)
-  person    Person    @relation(fields: [personId], references: [id], onDelete: Cascade)
-
-  @@unique([genealogyId, personId])
-  @@index([personId])
-  @@index([genealogyId, generationIndex])
-  @@index([deletedAt])
-  @@map("genealogy_persons")
 }
 
 // ============================================================
@@ -781,7 +745,6 @@ model Marriage {
   createdBy  User?                     @relation("MarriageCreator", fields: [createdById], references: [id], onDelete: SetNull)
   approvedBy User?                     @relation("MarriageApprover", fields: [approvedById], references: [id], onDelete: SetNull)
   children   ParentChildRelationship[]
-  evidences  RelationshipEvidence[]
 
   @@index([genealogyId, personAId])
   @@index([genealogyId, personBId])
@@ -816,7 +779,6 @@ model ParentChildRelationship {
   marriage   Marriage?              @relation(fields: [marriageId], references: [id], onDelete: SetNull)
   createdBy  User?                  @relation("ParentChildCreator", fields: [createdById], references: [id], onDelete: SetNull)
   approvedBy User?                  @relation("ParentChildApprover", fields: [approvedById], references: [id], onDelete: SetNull)
-  evidences  RelationshipEvidence[]
 
   @@unique([genealogyId, parentId, childId, relationType])
   @@index([genealogyId, parentId])
@@ -826,66 +788,6 @@ model ParentChildRelationship {
   @@index([marriageId])
   @@index([deletedAt])
   @@map("parent_child_relationships")
-}
-
-model SiblingRelationship {
-  id String @id @default(uuid())
-
-  genealogyId  String
-  personAId    String
-  personBId    String
-  siblingType  SiblingType        @default(UNKNOWN)
-  source       String?
-  notes        String?
-  status       VerificationStatus @default(UNKNOWN)
-  createdById  String?
-  approvedById String?
-  approvedAt   DateTime?
-  createdAt    DateTime           @default(now())
-  updatedAt    DateTime           @updatedAt
-  deletedAt    DateTime?
-
-  genealogy  Genealogy              @relation(fields: [genealogyId], references: [id], onDelete: Cascade)
-  personA    Person                 @relation("SiblingPersonA", fields: [personAId], references: [id], onDelete: Cascade)
-  personB    Person                 @relation("SiblingPersonB", fields: [personBId], references: [id], onDelete: Cascade)
-  createdBy  User?                  @relation("SiblingCreator", fields: [createdById], references: [id], onDelete: SetNull)
-  approvedBy User?                  @relation("SiblingApprover", fields: [approvedById], references: [id], onDelete: SetNull)
-  evidences  RelationshipEvidence[]
-
-  @@unique([genealogyId, personAId, personBId])
-  @@index([genealogyId, personAId])
-  @@index([genealogyId, personBId])
-  @@index([deletedAt])
-  @@map("sibling_relationships")
-}
-
-model RelationshipEvidence {
-  id String @id @default(uuid())
-
-  genealogyId   String
-  parentChildId String?
-  marriageId    String?
-  siblingId     String?
-  mediaId       String?
-
-  title       String
-  description String?
-  sourceRef   String?
-  createdById String?
-  createdAt   DateTime @default(now())
-
-  genealogy   Genealogy                @relation(fields: [genealogyId], references: [id], onDelete: Cascade)
-  parentChild ParentChildRelationship? @relation(fields: [parentChildId], references: [id], onDelete: Cascade)
-  marriage    Marriage?                @relation(fields: [marriageId], references: [id], onDelete: Cascade)
-  sibling     SiblingRelationship?     @relation(fields: [siblingId], references: [id], onDelete: Cascade)
-  media       Media?                   @relation(fields: [mediaId], references: [id], onDelete: SetNull)
-  createdBy   User?                    @relation("EvidenceCreator", fields: [createdById], references: [id], onDelete: SetNull)
-
-  @@index([genealogyId])
-  @@index([parentChildId])
-  @@index([marriageId])
-  @@index([siblingId])
-  @@map("relationship_evidences")
 }
 
 // ============================================================
@@ -1021,7 +923,6 @@ model Media {
   album           Album?                 @relation(fields: [albumId], references: [id], onDelete: SetNull)
   person          Person?                @relation(fields: [personId], references: [id], onDelete: SetNull)
   uploadedBy      User?                  @relation("MediaUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
-  evidences       RelationshipEvidence[]
   chatAttachments ChatAttachment[]
 
   @@index([genealogyId, visibility])

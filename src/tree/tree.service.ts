@@ -41,6 +41,17 @@ export interface TraditionalTreeNode {
   birthOrderInFamily: null | number;
 }
 
+export interface UnlinkedTreeMember {
+  gender: Gender;
+  fullName: string;
+  personId: string;
+  livingStatus: string;
+  isPatrilineal: boolean;
+  birthYear: null | number;
+  deathYear: null | number;
+  generationIndex: null | number;
+}
+
 @Injectable()
 export class TreeService {
   constructor(
@@ -51,10 +62,11 @@ export class TreeService {
   /**
    * Traditional Family Tree (Patrilineal — Cây gia phả họ nội):
    * - Strictly scoped to approved members of `genealogyId`.
-   * - Separates generations and branches.
+   * - Reads directly from `persons` (single unified table per genealogy).
    * - Sons are internal expandable nodes displaying all wives/marriages and children grouped per marriage.
-   * - Daughters are visually marked as leaf nodes (`children: []`, `recordedChildrenCount` preserved)
-   *   showing husband(s) if married and linking to full Person profile.
+   * - Daughters are visually marked as leaf nodes (`children: []`, `recordedChildrenCount` preserved).
+   * - Reports any `unlinkedMembers` that exist in the genealogy but are not reachable from `roots`
+   *   so data is never silently hidden on the UI.
    */
   async getTraditionalTree(
     userId: string,
@@ -64,17 +76,15 @@ export class TreeService {
     const membership = await this.membershipsService.assertCanReadGenealogy(userId, genealogyId);
     const canManage = membership.role === MembershipRole.ADMIN;
     const canViewSensitive = canManage;
-    const maxDepth = Math.min(Math.max(options?.maxDepth ?? 8, 1), 15);
+    const maxDepth = Math.min(Math.max(options?.maxDepth ?? 20, 1), 30);
 
-    const [rawProfiles, parentChildren, marriages] = await Promise.all([
-      this.prisma.genealogyPerson.findMany({
-        include: {
-          person: true,
-        },
+    const [rawPersons, parentChildren, marriages] = await Promise.all([
+      this.prisma.person.findMany({
         where: {
           genealogyId,
           deletedAt: null,
         },
+        orderBy: [{ generationIndex: 'asc' }, { birthOrderInFamily: 'asc' }, { createdAt: 'asc' }],
       }),
       this.prisma.parentChildRelationship.findMany({
         where: { genealogyId, deletedAt: null },
@@ -87,16 +97,21 @@ export class TreeService {
       }),
     ]);
 
-    const profiles = rawProfiles.filter((gp) => isVisibilityAllowed(gp.privacyLevel, canManage));
-    const rawProfileIds = new Set(rawProfiles.map((p) => p.personId));
-    const profileMap = new Map(profiles.map((p) => [p.personId, p]));
+    const visiblePersons = rawPersons.filter((p) => isVisibilityAllowed(p.privacyLevel, canManage));
+    const allPersonIds = new Set(rawPersons.map((p) => p.id));
+    const personMap = new Map(visiblePersons.map((p) => [p.id, p]));
     const childrenByParent = new Map<string, typeof parentChildren>();
     const parentsByChild = new Map<string, typeof parentChildren>();
-    const hasParentInSet = new Set<string>();
+    const hasParentInRawSet = new Set<string>();
 
     for (const rel of parentChildren) {
-      if (!profileMap.has(rel.parentId) || !profileMap.has(rel.childId)) continue;
-      hasParentInSet.add(rel.childId);
+      // Track parent existence against the FULL set so hidden PRIVATE parents
+      // never cause their children to be falsely promoted as root ancestors.
+      if (allPersonIds.has(rel.parentId) && allPersonIds.has(rel.childId)) {
+        hasParentInRawSet.add(rel.childId);
+      }
+      if (!personMap.has(rel.parentId) || !personMap.has(rel.childId)) continue;
+
       const cList = childrenByParent.get(rel.parentId) ?? [];
       cList.push(rel);
       childrenByParent.set(rel.parentId, cList);
@@ -156,6 +171,18 @@ export class TreeService {
       return null;
     };
 
+    const placedInTree = new Set<string>();
+    const hiddenUnderDaughterLeaf = new Set<string>();
+
+    const markDescendantsAsDaughterHidden = (personId: string, seen: Set<string>) => {
+      if (seen.has(personId)) return;
+      seen.add(personId);
+      for (const edge of childrenByParent.get(personId) ?? []) {
+        hiddenUnderDaughterLeaf.add(edge.childId);
+        markDescendantsAsDaughterHidden(edge.childId, seen);
+      }
+    };
+
     const buildNode = (
       personId: string,
       depth: number,
@@ -163,14 +190,15 @@ export class TreeService {
       incomingMarriageId: null | string = null,
       incomingMotherName: null | string = null,
     ): null | TraditionalTreeNode => {
-      const gp = profileMap.get(personId);
-      if (!gp || visited.has(personId)) return null;
+      const person = personMap.get(personId);
+      if (!person || visited.has(personId)) return null;
 
       const nextVisited = new Set(visited);
       nextVisited.add(personId);
+      placedInTree.add(personId);
 
-      const safePerson = sanitizeLivingPerson(gp.person, canViewSensitive, false);
-      const isDaughterLeaf = gp.person.gender === Gender.FEMALE && !gp.isPrimaryAncestor;
+      const safePerson = sanitizeLivingPerson(person, canViewSensitive, false);
+      const isDaughterLeaf = person.gender === Gender.FEMALE && !person.isPrimaryAncestor;
       const personMarriages = marriagesByPerson.get(personId) ?? [];
       const childEdges = childrenByParent.get(personId) ?? [];
 
@@ -198,7 +226,8 @@ export class TreeService {
         .filter((m) => {
           const rawSpouse = m.personAId === personId ? m.personB : m.personA;
           if (rawSpouse.deletedAt) return false;
-          if (rawProfileIds.has(rawSpouse.id) && !profileMap.has(rawSpouse.id)) return false;
+          if (allPersonIds.has(rawSpouse.id) && !personMap.has(rawSpouse.id)) return false;
+          placedInTree.add(rawSpouse.id);
           return true;
         })
         .map((m) => {
@@ -222,7 +251,9 @@ export class TreeService {
         });
 
       const children: TraditionalTreeNode[] = [];
-      if (!isDaughterLeaf && depth < maxDepth) {
+      if (isDaughterLeaf) {
+        markDescendantsAsDaughterHidden(personId, new Set());
+      } else if (depth < maxDepth) {
         const seenChild = new Set<string>();
         for (const edge of childEdges) {
           if (seenChild.has(edge.childId)) continue;
@@ -237,20 +268,20 @@ export class TreeService {
       return {
         spouses,
         children,
-        personId: gp.personId,
+        personId: person.id,
         gender: safePerson.gender,
+        fullName: safePerson.fullName,
         motherName: incomingMotherName,
         avatarUrl: safePerson.avatarUrl,
         birthYear: safePerson.birthYear,
         deathYear: safePerson.deathYear,
         commonName: safePerson.commonName,
-        generationIndex: gp.generationIndex,
         parentMarriageId: incomingMarriageId,
         livingStatus: safePerson.livingStatus,
+        generationIndex: person.generationIndex,
         isLeafInTraditionalView: isDaughterLeaf,
-        birthOrderInFamily: gp.birthOrderInFamily,
-        verificationStatus: gp.verificationStatus,
-        fullName: gp.localName || safePerson.fullName,
+        birthOrderInFamily: person.birthOrderInFamily,
+        verificationStatus: person.verificationStatus,
         recordedChildrenCount: uniqueRecordedChildIds.size,
         unassignedChildrenCount: unassignedChildIds.length,
       };
@@ -258,21 +289,21 @@ export class TreeService {
 
     let rootIds: string[] = [];
     if (options?.rootPersonId) {
-      if (!profileMap.has(options.rootPersonId)) {
-        throw new NotFoundException('Root person not found in this genealogy');
+      if (!personMap.has(options.rootPersonId)) {
+        throw new NotFoundException('Không tìm thấy tộc nhân gốc trong sổ gia phả này');
       }
       rootIds = [options.rootPersonId];
     } else {
-      const primary = profiles.filter((p) => p.isPrimaryAncestor).map((p) => p.personId);
+      const primary = visiblePersons.filter((p) => p.isPrimaryAncestor).map((p) => p.id);
       if (primary.length) {
         rootIds = primary;
       } else {
-        const patrilinealRoots = profiles
-          .filter((p) => p.isPatrilineal && !hasParentInSet.has(p.personId))
-          .map((p) => p.personId);
+        const patrilinealRoots = visiblePersons
+          .filter((p) => p.isPatrilineal && !hasParentInRawSet.has(p.id))
+          .map((p) => p.id);
         rootIds = patrilinealRoots.length
           ? patrilinealRoots
-          : profiles.filter((p) => !hasParentInSet.has(p.personId)).map((p) => p.personId);
+          : visiblePersons.filter((p) => !hasParentInRawSet.has(p.id)).map((p) => p.id);
       }
     }
 
@@ -280,11 +311,32 @@ export class TreeService {
       .map((id) => buildNode(id, 0, new Set()))
       .filter((n): n is TraditionalTreeNode => n !== null);
 
+    // Collect members that exist in this genealogy but aren't placed in the tree
+    // (excluding descendants intentionally tucked behind daughter leaf nodes).
+    const unlinkedMembers: UnlinkedTreeMember[] = [];
+    if (!options?.rootPersonId) {
+      for (const p of visiblePersons) {
+        if (placedInTree.has(p.id) || hiddenUnderDaughterLeaf.has(p.id)) continue;
+        const safe = sanitizeLivingPerson(p, canViewSensitive, false);
+        unlinkedMembers.push({
+          personId: p.id,
+          gender: safe.gender,
+          fullName: safe.fullName,
+          birthYear: safe.birthYear,
+          deathYear: safe.deathYear,
+          isPatrilineal: p.isPatrilineal,
+          livingStatus: safe.livingStatus,
+          generationIndex: p.generationIndex,
+        });
+      }
+    }
+
     return {
       roots,
       genealogyId,
+      unlinkedMembers,
       mode: 'TRADITIONAL',
-      totalPersons: profiles.length,
+      totalPersons: visiblePersons.length,
     };
   }
 }

@@ -3,19 +3,14 @@ import { PrismaService } from '@/prisma/prisma.service';
 import { MembershipsService } from '@/memberships/memberships.service';
 import { Gender, MembershipRole, ParentChildType } from '@/generated/prisma/client';
 
-describe('TreeService (Patrilineal Tree Rules, Multi-Wife Grouping, Daughters & Membership Scoping)', () => {
+describe('TreeService (Unified Person Model, Patrilineal Rules, Daughters & Unlinked Members)', () => {
   const mockPrisma = {
+    person: { findMany: jest.fn() },
     marriage: { findMany: jest.fn() },
-    genealogy: { findMany: jest.fn() },
-    genealogyPerson: { findMany: jest.fn() },
-    siblingRelationship: { findMany: jest.fn() },
     parentChildRelationship: { findMany: jest.fn() },
-    person: { findMany: jest.fn(), findFirst: jest.fn() },
   };
   const mockMemberships = {
     assertCanReadGenealogy: jest.fn(),
-    canManageAnyInGenealogy: jest.fn(),
-    getAccessibleGenealogyIds: jest.fn(),
   };
 
   let service: TreeService;
@@ -27,16 +22,30 @@ describe('TreeService (Patrilineal Tree Rules, Multi-Wife Grouping, Daughters & 
       genealogyId: 'g1',
       role: MembershipRole.MEMBER,
     });
-    mockMemberships.getAccessibleGenealogyIds.mockResolvedValue(['g1']);
-    mockMemberships.canManageAnyInGenealogy.mockResolvedValue(false);
     service = new TreeService(
       mockPrisma as unknown as PrismaService,
       mockMemberships as unknown as MembershipsService,
     );
   });
 
-  it('excludes married-in wives/husbands from becoming root nodes, groups children per marriage, and keeps daughters as leaf nodes without losing recordedChildrenCount', async () => {
+  it('excludes married-in spouses from roots, groups children per marriage, keeps daughters as leaf nodes, and reports unlinked members', async () => {
     const persons = {
+      root: {
+        id: 'p-root',
+        avatarUrl: null,
+        birthYear: 1950,
+        deathYear: null,
+        commonName: null,
+        fullName: 'Ông X',
+        generationIndex: 1,
+        gender: Gender.MALE,
+        isPatrilineal: true,
+        birthOrderInFamily: 1,
+        livingStatus: 'ALIVE',
+        isPrimaryAncestor: false,
+        privacyLevel: 'GENEALOGY',
+        verificationStatus: 'CONFIRMED',
+      },
       wifeY: {
         id: 'p-y',
         avatarUrl: null,
@@ -44,8 +53,14 @@ describe('TreeService (Patrilineal Tree Rules, Multi-Wife Grouping, Daughters & 
         deathYear: null,
         commonName: null,
         fullName: 'Vợ Y',
+        generationIndex: 1,
+        isPatrilineal: false,
         gender: Gender.FEMALE,
         livingStatus: 'ALIVE',
+        birthOrderInFamily: null,
+        isPrimaryAncestor: false,
+        privacyLevel: 'GENEALOGY',
+        verificationStatus: 'CONFIRMED',
       },
       wifeZ: {
         id: 'p-z',
@@ -54,18 +69,14 @@ describe('TreeService (Patrilineal Tree Rules, Multi-Wife Grouping, Daughters & 
         deathYear: null,
         commonName: null,
         fullName: 'Vợ Z',
+        generationIndex: 1,
+        isPatrilineal: false,
         gender: Gender.FEMALE,
         livingStatus: 'ALIVE',
-      },
-      root: {
-        id: 'p-root',
-        avatarUrl: null,
-        birthYear: 1950,
-        deathYear: null,
-        commonName: null,
-        fullName: 'Ông X',
-        gender: Gender.MALE,
-        livingStatus: 'ALIVE',
+        birthOrderInFamily: null,
+        isPrimaryAncestor: false,
+        privacyLevel: 'GENEALOGY',
+        verificationStatus: 'CONFIRMED',
       },
       sonY1: {
         id: 'p-y1',
@@ -73,9 +84,15 @@ describe('TreeService (Patrilineal Tree Rules, Multi-Wife Grouping, Daughters & 
         birthYear: 1980,
         deathYear: null,
         commonName: null,
+        generationIndex: 2,
         gender: Gender.MALE,
+        isPatrilineal: true,
+        birthOrderInFamily: 1,
         livingStatus: 'ALIVE',
         fullName: 'Con Trai Y1',
+        isPrimaryAncestor: false,
+        privacyLevel: 'GENEALOGY',
+        verificationStatus: 'CONFIRMED',
       },
       sonInLaw: {
         id: 'p-sil',
@@ -83,9 +100,15 @@ describe('TreeService (Patrilineal Tree Rules, Multi-Wife Grouping, Daughters & 
         birthYear: 1983,
         deathYear: null,
         commonName: null,
+        generationIndex: 2,
         gender: Gender.MALE,
         fullName: 'Chồng Z1',
+        isPatrilineal: false,
         livingStatus: 'ALIVE',
+        birthOrderInFamily: null,
+        isPrimaryAncestor: false,
+        privacyLevel: 'GENEALOGY',
+        verificationStatus: 'CONFIRMED',
       },
       daughterZ1: {
         id: 'p-z1',
@@ -93,9 +116,15 @@ describe('TreeService (Patrilineal Tree Rules, Multi-Wife Grouping, Daughters & 
         birthYear: 1985,
         deathYear: null,
         commonName: null,
+        generationIndex: 2,
+        isPatrilineal: true,
+        birthOrderInFamily: 2,
         gender: Gender.FEMALE,
         livingStatus: 'ALIVE',
         fullName: 'Con Gái Z1',
+        isPrimaryAncestor: false,
+        privacyLevel: 'GENEALOGY',
+        verificationStatus: 'CONFIRMED',
       },
       grandsonY1a: {
         id: 'p-y1a',
@@ -103,9 +132,15 @@ describe('TreeService (Patrilineal Tree Rules, Multi-Wife Grouping, Daughters & 
         birthYear: 2010,
         deathYear: null,
         commonName: null,
+        generationIndex: 3,
         gender: Gender.MALE,
+        isPatrilineal: true,
+        birthOrderInFamily: 1,
         livingStatus: 'ALIVE',
         fullName: 'Cháu Nội Y1a',
+        isPrimaryAncestor: false,
+        privacyLevel: 'GENEALOGY',
+        verificationStatus: 'CONFIRMED',
       },
       daughterChild: {
         id: 'p-dc',
@@ -113,94 +148,19 @@ describe('TreeService (Patrilineal Tree Rules, Multi-Wife Grouping, Daughters & 
         birthYear: 2012,
         deathYear: null,
         commonName: null,
+        generationIndex: 3,
         gender: Gender.MALE,
+        isPatrilineal: false,
+        birthOrderInFamily: 1,
         livingStatus: 'ALIVE',
+        isPrimaryAncestor: false,
+        privacyLevel: 'GENEALOGY',
+        verificationStatus: 'CONFIRMED',
         fullName: 'Cháu Ngoại (Con của Z1)',
       },
     };
 
-    mockPrisma.genealogyPerson.findMany.mockResolvedValue([
-      {
-        generationIndex: 1,
-        personId: 'p-root',
-        isPatrilineal: true,
-        person: persons.root,
-        birthOrderInFamily: 1,
-        isPrimaryAncestor: false,
-        privacyLevel: 'GENEALOGY',
-        verificationStatus: 'CONFIRMED',
-      },
-      {
-        personId: 'p-y',
-        generationIndex: 1,
-        isPatrilineal: false,
-        person: persons.wifeY,
-        birthOrderInFamily: null,
-        isPrimaryAncestor: false,
-        privacyLevel: 'GENEALOGY',
-        verificationStatus: 'CONFIRMED',
-      },
-      {
-        personId: 'p-z',
-        generationIndex: 1,
-        isPatrilineal: false,
-        person: persons.wifeZ,
-        birthOrderInFamily: null,
-        isPrimaryAncestor: false,
-        privacyLevel: 'GENEALOGY',
-        verificationStatus: 'CONFIRMED',
-      },
-      {
-        personId: 'p-y1',
-        generationIndex: 2,
-        isPatrilineal: true,
-        birthOrderInFamily: 1,
-        person: persons.sonY1,
-        isPrimaryAncestor: false,
-        privacyLevel: 'GENEALOGY',
-        verificationStatus: 'CONFIRMED',
-      },
-      {
-        personId: 'p-y1a',
-        generationIndex: 3,
-        isPatrilineal: true,
-        birthOrderInFamily: 1,
-        isPrimaryAncestor: false,
-        privacyLevel: 'GENEALOGY',
-        person: persons.grandsonY1a,
-        verificationStatus: 'CONFIRMED',
-      },
-      {
-        personId: 'p-z1',
-        generationIndex: 2,
-        isPatrilineal: true,
-        birthOrderInFamily: 2,
-        isPrimaryAncestor: false,
-        privacyLevel: 'GENEALOGY',
-        person: persons.daughterZ1,
-        verificationStatus: 'CONFIRMED',
-      },
-      {
-        personId: 'p-sil',
-        generationIndex: 2,
-        isPatrilineal: false,
-        birthOrderInFamily: null,
-        isPrimaryAncestor: false,
-        person: persons.sonInLaw,
-        privacyLevel: 'GENEALOGY',
-        verificationStatus: 'CONFIRMED',
-      },
-      {
-        personId: 'p-dc',
-        generationIndex: 3,
-        isPatrilineal: false,
-        birthOrderInFamily: 1,
-        isPrimaryAncestor: false,
-        privacyLevel: 'GENEALOGY',
-        person: persons.daughterChild,
-        verificationStatus: 'CONFIRMED',
-      },
-    ]);
+    mockPrisma.person.findMany.mockResolvedValue(Object.values(persons));
 
     mockPrisma.marriage.findMany.mockResolvedValue([
       {
@@ -302,5 +262,41 @@ describe('TreeService (Patrilineal Tree Rules, Multi-Wife Grouping, Daughters & 
     expect(daughterNode.spouses.map((s) => s.fullName)).toEqual(['Chồng Z1']);
     expect(daughterNode.children).toEqual([]);
     expect(daughterNode.recordedChildrenCount).toBe(1);
+
+    // Daughter's child is intentionally hidden behind leaf node, NOT reported as unlinked
+    expect(tree.unlinkedMembers).toEqual([]);
+  });
+
+  it('reports orphan members in unlinkedMembers when a primary ancestor exists', async () => {
+    mockPrisma.person.findMany.mockResolvedValue([
+      {
+        id: 'p-root',
+        generationIndex: 1,
+        fullName: 'Thủy Tổ',
+        gender: Gender.MALE,
+        isPatrilineal: true,
+        isPrimaryAncestor: true,
+        livingStatus: 'DECEASED',
+        privacyLevel: 'GENEALOGY',
+        verificationStatus: 'CONFIRMED',
+      },
+      {
+        id: 'p-orphan',
+        generationIndex: 3,
+        gender: Gender.MALE,
+        isPatrilineal: true,
+        livingStatus: 'ALIVE',
+        isPrimaryAncestor: false,
+        privacyLevel: 'GENEALOGY',
+        fullName: 'Người Bị Đứt Nhánh',
+        verificationStatus: 'CONFIRMED',
+      },
+    ]);
+    mockPrisma.marriage.findMany.mockResolvedValue([]);
+    mockPrisma.parentChildRelationship.findMany.mockResolvedValue([]);
+
+    const tree = await service.getTraditionalTree('user-1', 'g1');
+    expect(tree.roots.map((r) => r.personId)).toEqual(['p-root']);
+    expect(tree.unlinkedMembers.map((u) => u.personId)).toEqual(['p-orphan']);
   });
 });

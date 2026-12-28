@@ -9,9 +9,13 @@ import {
 import {
   RsvpEventDto,
   CreateAlbumDto,
+  UpdateAlbumDto,
   CreateClanEventDto,
   CreateMediaItemDto,
+  UpdateClanEventDto,
+  UpdateMediaItemDto,
   CreateTimelineEventDto,
+  UpdateTimelineEventDto,
 } from '@/content/dto/content.dto';
 import { RbacService } from '@/rbac/rbac.service';
 import { PrismaService } from '@/prisma/prisma.service';
@@ -50,7 +54,7 @@ export class ContentService {
 
   async listTimeline(userId: string, genealogyId: string, personId?: string) {
     await this.membershipsService.assertCanReadGenealogy(userId, genealogyId);
-    const [canManage, items, profiles] = await Promise.all([
+    const [canManage, items, persons] = await Promise.all([
       this.membershipsService.canManageAnyInGenealogy(userId, genealogyId),
       this.prisma.timelineEvent.findMany({
         orderBy: [{ eventYear: 'asc' }, { eventMonth: 'asc' }, { eventDay: 'asc' }],
@@ -60,18 +64,55 @@ export class ContentService {
           ...(personId ? { personId } : {}),
         },
       }),
-      this.prisma.genealogyPerson.findMany({
+      this.prisma.person.findMany({
         where: { genealogyId, deletedAt: null },
-        select: { personId: true, privacyLevel: true },
+        select: { id: true, privacyLevel: true },
       }),
     ]);
 
     if (canManage) return items;
 
     const visiblePersonIds = new Set(
-      profiles.filter((gp) => isVisibilityAllowed(gp.privacyLevel, false)).map((gp) => gp.personId),
+      persons.filter((p) => isVisibilityAllowed(p.privacyLevel, false)).map((p) => p.id),
     );
     return items.filter((item) => !item.personId || visiblePersonIds.has(item.personId));
+  }
+
+  async updateTimelineEvent(userId: string, id: string, dto: UpdateTimelineEventDto) {
+    const existing = await this.prisma.timelineEvent.findFirst({
+      where: { id, deletedAt: null },
+    });
+    if (!existing) throw new NotFoundException('Không tìm thấy mốc lịch sử');
+    await this.assertCanManageContentInGenealogy(userId, existing.genealogyId);
+    return this.prisma.timelineEvent.update({
+      where: { id },
+      data: {
+        ...(dto.personId !== undefined ? { personId: dto.personId } : {}),
+        ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
+        ...(dto.description !== undefined ? { description: dto.description } : {}),
+        ...(dto.category !== undefined ? { category: dto.category } : {}),
+        ...(dto.calendar !== undefined ? { calendar: dto.calendar } : {}),
+        ...(dto.datePrecision !== undefined ? { datePrecision: dto.datePrecision } : {}),
+        ...(dto.eventYear !== undefined ? { eventYear: dto.eventYear } : {}),
+        ...(dto.eventMonth !== undefined ? { eventMonth: dto.eventMonth } : {}),
+        ...(dto.eventDay !== undefined ? { eventDay: dto.eventDay } : {}),
+        ...(dto.isLeapMonth !== undefined ? { isLeapMonth: dto.isLeapMonth } : {}),
+        ...(dto.dateText !== undefined ? { dateText: dto.dateText } : {}),
+      },
+    });
+  }
+
+  async deleteTimelineEvent(userId: string, id: string) {
+    const existing = await this.prisma.timelineEvent.findFirst({
+      where: { id, deletedAt: null },
+    });
+    if (!existing) throw new NotFoundException('Không tìm thấy mốc lịch sử');
+    await this.assertCanManageContentInGenealogy(userId, existing.genealogyId);
+    await this.prisma.timelineEvent.update({
+      where: { id },
+      data: { deletedAt: new Date() },
+    });
+    return { id, deleted: true };
   }
 
   // --- Events & RSVP (Giỗ tổ, Ngày giỗ, Họp họ) ---
@@ -106,6 +147,46 @@ export class ContentService {
       include: { _count: { select: { participants: true } } },
       orderBy: [{ startsAt: 'asc' }, { eventMonth: 'asc' }, { eventDay: 'asc' }],
     });
+  }
+
+  async updateEvent(userId: string, id: string, dto: UpdateClanEventDto) {
+    const existing = await this.prisma.event.findFirst({ where: { id, deletedAt: null } });
+    if (!existing) throw new NotFoundException('Không tìm thấy sự kiện');
+    await this.assertCanManageContentInGenealogy(userId, existing.genealogyId);
+    return this.prisma.event.update({
+      where: { id },
+      data: {
+        ...(dto.personId !== undefined ? { personId: dto.personId } : {}),
+        ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
+        ...(dto.description !== undefined ? { description: dto.description } : {}),
+        ...(dto.location !== undefined ? { location: dto.location } : {}),
+        ...(dto.type !== undefined ? { type: dto.type } : {}),
+        ...(dto.calendar !== undefined ? { calendar: dto.calendar } : {}),
+        ...(dto.eventYear !== undefined ? { eventYear: dto.eventYear } : {}),
+        ...(dto.eventMonth !== undefined ? { eventMonth: dto.eventMonth } : {}),
+        ...(dto.eventDay !== undefined ? { eventDay: dto.eventDay } : {}),
+        ...(dto.isLeapMonth !== undefined ? { isLeapMonth: dto.isLeapMonth } : {}),
+        ...(dto.isRecurring !== undefined ? { isRecurring: dto.isRecurring } : {}),
+        ...(dto.reminderDaysBefore !== undefined
+          ? { reminderDaysBefore: dto.reminderDaysBefore }
+          : {}),
+        ...(dto.startsAt !== undefined
+          ? { startsAt: dto.startsAt ? new Date(dto.startsAt) : null }
+          : {}),
+        ...(dto.endsAt !== undefined ? { endsAt: dto.endsAt ? new Date(dto.endsAt) : null } : {}),
+      },
+    });
+  }
+
+  async deleteEvent(userId: string, id: string) {
+    const existing = await this.prisma.event.findFirst({ where: { id, deletedAt: null } });
+    if (!existing) throw new NotFoundException('Không tìm thấy sự kiện');
+    await this.assertCanManageContentInGenealogy(userId, existing.genealogyId);
+    await this.prisma.event.update({
+      where: { id },
+      data: { deletedAt: new Date() },
+    });
+    return { id, deleted: true };
   }
 
   async rsvpEvent(userId: string, eventId: string, dto: RsvpEventDto) {
@@ -167,6 +248,37 @@ export class ContentService {
     });
   }
 
+  async updateAlbum(userId: string, id: string, dto: UpdateAlbumDto) {
+    const existing = await this.prisma.album.findFirst({ where: { id, deletedAt: null } });
+    if (!existing) throw new NotFoundException('Không tìm thấy bộ sưu tập');
+    await this.assertCanManageContentInGenealogy(userId, existing.genealogyId);
+    return this.prisma.album.update({
+      where: { id },
+      data: {
+        ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
+        ...(dto.description !== undefined ? { description: dto.description } : {}),
+        ...(dto.visibility !== undefined ? { visibility: dto.visibility } : {}),
+      },
+    });
+  }
+
+  async deleteAlbum(userId: string, id: string) {
+    const existing = await this.prisma.album.findFirst({ where: { id, deletedAt: null } });
+    if (!existing) throw new NotFoundException('Không tìm thấy bộ sưu tập');
+    await this.assertCanManageContentInGenealogy(userId, existing.genealogyId);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.media.updateMany({
+        data: { albumId: null },
+        where: { albumId: id, deletedAt: null },
+      });
+      await tx.album.update({
+        where: { id },
+        data: { deletedAt: new Date() },
+      });
+    });
+    return { id, deleted: true };
+  }
+
   async createMediaItem(userId: string, dto: CreateMediaItemDto) {
     await this.assertCanManageContentInGenealogy(userId, dto.genealogyId);
     if (dto.albumId) {
@@ -217,6 +329,43 @@ export class ContentService {
         ...(personId ? { personId } : {}),
       },
     });
+  }
+
+  async updateMediaItem(userId: string, id: string, dto: UpdateMediaItemDto) {
+    const existing = await this.prisma.media.findFirst({ where: { id, deletedAt: null } });
+    if (!existing) throw new NotFoundException('Không tìm thấy tư liệu');
+    await this.assertCanManageContentInGenealogy(userId, existing.genealogyId);
+    if (dto.albumId) {
+      const album = await this.prisma.album.findFirst({
+        select: { id: true },
+        where: { deletedAt: null, id: dto.albumId, genealogyId: existing.genealogyId },
+      });
+      if (!album) {
+        throw new BadRequestException('Bộ sưu tập không tồn tại trong sổ gia phả này');
+      }
+    }
+    return this.prisma.media.update({
+      where: { id },
+      data: {
+        ...(dto.albumId !== undefined ? { albumId: dto.albumId } : {}),
+        ...(dto.personId !== undefined ? { personId: dto.personId } : {}),
+        ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
+        ...(dto.description !== undefined ? { description: dto.description } : {}),
+        ...(dto.visibility !== undefined ? { visibility: dto.visibility } : {}),
+        ...(dto.isDocument !== undefined ? { isDocument: dto.isDocument } : {}),
+      },
+    });
+  }
+
+  async deleteMediaItem(userId: string, id: string) {
+    const existing = await this.prisma.media.findFirst({ where: { id, deletedAt: null } });
+    if (!existing) throw new NotFoundException('Không tìm thấy tư liệu');
+    await this.assertCanManageContentInGenealogy(userId, existing.genealogyId);
+    await this.prisma.media.update({
+      where: { id },
+      data: { deletedAt: new Date() },
+    });
+    return { id, deleted: true };
   }
 
   async createMediaSignedUrl(userId: string, mediaId: string, ttlSeconds = 300) {

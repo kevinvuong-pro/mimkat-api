@@ -173,12 +173,12 @@ const SYSTEM_PERMISSIONS = [
     description: 'Tạo nhóm trò chuyện, đổi tên nhóm và quản lý thành viên nhóm',
   },
 
-  // Sổ gia phả & Chi nhánh (Genealogies)
+  // Sổ gia phả (Genealogies)
   {
     action: 'read',
     resource: 'genealogies',
     id: '00000000-0000-4000-8000-000000000401',
-    description: 'Xem sổ gia phả, chi nhánh, phả đồ truyền thống và sơ đồ họ hàng',
+    description: 'Xem sổ gia phả và cây gia phả truyền thống',
   },
   {
     action: 'create',
@@ -190,39 +190,39 @@ const SYSTEM_PERMISSIONS = [
     action: 'update',
     resource: 'genealogies',
     id: '00000000-0000-4000-8000-000000000403',
-    description: 'Cập nhật thông tin sổ gia phả, chi nhánh và ghi danh tộc nhân',
+    description: 'Cập nhật thông tin sổ gia phả và thành viên trong sổ',
   },
   {
     action: 'delete',
     resource: 'genealogies',
     id: '00000000-0000-4000-8000-000000000404',
-    description: 'Xóa chi nhánh hoặc gỡ hồ sơ cá nhân khỏi sổ gia phả',
+    description: 'Xóa sổ gia phả hoặc gỡ hồ sơ thành viên khỏi sổ gia phả',
   },
 
-  // Hồ sơ cá nhân (Persons)
+  // Hồ sơ thành viên gia phả (Persons)
   {
     action: 'read',
     resource: 'persons',
     id: '00000000-0000-4000-8000-000000000501',
-    description: 'Xem danh mục hồ sơ cá nhân, tiểu sử và liên kết danh tính',
+    description: 'Xem danh sách hồ sơ thành viên và tiểu sử trong gia phả',
   },
   {
     action: 'create',
     resource: 'persons',
     id: '00000000-0000-4000-8000-000000000502',
-    description: 'Tạo hồ sơ cá nhân mới và đề xuất đối chiếu hồ sơ trùng',
+    description: 'Tạo hồ sơ thành viên mới trong sổ gia phả',
   },
   {
     action: 'update',
     resource: 'persons',
     id: '00000000-0000-4000-8000-000000000503',
-    description: 'Chỉnh sửa tiểu sử cá nhân và liên kết tài khoản thành viên',
+    description: 'Chỉnh sửa tiểu sử và thông tin thành viên gia phả',
   },
   {
     action: 'delete',
     resource: 'persons',
     id: '00000000-0000-4000-8000-000000000504',
-    description: 'Lưu trữ ẩn hồ sơ cá nhân khỏi danh sách tra cứu',
+    description: 'Lưu trữ ẩn hồ sơ thành viên khỏi gia phả',
   },
 
   // Quan hệ huyết thống & Hôn nhân (Relationships)
@@ -230,13 +230,13 @@ const SYSTEM_PERMISSIONS = [
     action: 'read',
     resource: 'relationships',
     id: '00000000-0000-4000-8000-000000000601',
-    description: 'Xem quan hệ huyết thống cha mẹ – con, anh chị em và hôn nhân',
+    description: 'Xem quan hệ cha mẹ – con và hôn nhân trong gia phả',
   },
   {
     action: 'create',
     resource: 'relationships',
     id: '00000000-0000-4000-8000-000000000602',
-    description: 'Tạo quan hệ cha mẹ – con, hôn nhân, anh chị em và đính kèm tư liệu chứng cứ',
+    description: 'Tạo quan hệ cha mẹ – con và hôn nhân trong gia phả',
   },
   {
     action: 'update',
@@ -248,7 +248,7 @@ const SYSTEM_PERMISSIONS = [
     action: 'delete',
     resource: 'relationships',
     id: '00000000-0000-4000-8000-000000000604',
-    description: 'Xóa quan hệ cha mẹ – con, hôn nhân và anh chị em',
+    description: 'Xóa quan hệ cha mẹ – con và hôn nhân',
   },
 
   // Đề xuất & Phê duyệt (Approvals)
@@ -296,25 +296,25 @@ const SYSTEM_PERMISSIONS = [
     action: 'read',
     resource: 'memberships',
     id: '00000000-0000-4000-8000-000000000b01',
-    description: 'Xem danh sách thành viên và yêu cầu tham gia dòng họ/chi họ',
+    description: 'Xem danh sách thành viên và yêu cầu tham gia dòng họ',
   },
   {
     action: 'request',
     resource: 'memberships',
     id: '00000000-0000-4000-8000-000000000b02',
-    description: 'Gửi yêu cầu tham gia dòng họ/chi họ',
+    description: 'Gửi yêu cầu tham gia dòng họ',
   },
   {
     action: 'review',
     resource: 'memberships',
     id: '00000000-0000-4000-8000-000000000b03',
-    description: 'Phê duyệt hoặc từ chối yêu cầu tham gia dòng họ/chi họ',
+    description: 'Phê duyệt hoặc từ chối yêu cầu tham gia dòng họ',
   },
   {
     action: 'manage',
     resource: 'memberships',
     id: '00000000-0000-4000-8000-000000000b04',
-    description: 'Thay đổi vai trò hoặc xóa thành viên trong dòng họ/chi họ',
+    description: 'Thay đổi vai trò hoặc xóa thành viên trong dòng họ',
   },
 ] as const;
 

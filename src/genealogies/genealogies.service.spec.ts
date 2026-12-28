@@ -7,18 +7,18 @@ import { GenealogiesService } from '@/genealogies/genealogies.service';
 import { MembershipsService } from '@/memberships/memberships.service';
 import { Gender, MembershipRole, ParentChildType } from '@/generated/prisma/client';
 
-describe('GenealogiesService (Onboarding, Soft Delete, Marriages & Parent-Child)', () => {
+describe('GenealogiesService (Unified Person Model, Onboarding, Soft Delete & Relationships)', () => {
   const prisma = {
     $transaction: jest.fn(),
-    person: { create: jest.fn() },
     genealogy: { update: jest.fn(), findFirst: jest.fn() },
-    genealogyPerson: { create: jest.fn(), findMany: jest.fn(), findFirst: jest.fn() },
     marriage: { count: jest.fn(), create: jest.fn(), update: jest.fn(), findFirst: jest.fn() },
+    person: { count: jest.fn(), create: jest.fn(), findMany: jest.fn(), findFirst: jest.fn() },
     parentChildRelationship: {
       create: jest.fn(),
       update: jest.fn(),
       findMany: jest.fn(),
       findFirst: jest.fn(),
+      updateMany: jest.fn(),
     },
   };
   const rbacService = { isSystemAdmin: jest.fn() };
@@ -37,7 +37,7 @@ describe('GenealogiesService (Onboarding, Soft Delete, Marriages & Parent-Child)
       role: MembershipRole.ADMIN,
     });
     prisma.genealogy.findFirst.mockResolvedValue({ id: 'g1' });
-    prisma.genealogyPerson.findFirst.mockResolvedValue(null);
+    prisma.person.findFirst.mockResolvedValue(null);
     service = new GenealogiesService(
       prisma as unknown as PrismaService,
       rbacService as unknown as RbacService,
@@ -64,9 +64,10 @@ describe('GenealogiesService (Onboarding, Soft Delete, Marriages & Parent-Child)
   });
 
   it('blocks duplicate member with same name and birthYear unless allowDuplicate is true', async () => {
-    prisma.genealogyPerson.findFirst.mockResolvedValueOnce({
-      id: 'gp-dup',
-      person: { id: 'p-dup', birthYear: 1990, fullName: 'Nguyễn Văn An' },
+    prisma.person.findFirst.mockResolvedValueOnce({
+      id: 'p-dup',
+      birthYear: 1990,
+      fullName: 'Nguyễn Văn An',
     });
 
     await expect(
@@ -78,14 +79,11 @@ describe('GenealogiesService (Onboarding, Soft Delete, Marriages & Parent-Child)
     ).rejects.toThrow(ConflictException);
   });
 
-  it('creates ROOT as primary ancestor at generation 1', async () => {
+  it('creates ROOT as primary ancestor at generation 1 directly on Person', async () => {
     const tx = {
       parentChildRelationship: { create: jest.fn() },
       marriage: { count: jest.fn(), create: jest.fn(), findFirst: jest.fn() },
       person: { create: jest.fn().mockResolvedValue({ id: 'p-root', fullName: 'Cụ Thủy Tổ' }) },
-      genealogyPerson: {
-        create: jest.fn().mockResolvedValue({ id: 'gp-root', personId: 'p-root' }),
-      },
     };
     prisma.$transaction.mockImplementation((cb: (t: typeof tx) => unknown) => cb(tx));
 
@@ -95,9 +93,10 @@ describe('GenealogiesService (Onboarding, Soft Delete, Marriages & Parent-Child)
       positionType: MemberPositionType.ROOT,
     });
 
-    expect(tx.genealogyPerson.create).toHaveBeenCalledWith(
+    expect(tx.person.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
+          genealogyId: 'g1',
           generationIndex: 1,
           isPatrilineal: true,
           isPrimaryAncestor: true,
@@ -109,7 +108,6 @@ describe('GenealogiesService (Onboarding, Soft Delete, Marriages & Parent-Child)
   it('creates CHILD, infers generationIndex, and links BOTH parents when marriageId is provided', async () => {
     const tx = {
       parentChildRelationship: { create: jest.fn().mockResolvedValue({ id: 'pc-1' }) },
-      person: { create: jest.fn().mockResolvedValue({ id: 'p-child', fullName: 'Nguyễn Con' }) },
       marriage: {
         findFirst: jest.fn().mockResolvedValue({
           id: 'm-1',
@@ -117,21 +115,20 @@ describe('GenealogiesService (Onboarding, Soft Delete, Marriages & Parent-Child)
           personBId: 'p-mother',
         }),
       },
-      genealogyPerson: {
-        create: jest.fn().mockResolvedValue({ id: 'gp-child', personId: 'p-child' }),
+      person: {
+        create: jest.fn().mockResolvedValue({ id: 'p-child', fullName: 'Nguyễn Con' }),
         findFirst: jest
           .fn()
           .mockResolvedValueOnce({
-            id: 'gp-father',
+            id: 'p-father',
             generationIndex: 2,
+            fullName: 'Ông Cha',
+            gender: Gender.MALE,
             isPatrilineal: true,
-            personId: 'p-father',
-            person: { id: 'p-father', fullName: 'Ông Cha', gender: Gender.MALE },
           })
           .mockResolvedValueOnce({
-            id: 'gp-mother',
-            personId: 'p-mother',
-            person: { id: 'p-mother', gender: Gender.FEMALE },
+            id: 'p-mother',
+            gender: Gender.FEMALE,
           }),
       },
     };
@@ -146,9 +143,10 @@ describe('GenealogiesService (Onboarding, Soft Delete, Marriages & Parent-Child)
       positionType: MemberPositionType.CHILD,
     });
 
-    expect(tx.genealogyPerson.create).toHaveBeenCalledWith(
+    expect(tx.person.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
+          genealogyId: 'g1',
           generationIndex: 3,
           isPatrilineal: true,
           birthOrderInFamily: 1,

@@ -361,10 +361,6 @@ export class AddGenealogyPersonDto {
 
   // === Genealogy placement metadata ===
   @IsOptional()
-  @IsString()
-  localName?: string;
-
-  @IsOptional()
   @IsInt()
   generationIndex?: number;
 
@@ -443,13 +439,11 @@ export class UpdateGenealogyPersonDto {
 
   @IsOptional()
   @IsString()
-  @MaxLength(100)
-  commonName?: string;
+  commonName?: null | string;
 
   @IsOptional()
   @IsString()
-  @MaxLength(100)
-  courtesyName?: string;
+  courtesyName?: null | string;
 
   @IsOptional()
   @IsEnum(Gender)
@@ -469,19 +463,19 @@ export class UpdateGenealogyPersonDto {
 
   @IsOptional()
   @IsInt()
-  birthYear?: number;
+  birthYear?: null | number;
 
   @IsOptional()
   @IsInt()
   @Min(1)
   @Max(12)
-  birthMonth?: number;
+  birthMonth?: null | number;
 
   @IsOptional()
   @IsInt()
   @Min(1)
   @Max(31)
-  birthDay?: number;
+  birthDay?: null | number;
 
   @IsOptional()
   @IsBoolean()
@@ -489,7 +483,7 @@ export class UpdateGenealogyPersonDto {
 
   @IsOptional()
   @IsString()
-  birthDateText?: string;
+  birthDateText?: null | string;
 
   @IsOptional()
   @IsEnum(CalendarType)
@@ -501,19 +495,19 @@ export class UpdateGenealogyPersonDto {
 
   @IsOptional()
   @IsInt()
-  deathYear?: number;
+  deathYear?: null | number;
 
   @IsOptional()
   @IsInt()
   @Min(1)
   @Max(12)
-  deathMonth?: number;
+  deathMonth?: null | number;
 
   @IsOptional()
   @IsInt()
   @Min(1)
   @Max(31)
-  deathDay?: number;
+  deathDay?: null | number;
 
   @IsOptional()
   @IsBoolean()
@@ -521,53 +515,49 @@ export class UpdateGenealogyPersonDto {
 
   @IsOptional()
   @IsString()
-  deathDateText?: string;
+  deathDateText?: null | string;
 
   @IsOptional()
   @IsString()
-  avatarUrl?: string;
+  avatarUrl?: null | string;
 
   @IsOptional()
   @IsString()
-  biography?: string;
+  biography?: null | string;
 
   @IsOptional()
   @IsString()
-  hometown?: string;
+  hometown?: null | string;
 
   @IsOptional()
   @IsString()
-  birthPlace?: string;
+  birthPlace?: null | string;
 
   @IsOptional()
   @IsString()
-  burialPlace?: string;
+  burialPlace?: null | string;
 
   @IsOptional()
   @IsString()
-  occupation?: string;
+  occupation?: null | string;
 
   @IsOptional()
   @IsString()
-  historicalNotes?: string;
+  historicalNotes?: null | string;
 
   @IsOptional()
   @IsString()
-  notes?: string;
+  notes?: null | string;
 
-  // === GenealogyPerson metadata ===
-  @IsOptional()
-  @IsString()
-  localName?: string;
-
+  // === Placement metadata ===
   @IsOptional()
   @IsInt()
-  generationIndex?: number;
+  generationIndex?: null | number;
 
   @IsOptional()
   @IsInt()
   @Min(1)
-  birthOrderInFamily?: number;
+  birthOrderInFamily?: null | number;
 
   @IsOptional()
   @IsBoolean()
@@ -580,8 +570,4 @@ export class UpdateGenealogyPersonDto {
   @IsOptional()
   @IsEnum(MediaVisibility)
   privacyLevel?: MediaVisibility;
-
-  @IsOptional()
-  @IsString()
-  genealogyNotes?: string;
 }

@@ -1,12 +1,27 @@
+import {
+  Get,
+  Res,
+  Body,
+  Post,
+  Param,
+  Patch,
+  Query,
+  Delete,
+  Controller,
+  ParseUUIDPipe,
+} from '@nestjs/common';
 import type { Response } from 'express';
-import { Get, Res, Body, Post, Param, Query, Controller, ParseUUIDPipe } from '@nestjs/common';
 
 import {
   RsvpEventDto,
   CreateAlbumDto,
+  UpdateAlbumDto,
   CreateClanEventDto,
   CreateMediaItemDto,
+  UpdateClanEventDto,
+  UpdateMediaItemDto,
   CreateTimelineEventDto,
+  UpdateTimelineEventDto,
 } from '@/content/dto/content.dto';
 import { ContentService } from '@/content/content.service';
 import { Public, CurrentUser, type UserPayload, RequirePermission } from '@/common/decorators';
@@ -31,6 +46,25 @@ export class ContentController {
     return this.contentService.listTimeline(user.id, genealogyId, personId);
   }
 
+  @Patch('timeline/:id')
+  @RequirePermission('content', 'manage')
+  updateTimeline(
+    @CurrentUser() user: UserPayload,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body() dto: UpdateTimelineEventDto,
+  ) {
+    return this.contentService.updateTimelineEvent(user.id, id, dto);
+  }
+
+  @Delete('timeline/:id')
+  @RequirePermission('content', 'manage')
+  deleteTimeline(
+    @CurrentUser() user: UserPayload,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ) {
+    return this.contentService.deleteTimelineEvent(user.id, id);
+  }
+
   @Post('events')
   @RequirePermission('content', 'manage')
   createEvent(@CurrentUser() user: UserPayload, @Body() dto: CreateClanEventDto) {
@@ -44,6 +78,25 @@ export class ContentController {
     @Param('genealogyId', new ParseUUIDPipe({ version: '4' })) genealogyId: string,
   ) {
     return this.contentService.listEvents(user.id, genealogyId);
+  }
+
+  @Patch('events/:id')
+  @RequirePermission('content', 'manage')
+  updateEvent(
+    @CurrentUser() user: UserPayload,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body() dto: UpdateClanEventDto,
+  ) {
+    return this.contentService.updateEvent(user.id, id, dto);
+  }
+
+  @Delete('events/:id')
+  @RequirePermission('content', 'manage')
+  deleteEvent(
+    @CurrentUser() user: UserPayload,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ) {
+    return this.contentService.deleteEvent(user.id, id);
   }
 
   @Post('events/:eventId/rsvp')
@@ -71,6 +124,25 @@ export class ContentController {
     return this.contentService.listAlbums(user.id, genealogyId);
   }
 
+  @Patch('albums/:id')
+  @RequirePermission('content', 'manage')
+  updateAlbum(
+    @CurrentUser() user: UserPayload,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body() dto: UpdateAlbumDto,
+  ) {
+    return this.contentService.updateAlbum(user.id, id, dto);
+  }
+
+  @Delete('albums/:id')
+  @RequirePermission('content', 'manage')
+  deleteAlbum(
+    @CurrentUser() user: UserPayload,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ) {
+    return this.contentService.deleteAlbum(user.id, id);
+  }
+
   @Post('media')
   @RequirePermission('content', 'manage')
   createMediaItem(@CurrentUser() user: UserPayload, @Body() dto: CreateMediaItemDto) {
@@ -85,6 +157,25 @@ export class ContentController {
     @Query('personId') personId?: string,
   ) {
     return this.contentService.listMedia(user.id, genealogyId, personId);
+  }
+
+  @Patch('media/:id')
+  @RequirePermission('content', 'manage')
+  updateMediaItem(
+    @CurrentUser() user: UserPayload,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body() dto: UpdateMediaItemDto,
+  ) {
+    return this.contentService.updateMediaItem(user.id, id, dto);
+  }
+
+  @Delete('media/:id')
+  @RequirePermission('content', 'manage')
+  deleteMediaItem(
+    @CurrentUser() user: UserPayload,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ) {
+    return this.contentService.deleteMediaItem(user.id, id);
   }
 
   @Post('media/:mediaId/signed-url')
