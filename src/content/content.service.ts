@@ -5,6 +5,8 @@ import {
   BadRequestException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { extname } from 'path';
+import { randomUUID } from 'crypto';
 
 import {
   RsvpEventDto,
@@ -14,6 +16,7 @@ import {
   CreateMediaItemDto,
   UpdateClanEventDto,
   UpdateMediaItemDto,
+  UploadMediaItemDto,
   CreateTimelineEventDto,
   UpdateTimelineEventDto,
 } from '@/content/dto/content.dto';
@@ -41,13 +44,26 @@ export class ContentService {
     }
   }
 
+  private async assertPersonInGenealogy(genealogyId: string, personId?: null | string) {
+    if (!personId) return;
+    const person = await this.prisma.person.findFirst({
+      select: { id: true },
+      where: { genealogyId, id: personId, deletedAt: null },
+    });
+    if (!person) {
+      throw new BadRequestException('Thành viên liên quan không tồn tại trong sổ gia phả này');
+    }
+  }
+
   // --- Timeline (core personal & clan milestones) ---
   async createTimelineEvent(userId: string, dto: CreateTimelineEventDto) {
     await this.assertCanManageContentInGenealogy(userId, dto.genealogyId);
+    await this.assertPersonInGenealogy(dto.genealogyId, dto.personId);
     return this.prisma.timelineEvent.create({
       data: {
         ...dto,
         createdById: userId,
+        title: dto.title.trim(),
       },
     });
   }
@@ -84,6 +100,7 @@ export class ContentService {
     });
     if (!existing) throw new NotFoundException('Không tìm thấy mốc lịch sử');
     await this.assertCanManageContentInGenealogy(userId, existing.genealogyId);
+    await this.assertPersonInGenealogy(existing.genealogyId, dto.personId);
     return this.prisma.timelineEvent.update({
       where: { id },
       data: {
@@ -118,6 +135,7 @@ export class ContentService {
   // --- Events & RSVP (Giỗ tổ, Ngày giỗ, Họp họ) ---
   async createEvent(userId: string, dto: CreateClanEventDto) {
     await this.assertCanManageContentInGenealogy(userId, dto.genealogyId);
+    await this.assertPersonInGenealogy(dto.genealogyId, dto.personId);
     return this.prisma.event.create({
       data: {
         title: dto.title,
@@ -153,6 +171,7 @@ export class ContentService {
     const existing = await this.prisma.event.findFirst({ where: { id, deletedAt: null } });
     if (!existing) throw new NotFoundException('Không tìm thấy sự kiện');
     await this.assertCanManageContentInGenealogy(userId, existing.genealogyId);
+    await this.assertPersonInGenealogy(existing.genealogyId, dto.personId);
     return this.prisma.event.update({
       where: { id },
       data: {
@@ -281,20 +300,21 @@ export class ContentService {
 
   async createMediaItem(userId: string, dto: CreateMediaItemDto) {
     await this.assertCanManageContentInGenealogy(userId, dto.genealogyId);
+    await this.assertPersonInGenealogy(dto.genealogyId, dto.personId);
     if (dto.albumId) {
       const album = await this.prisma.album.findFirst({
         select: { id: true },
         where: { deletedAt: null, id: dto.albumId, genealogyId: dto.genealogyId },
       });
       if (!album) {
-        throw new BadRequestException('Album not found in this genealogy');
+        throw new BadRequestException('Bộ sưu tập không tồn tại trong sổ gia phả này');
       }
     }
     return this.prisma.media.create({
       data: {
-        title: dto.title,
         uploadedById: userId,
         mimeType: dto.mimeType,
+        title: dto.title.trim(),
         sizeBytes: dto.sizeBytes,
         storageKey: dto.storageKey,
         albumId: dto.albumId ?? null,
@@ -302,6 +322,45 @@ export class ContentService {
         personId: dto.personId ?? null,
         isDocument: dto.isDocument ?? false,
         description: dto.description ?? null,
+        visibility: dto.visibility ?? MediaVisibility.GENEALOGY,
+      },
+    });
+  }
+
+  async uploadMediaItem(userId: string, dto: UploadMediaItemDto, file: Express.Multer.File) {
+    await this.assertCanManageContentInGenealogy(userId, dto.genealogyId);
+    await this.assertPersonInGenealogy(dto.genealogyId, dto.personId);
+    if (dto.albumId) {
+      const album = await this.prisma.album.findFirst({
+        select: { id: true },
+        where: { deletedAt: null, id: dto.albumId, genealogyId: dto.genealogyId },
+      });
+      if (!album) {
+        throw new BadRequestException('Bộ sưu tập không tồn tại trong sổ gia phả này');
+      }
+    }
+
+    const rawExt = extname(file.originalname || '').toLowerCase();
+    const safeExt = /^[.a-z0-9]{1,10}$/.test(rawExt) ? rawExt : '';
+    const storageKey = `genealogies/${dto.genealogyId}/archive/${randomUUID()}${safeExt}`;
+    const uploadedKey = await this.storageService.upload(file.buffer, storageKey, file.mimetype);
+    const isDocument =
+      dto.isDocument !== undefined
+        ? dto.isDocument === 'true'
+        : !file.mimetype.startsWith('image/');
+
+    return this.prisma.media.create({
+      data: {
+        isDocument,
+        sizeBytes: file.size,
+        uploadedById: userId,
+        mimeType: file.mimetype,
+        storageKey: uploadedKey,
+        title: dto.title.trim(),
+        albumId: dto.albumId ?? null,
+        genealogyId: dto.genealogyId,
+        personId: dto.personId ?? null,
+        description: dto.description?.trim() || null,
         visibility: dto.visibility ?? MediaVisibility.GENEALOGY,
       },
     });
@@ -335,6 +394,7 @@ export class ContentService {
     const existing = await this.prisma.media.findFirst({ where: { id, deletedAt: null } });
     if (!existing) throw new NotFoundException('Không tìm thấy tư liệu');
     await this.assertCanManageContentInGenealogy(userId, existing.genealogyId);
+    await this.assertPersonInGenealogy(existing.genealogyId, dto.personId);
     if (dto.albumId) {
       const album = await this.prisma.album.findFirst({
         select: { id: true },

@@ -64,14 +64,14 @@ const SYSTEM_ROLES = [
     name: 'system-admin',
     id: '00000000-0000-4000-8000-000000000001',
     description:
-      'Quản trị viên hệ thống: quản lý tài khoản, vai trò, danh mục quyền, thông báo hệ thống, nhóm trò chuyện và nhật ký hệ thống (không can thiệp dữ liệu gia phả)',
+      'Quản trị viên hệ thống: quản lý tài khoản, vai trò, danh mục quyền, thông báo hệ thống và nhóm trò chuyện (không can thiệp dữ liệu gia phả)',
   },
   {
     name: 'user',
     isSystem: true,
     id: '00000000-0000-4000-8000-000000000003',
     description:
-      'Tài khoản người dùng thông thường: gửi yêu cầu tham gia dòng họ/chi họ, tra cứu gia phả được duyệt, gửi đề xuất chỉnh sửa, nhắn tin và nhận thông báo',
+      'Tài khoản người dùng thông thường: gửi yêu cầu tham gia dòng họ, tra cứu gia phả được duyệt, gửi đề xuất chỉnh sửa, nhắn tin và nhận thông báo',
   },
   {
     name: 'admin',
@@ -199,32 +199,6 @@ const SYSTEM_PERMISSIONS = [
     description: 'Xóa sổ gia phả hoặc gỡ hồ sơ thành viên khỏi sổ gia phả',
   },
 
-  // Hồ sơ thành viên gia phả (Persons)
-  {
-    action: 'read',
-    resource: 'persons',
-    id: '00000000-0000-4000-8000-000000000501',
-    description: 'Xem danh sách hồ sơ thành viên và tiểu sử trong gia phả',
-  },
-  {
-    action: 'create',
-    resource: 'persons',
-    id: '00000000-0000-4000-8000-000000000502',
-    description: 'Tạo hồ sơ thành viên mới trong sổ gia phả',
-  },
-  {
-    action: 'update',
-    resource: 'persons',
-    id: '00000000-0000-4000-8000-000000000503',
-    description: 'Chỉnh sửa tiểu sử và thông tin thành viên gia phả',
-  },
-  {
-    action: 'delete',
-    resource: 'persons',
-    id: '00000000-0000-4000-8000-000000000504',
-    description: 'Lưu trữ ẩn hồ sơ thành viên khỏi gia phả',
-  },
-
   // Quan hệ huyết thống & Hôn nhân (Relationships)
   {
     action: 'read',
@@ -326,14 +300,13 @@ const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
     'chat/send',
     'memberships/request',
     'genealogies/read',
-    'persons/read',
     'relationships/read',
     'approvals/read',
     'approvals/create',
     'content/read',
     'content/rsvp',
   ],
-  // Quản trị viên hệ thống: chỉ quản trị nền tảng + tin nhắn + thông báo + nhật ký hệ thống, KHÔNG có bất kỳ quyền gia phả nào
+  // Quản trị viên hệ thống: chỉ quản trị nền tảng + tin nhắn + thông báo, KHÔNG có bất kỳ quyền gia phả nào
   'system-admin': [
     'roles/read',
     'roles/create',
@@ -365,15 +338,12 @@ const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
     'genealogies/create',
     'genealogies/update',
     'genealogies/delete',
-    'persons/read',
-    'persons/create',
-    'persons/update',
-    'persons/delete',
     'relationships/read',
     'relationships/create',
     'relationships/update',
     'relationships/delete',
     'approvals/read',
+    'approvals/create',
     'approvals/review',
     'content/read',
     'content/manage',

@@ -29,6 +29,7 @@ import {
 import { RbacService } from '@/rbac/rbac.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { MembershipsService } from '@/memberships/memberships.service';
+import { wouldCreateParentChildCycle } from '@/common/utils/genealogy-graph.util';
 import { createPaginatedData, type PaginationParams } from '@/common/utils/pagination.util';
 import { isVisibilityAllowed, sanitizeLivingPerson } from '@/common/utils/genealogy-privacy.util';
 
@@ -46,28 +47,31 @@ export class GenealogiesService {
     private readonly membershipsService: MembershipsService,
   ) {}
 
-  private async wouldCreateParentChildCycle(
+  private async assertNoDuplicatePerson(
     genealogyId: string,
-    parentId: string,
-    childId: string,
-  ): Promise<boolean> {
-    if (parentId === childId) return true;
-    const visited = new Set<string>();
-    const queue = [childId];
-    while (queue.length > 0) {
-      const curr = queue.shift()!;
-      if (curr === parentId) return true;
-      if (visited.has(curr)) continue;
-      visited.add(curr);
-      const children = await this.prisma.parentChildRelationship.findMany({
-        select: { childId: true },
-        where: { genealogyId, parentId: curr, deletedAt: null },
-      });
-      for (const c of children) {
-        if (!visited.has(c.childId)) queue.push(c.childId);
-      }
+    fullName: string,
+    birthYear?: null | number,
+    allowDuplicate?: boolean,
+  ) {
+    if (allowDuplicate) return;
+    const trimmedName = fullName.trim();
+    const existingDuplicate = await this.prisma.person.findFirst({
+      select: { id: true, fullName: true, birthYear: true },
+      where: {
+        genealogyId,
+        deletedAt: null,
+        fullName: { equals: trimmedName, mode: 'insensitive' },
+        ...(birthYear !== undefined && birthYear !== null ? { birthYear } : {}),
+      },
+    });
+    if (existingDuplicate) {
+      const yearInfo = existingDuplicate.birthYear
+        ? ` (sinh năm ${existingDuplicate.birthYear})`
+        : '';
+      throw new ConflictException(
+        `Đã tồn tại tộc nhân tên "${existingDuplicate.fullName}"${yearInfo} trong sổ gia phả. Nếu đây là người khác trùng tên, vui lòng xác nhận thêm người trùng tên.`,
+      );
     }
-    return false;
   }
 
   async create(userId: string, dto: CreateGenealogyDto) {
@@ -238,27 +242,7 @@ export class GenealogiesService {
       );
     }
 
-    if (!dto.allowDuplicate) {
-      const existingDuplicate = await this.prisma.person.findFirst({
-        select: { id: true, fullName: true, birthYear: true },
-        where: {
-          genealogyId,
-          deletedAt: null,
-          fullName: { equals: trimmedName, mode: 'insensitive' },
-          ...(dto.birthYear !== undefined && dto.birthYear !== null
-            ? { birthYear: dto.birthYear }
-            : {}),
-        },
-      });
-      if (existingDuplicate) {
-        const yearInfo = existingDuplicate.birthYear
-          ? ` (sinh năm ${existingDuplicate.birthYear})`
-          : '';
-        throw new ConflictException(
-          `Đã tồn tại tộc nhân tên "${existingDuplicate.fullName}"${yearInfo} trong sổ gia phả. Nếu đây là người khác trùng tên, vui lòng xác nhận thêm người trùng tên.`,
-        );
-      }
-    }
+    await this.assertNoDuplicatePerson(genealogyId, trimmedName, dto.birthYear, dto.allowDuplicate);
 
     return this.prisma.$transaction(async (tx) => {
       let resolvedGeneration: null | number = dto.generationIndex ?? null;
@@ -805,61 +789,42 @@ export class GenealogiesService {
       throw new BadRequestException('Thành viên gốc không thuộc sổ gia phả này');
     }
 
-    if (!dto.personBId && !dto.spouseName?.trim()) {
+    if (dto.personBId) {
+      throw new BadRequestException(
+        'Vợ/chồng bắt buộc phải thêm mới, không chọn người đã có trong sổ gia phả',
+      );
+    }
+    if (!dto.spouseName?.trim()) {
       throw new BadRequestException('Vui lòng nhập họ tên người phối ngẫu');
     }
 
     return this.prisma.$transaction(async (tx) => {
-      let personBId = dto.personBId;
-      if (!personBId) {
-        const createdSpouse = await tx.person.create({
-          data: {
-            genealogyId,
-            isPatrilineal: false,
-            isPrimaryAncestor: false,
-            fullName: dto.spouseName!.trim(),
-            birthYear: dto.spouseBirthYear ?? null,
-            generationIndex: anchorA.generationIndex,
-            verificationStatus: VerificationStatus.CONFIRMED,
-            birthDatePrecision: dto.spouseBirthYear ? 'YEAR' : 'UNKNOWN',
-            gender:
-              dto.spouseGender ??
-              (anchorA.gender === Gender.MALE
-                ? Gender.FEMALE
-                : anchorA.gender === Gender.FEMALE
-                  ? Gender.MALE
-                  : Gender.UNKNOWN),
-          },
-        });
-        personBId = createdSpouse.id;
-      } else {
-        if (dto.personAId === personBId) {
-          throw new BadRequestException('Không thể tạo quan hệ hôn nhân với chính mình');
-        }
-        const count = await tx.person.count({
-          where: {
-            genealogyId,
-            deletedAt: null,
-            id: { in: [dto.personAId, personBId] },
-          },
-        });
-        if (count < 2) {
-          throw new BadRequestException('Cả hai vợ/chồng phải thuộc sổ gia phả này');
-        }
-        const duplicate = await tx.marriage.findFirst({
-          where: {
-            genealogyId,
-            deletedAt: null,
-            OR: [
-              { personBId, personAId: dto.personAId },
-              { personAId: personBId, personBId: dto.personAId },
-            ],
-          },
-        });
-        if (duplicate) {
-          throw new ConflictException('Quan hệ hôn nhân giữa hai người này đã tồn tại');
-        }
-      }
+      await this.assertNoDuplicatePerson(
+        genealogyId,
+        dto.spouseName!,
+        dto.spouseBirthYear,
+        dto.allowDuplicate,
+      );
+      const createdSpouse = await tx.person.create({
+        data: {
+          genealogyId,
+          isPatrilineal: false,
+          isPrimaryAncestor: false,
+          fullName: dto.spouseName!.trim(),
+          birthYear: dto.spouseBirthYear ?? null,
+          generationIndex: anchorA.generationIndex,
+          verificationStatus: VerificationStatus.CONFIRMED,
+          birthDatePrecision: dto.spouseBirthYear ? 'YEAR' : 'UNKNOWN',
+          gender:
+            dto.spouseGender ??
+            (anchorA.gender === Gender.MALE
+              ? Gender.FEMALE
+              : anchorA.gender === Gender.FEMALE
+                ? Gender.MALE
+                : Gender.UNKNOWN),
+        },
+      });
+      const personBId = createdSpouse.id;
 
       return tx.marriage.create({
         include: {
@@ -956,96 +921,47 @@ export class GenealogiesService {
   async createParentChild(userId: string, genealogyId: string, dto: CreateParentChildDto) {
     await this.membershipsService.assertCanManageGenealogy(userId, genealogyId);
 
-    const hasNewPerson = Boolean(dto.newPersonName?.trim());
-    if (!dto.parentId && !hasNewPerson) {
-      throw new BadRequestException('Vui lòng nhập thông tin cha/mẹ');
+    if (dto.newPersonName?.trim()) {
+      throw new BadRequestException(
+        'Quan hệ cha/mẹ – con bắt buộc phải chọn thành viên đã có trong sổ gia phả',
+      );
     }
-    if (!dto.childId && !hasNewPerson) {
-      throw new BadRequestException('Vui lòng nhập thông tin con');
+    if (!dto.parentId || !dto.childId) {
+      throw new BadRequestException('Vui lòng chọn cả cha/mẹ và con đã có trong sổ gia phả');
     }
-    if (dto.parentId && dto.childId && dto.parentId === dto.childId) {
+    if (dto.parentId === dto.childId) {
       throw new BadRequestException('Một người không thể là cha/mẹ của chính mình');
     }
 
+    const parentId = dto.parentId;
+    const childId = dto.childId;
+
     return this.prisma.$transaction(async (tx) => {
-      let parentId = dto.parentId;
-      let childId = dto.childId;
-      let parentGender: Gender = Gender.UNKNOWN;
-
-      if (!childId && parentId) {
-        const parent = await tx.person.findFirst({
-          where: { genealogyId, id: parentId, deletedAt: null },
-          select: { id: true, gender: true, isPatrilineal: true, generationIndex: true },
-        });
-        if (!parent) {
-          throw new BadRequestException('Cha/mẹ không thuộc sổ gia phả này');
-        }
-        parentGender = parent.gender;
-        const createdChild = await tx.person.create({
-          data: {
-            genealogyId,
-            isPrimaryAncestor: false,
-            fullName: dto.newPersonName!.trim(),
-            isPatrilineal: parent.isPatrilineal,
-            birthYear: dto.newPersonBirthYear ?? null,
-            birthOrderInFamily: dto.birthOrder ?? null,
-            gender: dto.newPersonGender ?? Gender.UNKNOWN,
-            verificationStatus: VerificationStatus.CONFIRMED,
-            birthDatePrecision: dto.newPersonBirthYear ? 'YEAR' : 'UNKNOWN',
-            generationIndex: parent.generationIndex != null ? parent.generationIndex + 1 : null,
-          },
-        });
-        childId = createdChild.id;
-      } else if (!parentId && childId) {
-        const child = await tx.person.findFirst({
-          where: { genealogyId, id: childId, deletedAt: null },
-          select: { id: true, gender: true, generationIndex: true },
-        });
-        if (!child) {
-          throw new BadRequestException('Người con không thuộc sổ gia phả này');
-        }
-        parentGender = dto.newPersonGender ?? Gender.UNKNOWN;
-        const createdParent = await tx.person.create({
-          data: {
-            genealogyId,
-            isPatrilineal: true,
-            gender: parentGender,
-            isPrimaryAncestor: false,
-            fullName: dto.newPersonName!.trim(),
-            birthYear: dto.newPersonBirthYear ?? null,
-            verificationStatus: VerificationStatus.CONFIRMED,
-            birthDatePrecision: dto.newPersonBirthYear ? 'YEAR' : 'UNKNOWN',
-            generationIndex:
-              child.generationIndex != null ? Math.max(1, child.generationIndex - 1) : null,
-          },
-        });
-        parentId = createdParent.id;
-      } else if (parentId && childId) {
-        const persons = await tx.person.findMany({
-          select: { id: true, gender: true },
-          where: { genealogyId, deletedAt: null, id: { in: [parentId, childId] } },
-        });
-        if (persons.length < 2) {
-          throw new BadRequestException('Cha/mẹ và con đều phải thuộc sổ gia phả này');
-        }
-        const hasCycle = await this.wouldCreateParentChildCycle(genealogyId, parentId, childId);
-        if (hasCycle) {
-          throw new BadRequestException(
-            'Quan hệ huyết thống này sẽ tạo vòng lặp không hợp lệ trên cây gia phả',
-          );
-        }
-        parentGender = persons.find((r) => r.id === parentId)!.gender;
-      } else {
-        throw new BadRequestException('Thiếu thông tin người liên kết');
+      const persons = await tx.person.findMany({
+        select: { id: true, gender: true },
+        where: { genealogyId, deletedAt: null, id: { in: [parentId, childId] } },
+      });
+      if (persons.length < 2) {
+        throw new BadRequestException('Cha/mẹ và con đều phải thuộc sổ gia phả này');
       }
+      const hasCycle = await wouldCreateParentChildCycle(tx, genealogyId, parentId, childId);
+      if (hasCycle) {
+        throw new BadRequestException(
+          'Quan hệ huyết thống này sẽ tạo vòng lặp không hợp lệ trên cây gia phả',
+        );
+      }
+      const parentGender = persons.find((r) => r.id === parentId)!.gender;
 
+      let selectedMarriage: null | { personAId: string; personBId: string } = null;
       if (dto.marriageId) {
         const m = await tx.marriage.findFirst({
+          select: { id: true, personAId: true, personBId: true },
           where: { genealogyId, deletedAt: null, id: dto.marriageId },
         });
         if (!m || (m.personAId !== parentId && m.personBId !== parentId)) {
           throw new BadRequestException('Cuộc hôn nhân đã chọn không thuộc về cha/mẹ này');
         }
+        selectedMarriage = m;
       }
 
       const relationType = dto.relationType ?? inferParentChildType(parentGender);
@@ -1054,8 +970,8 @@ export class GenealogiesService {
           genealogyId,
           relationType,
           deletedAt: null,
-          childId: childId!,
-          parentId: parentId!,
+          childId: childId,
+          parentId: parentId,
         },
       });
       if (existing) {
@@ -1070,9 +986,9 @@ export class GenealogiesService {
         data: {
           genealogyId,
           relationType,
-          childId: childId!,
+          childId: childId,
+          parentId: parentId,
           createdById: userId,
-          parentId: parentId!,
           approvedById: userId,
           approvedAt: new Date(),
           notes: dto.notes?.trim() || null,
@@ -1085,9 +1001,49 @@ export class GenealogiesService {
 
       if (dto.birthOrder !== undefined) {
         await tx.person.update({
-          where: { id: childId! },
+          where: { id: childId },
           data: { birthOrderInFamily: dto.birthOrder },
         });
+      }
+
+      // Auto-link the other spouse in the selected marriage when adding a child
+      if (selectedMarriage) {
+        const otherParentId =
+          selectedMarriage.personAId === parentId
+            ? selectedMarriage.personBId
+            : selectedMarriage.personAId;
+        const otherParent = await tx.person.findFirst({
+          select: { id: true, gender: true },
+          where: { genealogyId, deletedAt: null, id: otherParentId },
+        });
+        if (otherParent) {
+          const otherRelType = inferParentChildType(otherParent.gender);
+          const otherExisting = await tx.parentChildRelationship.findFirst({
+            where: {
+              genealogyId,
+              deletedAt: null,
+              childId,
+              parentId: otherParent.id,
+              relationType: otherRelType,
+            },
+          });
+          if (!otherExisting) {
+            await tx.parentChildRelationship.create({
+              data: {
+                genealogyId,
+                childId,
+                createdById: userId,
+                approvedById: userId,
+                approvedAt: new Date(),
+                parentId: otherParent.id,
+                relationType: otherRelType,
+                marriageId: dto.marriageId ?? null,
+                birthOrder: dto.birthOrder ?? null,
+                status: VerificationStatus.CONFIRMED,
+              },
+            });
+          }
+        }
       }
 
       return rel;

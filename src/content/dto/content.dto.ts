@@ -203,6 +203,35 @@ export class CreateMediaItemDto {
   isDocument?: boolean;
 }
 
+export class UploadMediaItemDto {
+  @IsUUID('4')
+  genealogyId: string;
+
+  @IsOptional()
+  @IsUUID('4')
+  albumId?: string;
+
+  @IsOptional()
+  @IsUUID('4')
+  personId?: string;
+
+  @IsString()
+  @MaxLength(200)
+  title: string;
+
+  @IsOptional()
+  @IsString()
+  description?: string;
+
+  @IsOptional()
+  @IsEnum(MediaVisibility)
+  visibility?: MediaVisibility;
+
+  @IsOptional()
+  @IsString()
+  isDocument?: string;
+}
+
 export class UpdateTimelineEventDto {
   @IsOptional()
   @IsUUID()

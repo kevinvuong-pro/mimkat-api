@@ -25,6 +25,7 @@ export enum MemberPositionType {
   ROOT = 'ROOT',
   CHILD = 'CHILD',
   SPOUSE = 'SPOUSE',
+  STANDALONE = 'STANDALONE',
 }
 
 export class CreateGenealogyDto {
@@ -84,6 +85,10 @@ export class CreateMarriageDto {
   @IsOptional()
   @IsInt()
   spouseBirthYear?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  allowDuplicate?: boolean;
 
   @IsOptional()
   @IsEnum(MarriageStatus)
@@ -185,6 +190,10 @@ export class CreateParentChildDto {
   @IsOptional()
   @IsInt()
   newPersonBirthYear?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  allowDuplicate?: boolean;
 
   @IsOptional()
   @IsUUID('4')
@@ -391,11 +400,11 @@ export class AddGenealogyPersonDto {
 
   // When positionType === CHILD
   @IsOptional()
-  @IsUUID()
+  @IsUUID('4')
   parentId?: string;
 
   @IsOptional()
-  @IsUUID()
+  @IsUUID('4')
   marriageId?: string;
 
   @IsOptional()
@@ -404,7 +413,7 @@ export class AddGenealogyPersonDto {
 
   // When positionType === SPOUSE
   @IsOptional()
-  @IsUUID()
+  @IsUUID('4')
   spouseId?: string;
 
   @IsOptional()
@@ -439,10 +448,12 @@ export class UpdateGenealogyPersonDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   commonName?: null | string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   courtesyName?: null | string;
 
   @IsOptional()

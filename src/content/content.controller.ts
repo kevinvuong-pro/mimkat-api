@@ -8,9 +8,14 @@ import {
   Query,
   Delete,
   Controller,
+  UploadedFile,
+  ParseFilePipe,
   ParseUUIDPipe,
+  UseInterceptors,
+  FileTypeValidator,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { FileInterceptor } from '@nestjs/platform-express';
 
 import {
   RsvpEventDto,
@@ -20,10 +25,12 @@ import {
   CreateMediaItemDto,
   UpdateClanEventDto,
   UpdateMediaItemDto,
+  UploadMediaItemDto,
   CreateTimelineEventDto,
   UpdateTimelineEventDto,
 } from '@/content/dto/content.dto';
 import { ContentService } from '@/content/content.service';
+import { FileSizeByTypeValidator } from '@/common/validators';
 import { Public, CurrentUser, type UserPayload, RequirePermission } from '@/common/decorators';
 
 @Controller('content')
@@ -147,6 +154,39 @@ export class ContentController {
   @RequirePermission('content', 'manage')
   createMediaItem(@CurrentUser() user: UserPayload, @Body() dto: CreateMediaItemDto) {
     return this.contentService.createMediaItem(user.id, dto);
+  }
+
+  @Post('media/upload')
+  @RequirePermission('content', 'manage')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: {
+        files: 1,
+        parts: 15,
+        fields: 10,
+        fileSize: 20 * 1024 * 1024,
+      },
+    }),
+  )
+  uploadMediaItem(
+    @CurrentUser() user: UserPayload,
+    @Body() dto: UploadMediaItemDto,
+    @UploadedFile(
+      new ParseFilePipe({
+        validators: [
+          new FileSizeByTypeValidator({
+            defaultMaxSize: 20 * 1024 * 1024, // 20MB
+          }),
+          new FileTypeValidator({
+            fileType:
+              /^(image\/(jpeg|png|webp|gif)|application\/pdf|application\/msword|application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document)$/,
+          }),
+        ],
+      }),
+    )
+    file: Express.Multer.File,
+  ) {
+    return this.contentService.uploadMediaItem(user.id, dto, file);
   }
 
   @Get('media/genealogy/:genealogyId')

@@ -6,8 +6,9 @@ Tài liệu mô tả kiến trúc, mô hình dữ liệu và API hiện hành c�
 
 - **Vai trò hệ thống (`roles`)**:
   - `system-admin`: chỉ quản trị nền tảng (users, roles, permissions, notifications, chat). **Không** có quyền truy cập dữ liệu gia phả.
-  - `admin`: được tự động đồng bộ khi người dùng có ít nhất 1 `GenealogyMembership` ở trạng thái `APPROVED` với vai trò `ADMIN`.
+  - `admin`: được tự động đồng bộ khi người dùng có ít nhất 1 `GenealogyMembership` ở trạng thái `APPROVED` với vai trò `ADMIN`. Có quyền `approvals/create` để vẫn gửi được đề xuất ở các gia phả khác mà họ chỉ là `MEMBER` (backend chặn tự gửi đề xuất ở gia phả chính họ đang làm `ADMIN`).
   - `user`: người dùng thông thường, gửi yêu cầu tham gia dòng họ, tra cứu gia phả được duyệt và gửi đề xuất chỉnh sửa (`approvals`).
+  - Các quyền dư thừa `persons/*` đã được loại bỏ; toàn bộ thao tác thành viên gia phả dùng quyền `genealogies/*`.
 - **Vai trò trong từng gia phả (`GenealogyMembership.role`)**:
   - `ADMIN`: quản lý toàn bộ dữ liệu gia phả, thành viên, phê duyệt đề xuất và nội dung (`timeline`, `events`, `albums`, `media`) trong phạm vi `genealogyId` đó.
   - `MEMBER`: xem cây gia phả, hồ sơ (áp dụng ẩn thông tin nhạy cảm với người còn sống), xem nội dung và gửi đề xuất chỉnh sửa.
@@ -56,4 +57,5 @@ Endpoint: `GET /tree/genealogy/:genealogyId/traditional`
   - Timeline: `POST /timeline`, `GET /timeline/:genealogyId`, `PATCH /timeline/:id`, `DELETE /timeline/:id`
   - Events: `POST /events`, `GET /events/:genealogyId`, `PATCH /events/:id`, `DELETE /events/:id`, `POST /events/:eventId/rsvp`
   - Albums: `POST /albums`, `GET /albums/:genealogyId`, `PATCH /albums/:id`, `DELETE /albums/:id`
-  - Media: `POST /media`, `GET /media/genealogy/:genealogyId`, `PATCH /media/:id`, `DELETE /media/:id`, `POST /media/:mediaId/signed-url`, `GET /media/access/:token`
+  - Media: `POST /media`, `POST /media/upload` (tải file ảnh/PDF/Word tối đa 20MB qua `StorageService`), `GET /media/genealogy/:genealogyId`, `PATCH /media/:id`, `DELETE /media/:id`, `POST /media/:mediaId/signed-url`, `GET /media/access/:token`
+  - Kiểm tra ràng buộc `personId` và `albumId` luôn thuộc đúng `genealogyId` khi tạo/cập nhật nội dung.

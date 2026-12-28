@@ -531,7 +531,7 @@ export async function seedGiaPha(prisma: PrismaClient): Promise<void> {
       birthDatePrecision: DatePrecision.EXACT,
     },
     {
-      birthYear: 2036,
+      birthYear: 2026,
       id: IDS.chauNoi,
       generationIndex: 7,
       hometown: 'Hà Nội',

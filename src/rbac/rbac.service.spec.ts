@@ -7,7 +7,6 @@ describe('RbacService', () => {
   let rbacService: RbacService;
   const prisma = {
     $transaction: jest.fn(),
-    auditLog: { create: jest.fn() },
     genealogyMembership: { count: jest.fn() },
     user: { count: jest.fn(), findMany: jest.fn(), findUnique: jest.fn() },
     rolePermission: { findMany: jest.fn(), findFirst: jest.fn(), deleteMany: jest.fn() },
