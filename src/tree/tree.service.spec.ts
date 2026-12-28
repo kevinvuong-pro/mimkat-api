@@ -24,7 +24,6 @@ describe('TreeService (Patrilineal Tree Rules, Multi-Wife Grouping, Daughters & 
     jest.clearAllMocks();
     mockMemberships.assertCanReadGenealogy.mockResolvedValue({
       id: 'm1',
-      branchId: null,
       genealogyId: 'g1',
       role: MembershipRole.MEMBER,
     });
@@ -122,9 +121,6 @@ describe('TreeService (Patrilineal Tree Rules, Multi-Wife Grouping, Daughters & 
 
     mockPrisma.genealogyPerson.findMany.mockResolvedValue([
       {
-        branch: null,
-        branchId: null,
-        branchRole: null,
         generationIndex: 1,
         personId: 'p-root',
         isPatrilineal: true,
@@ -135,10 +131,7 @@ describe('TreeService (Patrilineal Tree Rules, Multi-Wife Grouping, Daughters & 
         verificationStatus: 'CONFIRMED',
       },
       {
-        branch: null,
-        branchId: null,
         personId: 'p-y',
-        branchRole: null,
         generationIndex: 1,
         isPatrilineal: false,
         person: persons.wifeY,
@@ -148,10 +141,7 @@ describe('TreeService (Patrilineal Tree Rules, Multi-Wife Grouping, Daughters & 
         verificationStatus: 'CONFIRMED',
       },
       {
-        branch: null,
-        branchId: null,
         personId: 'p-z',
-        branchRole: null,
         generationIndex: 1,
         isPatrilineal: false,
         person: persons.wifeZ,
@@ -161,9 +151,6 @@ describe('TreeService (Patrilineal Tree Rules, Multi-Wife Grouping, Daughters & 
         verificationStatus: 'CONFIRMED',
       },
       {
-        branch: null,
-        branchId: null,
-        branchRole: null,
         personId: 'p-y1',
         generationIndex: 2,
         isPatrilineal: true,
@@ -174,9 +161,6 @@ describe('TreeService (Patrilineal Tree Rules, Multi-Wife Grouping, Daughters & 
         verificationStatus: 'CONFIRMED',
       },
       {
-        branch: null,
-        branchId: null,
-        branchRole: null,
         personId: 'p-y1a',
         generationIndex: 3,
         isPatrilineal: true,
@@ -187,9 +171,6 @@ describe('TreeService (Patrilineal Tree Rules, Multi-Wife Grouping, Daughters & 
         verificationStatus: 'CONFIRMED',
       },
       {
-        branch: null,
-        branchId: null,
-        branchRole: null,
         personId: 'p-z1',
         generationIndex: 2,
         isPatrilineal: true,
@@ -200,9 +181,6 @@ describe('TreeService (Patrilineal Tree Rules, Multi-Wife Grouping, Daughters & 
         verificationStatus: 'CONFIRMED',
       },
       {
-        branch: null,
-        branchId: null,
-        branchRole: null,
         personId: 'p-sil',
         generationIndex: 2,
         isPatrilineal: false,
@@ -213,9 +191,6 @@ describe('TreeService (Patrilineal Tree Rules, Multi-Wife Grouping, Daughters & 
         verificationStatus: 'CONFIRMED',
       },
       {
-        branch: null,
-        branchId: null,
-        branchRole: null,
         personId: 'p-dc',
         generationIndex: 3,
         isPatrilineal: false,

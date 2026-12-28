@@ -85,9 +85,6 @@ model User {
   approvalsReviewed         ApprovalRequest[]    @relation("ApprovalReviewer")
   approvalHistoryActions    ApprovalHistory[]    @relation("ApprovalHistoryActor")
 
-  // GiaPha — Kinship
-  kinshipQueries            KinshipQueryHistory[]
-
   // GiaPha — Content & Community
   mediaUploaded             Media[]              @relation("MediaUploader")
   albumsCreated             Album[]              @relation("AlbumCreator")
@@ -244,9 +241,8 @@ model Conversation {
   // Creator
   createdById String?
 
-  // Optional GiaPha Scoping (clan / branch chat rooms)
+  // Optional GiaPha Scoping (clan chat rooms)
   genealogyId String?
-  branchId    String?
 
   // Timestamps
   createdAt DateTime @default(now())
@@ -255,14 +251,12 @@ model Conversation {
   // Relations
   createdBy User?                @relation("ConversationCreator", fields: [createdById], references: [id], onDelete: SetNull)
   genealogy Genealogy?           @relation(fields: [genealogyId], references: [id], onDelete: SetNull)
-  branch    Branch?              @relation(fields: [branchId], references: [id], onDelete: SetNull)
   members   ConversationMember[]
   messages  ChatMessage[]
 
   // Indexes
   @@index([createdById])
   @@index([genealogyId])
-  @@index([branchId])
   @@index([type, updatedAt])
   @@map("conversations")
 }
@@ -504,14 +498,7 @@ enum MembershipStatus {
 
 enum MembershipRole {
   MEMBER
-  BRANCH_ADMIN
-  GENEALOGY_ADMIN
-}
-
-enum GenealogyVisibility {
-  PRIVATE
-  UNLISTED
-  PUBLIC
+  ADMIN
 }
 
 enum ParentChildType {
@@ -540,14 +527,6 @@ enum SiblingType {
   UNKNOWN
 }
 
-enum KinshipRuleSetScope {
-  NATIONAL_NORTH
-  NATIONAL_CENTRAL
-  NATIONAL_SOUTH
-  GENEALOGY_OVERRIDE
-  BRANCH_OVERRIDE
-}
-
 enum ApprovalStatus {
   PENDING
   APPROVED
@@ -559,14 +538,12 @@ enum ApprovalActionType {
   CREATE
   UPDATE
   DELETE
-  MOVE_BRANCH
   CHANGE_GENERATION
 }
 
 enum MediaVisibility {
   PUBLIC
   GENEALOGY
-  BRANCH
   ADMIN_ONLY
   PRIVATE
 }
@@ -644,15 +621,12 @@ model Person {
 
   // Relations
   genealogyProfiles   GenealogyPerson[]
-  branchHeads         Branch[]                  @relation("BranchHead")
   parentRelationships ParentChildRelationship[] @relation("ParentPerson")
   childRelationships  ParentChildRelationship[] @relation("ChildPerson")
   marriagesAsA        Marriage[]                @relation("MarriagePersonA")
   marriagesAsB        Marriage[]                @relation("MarriagePersonB")
   siblingsAsA         SiblingRelationship[]     @relation("SiblingPersonA")
   siblingsAsB         SiblingRelationship[]     @relation("SiblingPersonB")
-  kinshipQueriesAsA   KinshipQueryHistory[]     @relation("KinshipPersonA")
-  kinshipQueriesAsB   KinshipQueryHistory[]     @relation("KinshipPersonB")
   timelineEvents      TimelineEvent[]
   mediaItems          Media[]
   events              Event[]
@@ -670,7 +644,6 @@ model GenealogyMembership {
 
   userId      String
   genealogyId String
-  branchId    String?
 
   role   MembershipRole   @default(MEMBER)
   status MembershipStatus @default(PENDING)
@@ -686,32 +659,25 @@ model GenealogyMembership {
   user       User      @relation("UserMemberships", fields: [userId], references: [id], onDelete: Cascade)
   reviewedBy User?     @relation("MembershipReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
   genealogy  Genealogy @relation(fields: [genealogyId], references: [id], onDelete: Cascade)
-  branch     Branch?   @relation(fields: [branchId], references: [id], onDelete: SetNull)
 
   @@unique([userId, genealogyId])
   @@index([genealogyId, status])
-  @@index([genealogyId, branchId, status])
   @@index([userId, status])
   @@map("genealogy_memberships")
 }
 
 // ============================================================
-// GIAPHA — GENEALOGY & BRANCH
+// GIAPHA — GENEALOGY
 // ============================================================
 
 model Genealogy {
   id String @id @default(uuid())
 
   name        String
-  slug        String              @unique
   description String?
   originPlace String?
   surname     String?
-  visibility  GenealogyVisibility @default(PRIVATE)
-
-  // Default addressing ruleset (e.g. North / Central / South)
-  defaultRuleSetId String?
-  settings         Json?
+  settings    Json?
 
   createdById String?
   createdAt   DateTime  @default(now())
@@ -719,15 +685,12 @@ model Genealogy {
   deletedAt   DateTime?
 
   createdBy      User?                     @relation("GenealogyCreator", fields: [createdById], references: [id], onDelete: SetNull)
-  defaultRuleSet KinshipRuleSet?           @relation("GenealogyDefaultRuleSet", fields: [defaultRuleSetId], references: [id], onDelete: SetNull)
   memberships    GenealogyMembership[]
-  branches       Branch[]
   persons        GenealogyPerson[]
   parentChildren ParentChildRelationship[]
   marriages      Marriage[]
   siblings       SiblingRelationship[]
   evidences      RelationshipEvidence[]
-  ruleSets       KinshipRuleSet[]   @relation("GenealogyRuleSets")
   approvals      ApprovalRequest[]
   timelineEvents TimelineEvent[]
   albums         Album[]
@@ -735,45 +698,9 @@ model Genealogy {
   events         Event[]
   conversations  Conversation[]
 
-  @@index([visibility])
   @@index([createdById])
   @@index([deletedAt])
   @@map("genealogies")
-}
-
-model Branch {
-  id String @id @default(uuid())
-
-  genealogyId    String
-  parentBranchId String?
-  headPersonId   String?
-
-  name         String
-  code         String?
-  description  String?
-  historyNotes String?
-  orderIndex   Int     @default(0)
-
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
-  deletedAt DateTime?
-
-  genealogy     Genealogy         @relation(fields: [genealogyId], references: [id], onDelete: Cascade)
-  parentBranch  Branch?           @relation("BranchHierarchy", fields: [parentBranchId], references: [id], onDelete: SetNull)
-  childBranches Branch[]          @relation("BranchHierarchy")
-  headPerson    Person?               @relation("BranchHead", fields: [headPersonId], references: [id], onDelete: SetNull)
-  memberships   GenealogyMembership[]
-  persons       GenealogyPerson[]
-  ruleSets      KinshipRuleSet[]  @relation("BranchRuleSets")
-  approvals     ApprovalRequest[]
-  conversations Conversation[]
-  events        Event[]
-
-  @@unique([genealogyId, code])
-  @@index([genealogyId, parentBranchId])
-  @@index([genealogyId, orderIndex])
-  @@index([deletedAt])
-  @@map("branches")
 }
 
 model GenealogyPerson {
@@ -781,12 +708,10 @@ model GenealogyPerson {
 
   genealogyId String
   personId    String
-  branchId    String?
 
   // Genealogy-specific metadata (isolated from other genealogies)
   localName          String?
   generationIndex    Int?
-  branchRole         String?
   birthOrderInFamily Int?
   isPatrilineal      Boolean            @default(true)
   isPrimaryAncestor  Boolean            @default(false)
@@ -801,11 +726,9 @@ model GenealogyPerson {
 
   genealogy Genealogy @relation(fields: [genealogyId], references: [id], onDelete: Cascade)
   person    Person    @relation(fields: [personId], references: [id], onDelete: Cascade)
-  branch    Branch?   @relation(fields: [branchId], references: [id], onDelete: SetNull)
 
   @@unique([genealogyId, personId])
   @@index([personId])
-  @@index([genealogyId, branchId, generationIndex])
   @@index([genealogyId, generationIndex])
   @@index([deletedAt])
   @@map("genealogy_persons")
@@ -966,93 +889,6 @@ model RelationshipEvidence {
 }
 
 // ============================================================
-// GIAPHA — KINSHIP RULES & ADDRESSING CONVENTIONS
-// ============================================================
-
-model KinshipRuleSet {
-  id String @id @default(uuid())
-
-  code            String              @unique
-  name            String
-  region          String?
-  description     String?
-  scope           KinshipRuleSetScope @default(NATIONAL_NORTH)
-  genealogyId     String?
-  branchId        String?
-  parentRuleSetId String?
-  version         Int                 @default(1)
-  isDefault       Boolean             @default(false)
-  isActive        Boolean             @default(true)
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  genealogy     Genealogy?       @relation("GenealogyRuleSets", fields: [genealogyId], references: [id], onDelete: Cascade)
-  branch        Branch?          @relation("BranchRuleSets", fields: [branchId], references: [id], onDelete: Cascade)
-  parentRuleSet KinshipRuleSet?  @relation("RuleSetInheritance", fields: [parentRuleSetId], references: [id], onDelete: SetNull)
-  childRuleSets KinshipRuleSet[] @relation("RuleSetInheritance")
-  usedBy        Genealogy[]      @relation("GenealogyDefaultRuleSet")
-  rules         KinshipRule[]
-
-  @@index([scope, isActive])
-  @@index([genealogyId])
-  @@index([branchId])
-  @@map("kinship_rule_sets")
-}
-
-model KinshipRule {
-  id String @id @default(uuid())
-
-  ruleSetId           String
-  ruleKey             String // Stable semantic key e.g. "PATERNAL_UNCLE_OLDER"
-  lineageSide         String // DIRECT | PATERNAL | MATERNAL | AFFINAL | IN_LAW_PARENTS | EXTENDED
-  generationDelta     Int    // Target gen relative to anchor (+1 = parent, -1 = child)
-  targetGender        Gender @default(UNKNOWN)
-  seniorityCondition  String? // OLDER | YOUNGER | SAME | ANY
-  pathPattern         String? // Symbolic signature e.g. "UP:FATHER,SIDE:BROTHER_OLDER"
-  relationLabel       String // e.g. "bác ruột bên nội"
-  callTarget          String // e.g. "bác"
-  callSelf            String // e.g. "cháu"
-  reverseRelationLabel String
-  reverseCallTarget   String
-  reverseCallSelf     String
-  explanationTemplate String?
-  priority            Int    @default(100)
-  isActive            Boolean @default(true)
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  ruleSet KinshipRuleSet @relation(fields: [ruleSetId], references: [id], onDelete: Cascade)
-
-  @@unique([ruleSetId, ruleKey])
-  @@index([ruleSetId, lineageSide, generationDelta])
-  @@index([ruleSetId, priority])
-  @@map("kinship_rules")
-}
-
-model KinshipQueryHistory {
-  id String @id @default(uuid())
-
-  userId      String
-  personAId   String
-  personBId   String
-  genealogyId String?
-  ruleSetId   String?
-  confidence  VerificationStatus
-  summary     String
-  createdAt   DateTime           @default(now())
-
-  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  personA Person @relation("KinshipPersonA", fields: [personAId], references: [id], onDelete: Cascade)
-  personB Person @relation("KinshipPersonB", fields: [personBId], references: [id], onDelete: Cascade)
-
-  @@index([userId, createdAt])
-  @@index([personAId, personBId])
-  @@map("kinship_query_history")
-}
-
-// ============================================================
 // GIAPHA — APPROVAL WORKFLOW & IMMUTABLE AUDIT LOG
 // ============================================================
 
@@ -1060,7 +896,6 @@ model ApprovalRequest {
   id String @id @default(uuid())
 
   genealogyId    String?
-  branchId       String?
   entityType     String
   entityId       String?
   actionType     ApprovalActionType
@@ -1078,7 +913,6 @@ model ApprovalRequest {
   updatedAt DateTime @updatedAt
 
   genealogy Genealogy?        @relation(fields: [genealogyId], references: [id], onDelete: Cascade)
-  branch    Branch?           @relation(fields: [branchId], references: [id], onDelete: SetNull)
   requester User              @relation("ApprovalRequester", fields: [requesterId], references: [id], onDelete: Cascade)
   reviewer  User?             @relation("ApprovalReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
   history   ApprovalHistory[]
@@ -1216,7 +1050,6 @@ model Event {
   id String @id @default(uuid())
 
   genealogyId String
-  branchId    String?
   personId    String?
 
   title       String
@@ -1240,14 +1073,12 @@ model Event {
   deletedAt   DateTime?
 
   genealogy    Genealogy          @relation(fields: [genealogyId], references: [id], onDelete: Cascade)
-  branch       Branch?            @relation(fields: [branchId], references: [id], onDelete: SetNull)
   person       Person?            @relation(fields: [personId], references: [id], onDelete: SetNull)
   createdBy    User?              @relation("EventCreator", fields: [createdById], references: [id], onDelete: SetNull)
   participants EventParticipant[]
 
   @@index([genealogyId, startsAt])
   @@index([genealogyId, calendar, eventMonth, eventDay])
-  @@index([branchId])
   @@index([deletedAt])
   @@map("events")
 }

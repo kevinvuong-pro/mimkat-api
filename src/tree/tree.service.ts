@@ -24,12 +24,9 @@ export interface TraditionalTreeNode {
   fullName: string;
   personId: string;
   livingStatus: string;
-  branchId: null | string;
   avatarUrl: null | string;
   birthYear: null | number;
   deathYear: null | number;
-  branchName: null | string;
-  branchRole: null | string;
   commonName: null | string;
   motherName: null | string;
   spouses: TreeSpouseView[];
@@ -62,12 +59,10 @@ export class TreeService {
   async getTraditionalTree(
     userId: string,
     genealogyId: string,
-    options?: { branchId?: string; maxDepth?: number; rootPersonId?: string },
+    options?: { maxDepth?: number; rootPersonId?: string },
   ) {
     const membership = await this.membershipsService.assertCanReadGenealogy(userId, genealogyId);
-    const canManage =
-      membership.role === MembershipRole.GENEALOGY_ADMIN ||
-      membership.role === MembershipRole.BRANCH_ADMIN;
+    const canManage = membership.role === MembershipRole.ADMIN;
     const canViewSensitive = canManage;
     const maxDepth = Math.min(Math.max(options?.maxDepth ?? 8, 1), 15);
 
@@ -75,12 +70,10 @@ export class TreeService {
       this.prisma.genealogyPerson.findMany({
         include: {
           person: true,
-          branch: { select: { id: true, name: true } },
         },
         where: {
           genealogyId,
           deletedAt: null,
-          ...(options?.branchId ? { branchId: options.branchId } : {}),
         },
       }),
       this.prisma.parentChildRelationship.findMany({
@@ -244,16 +237,13 @@ export class TreeService {
       return {
         spouses,
         children,
-        branchId: gp.branchId,
         personId: gp.personId,
-        branchRole: gp.branchRole,
         gender: safePerson.gender,
         motherName: incomingMotherName,
         avatarUrl: safePerson.avatarUrl,
         birthYear: safePerson.birthYear,
         deathYear: safePerson.deathYear,
         commonName: safePerson.commonName,
-        branchName: gp.branch?.name ?? null,
         generationIndex: gp.generationIndex,
         parentMarriageId: incomingMarriageId,
         livingStatus: safePerson.livingStatus,

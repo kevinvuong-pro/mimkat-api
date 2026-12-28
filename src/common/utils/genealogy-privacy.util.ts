@@ -3,7 +3,7 @@ import { LivingStatus, MediaVisibility } from '@/generated/prisma/client';
 /**
  * Checks whether a genealogy profile, album, or media item is visible under Global RBAC.
  * - Users with edit/manage permission (`canManage = true`) or the item's uploader can see all visibilities.
- * - Read-only users (`canManage = false`) can see PUBLIC, GENEALOGY, and BRANCH items,
+ * - Read-only users (`canManage = false`) can see PUBLIC and GENEALOGY items,
  *   while PRIVATE and ADMIN_ONLY items remain restricted.
  */
 export function isVisibilityAllowed(

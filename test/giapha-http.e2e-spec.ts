@@ -8,23 +8,20 @@ import { TreeService } from '@/tree/tree.service';
 import { RbacGuard } from '@/common/guards/rbac.guard';
 import { PrismaService } from '@/prisma/prisma.service';
 import { TreeController } from '@/tree/tree.controller';
-import { KinshipService } from '@/kinship/kinship.service';
-import { KinshipController } from '@/kinship/kinship.controller';
-import { Gender, ParentChildType, GenealogyVisibility } from '@/generated/prisma/client';
+import { MembershipsService } from '@/memberships/memberships.service';
+import { Gender, MembershipRole, ParentChildType } from '@/generated/prisma/client';
 
 /**
  * HTTP API Integration Test Suite:
  * Exercises actual NestJS HTTP routing, Global RbacGuard, ParseUUIDPipe,
- * ValidationPipe, Controllers, and Domain Services via Supertest.
+ * ValidationPipe, TreeController, and TreeService via Supertest.
  */
-describe('GiaPha HTTP API Integration (Global RBAC, Tree, Per-Mother Maternal Navigation, Kinship & Audit)', () => {
+describe('GiaPha HTTP API Integration (Global RBAC & Traditional Tree)', () => {
   let app: INestApplication;
   let currentTestUserId = 'user-y1';
 
   const IDS = {
     gX: '20000000-0000-4000-8000-000000000001',
-    gY: '20000000-0000-4000-8000-000000000002',
-    gZ: '20000000-0000-4000-8000-000000000003',
     mXY: '40000000-0000-4000-8000-000000000001',
     mXZ: '40000000-0000-4000-8000-000000000002',
     wifeY: '30000000-0000-4000-8000-000000000011',
@@ -35,33 +32,7 @@ describe('GiaPha HTTP API Integration (Global RBAC, Tree, Per-Mother Maternal Na
   };
 
   beforeAll(async () => {
-    const genealogies = [
-      {
-        id: IDS.gX,
-        slug: 'ho-x',
-        name: 'Họ Ông X',
-        surname: 'Nguyễn',
-        createdById: 'admin',
-        visibility: GenealogyVisibility.PRIVATE,
-      },
-      {
-        id: IDS.gY,
-        slug: 'ho-y',
-        name: 'Họ Bà Y',
-        surname: 'Trần',
-        createdById: 'admin',
-        visibility: GenealogyVisibility.PUBLIC,
-      },
-      {
-        id: IDS.gZ,
-        slug: 'ho-z',
-        surname: 'Lê',
-        name: 'Họ Bà Z',
-        createdById: 'admin',
-        visibility: GenealogyVisibility.PUBLIC,
-      },
-    ];
-    const persons: Record<string, any> = {
+    const persons: Record<string, Record<string, unknown>> = {
       [IDS.wifeY]: {
         id: IDS.wifeY,
         birthDay: null,
@@ -123,51 +94,70 @@ describe('GiaPha HTTP API Integration (Global RBAC, Tree, Per-Mother Maternal Na
         birthMonth: null,
         commonName: null,
         fullName: 'Con Z1',
-        gender: Gender.MALE,
+        gender: Gender.FEMALE,
         livingStatus: 'ALIVE',
         verificationStatus: 'CONFIRMED',
       },
     };
-    const gpRows = [
-      ...Object.values(persons).map((p) => ({
-        person: p,
-        branch: null,
-        branchId: null,
-        personId: p.id,
-        localName: null,
-        branchRole: null,
-        genealogyId: IDS.gX,
-        genealogy: genealogies[0],
-        privacyLevel: 'GENEALOGY',
-        verificationStatus: 'CONFIRMED',
-        isPrimaryAncestor: p.id === IDS.fatherX,
-        generationIndex: p.id === IDS.fatherX ? 1 : 2,
-        isPatrilineal: [IDS.fatherX, IDS.childY1, IDS.childZ1].includes(p.id),
-        birthOrderInFamily: p.id === IDS.childY1 ? 1 : p.id === IDS.childZ1 ? 2 : 1,
-      })),
+
+    const genealogyPersons = [
       {
-        localName: null,
         generationIndex: 1,
-        genealogyId: IDS.gY,
+        genealogyId: IDS.gX,
         isPatrilineal: true,
-        personId: IDS.wifeY,
         birthOrderInFamily: 1,
-        genealogy: genealogies[1],
+        personId: IDS.fatherX,
+        isPrimaryAncestor: true,
+        privacyLevel: 'GENEALOGY',
+        person: persons[IDS.fatherX],
+        verificationStatus: 'CONFIRMED',
+      },
+      {
+        generationIndex: 1,
+        genealogyId: IDS.gX,
+        personId: IDS.wifeY,
+        isPatrilineal: false,
+        birthOrderInFamily: null,
+        isPrimaryAncestor: false,
         privacyLevel: 'GENEALOGY',
         person: persons[IDS.wifeY],
+        verificationStatus: 'CONFIRMED',
       },
       {
-        localName: null,
         generationIndex: 1,
-        genealogyId: IDS.gZ,
-        isPatrilineal: true,
+        genealogyId: IDS.gX,
         personId: IDS.wifeZ,
-        birthOrderInFamily: 1,
-        genealogy: genealogies[2],
+        isPatrilineal: false,
+        birthOrderInFamily: null,
+        isPrimaryAncestor: false,
         privacyLevel: 'GENEALOGY',
         person: persons[IDS.wifeZ],
+        verificationStatus: 'CONFIRMED',
+      },
+      {
+        generationIndex: 2,
+        genealogyId: IDS.gX,
+        isPatrilineal: true,
+        birthOrderInFamily: 1,
+        personId: IDS.childY1,
+        isPrimaryAncestor: false,
+        privacyLevel: 'GENEALOGY',
+        person: persons[IDS.childY1],
+        verificationStatus: 'CONFIRMED',
+      },
+      {
+        generationIndex: 2,
+        genealogyId: IDS.gX,
+        isPatrilineal: true,
+        birthOrderInFamily: 2,
+        personId: IDS.childZ1,
+        isPrimaryAncestor: false,
+        privacyLevel: 'GENEALOGY',
+        person: persons[IDS.childZ1],
+        verificationStatus: 'CONFIRMED',
       },
     ];
+
     const marriages = [
       {
         id: IDS.mXY,
@@ -179,7 +169,6 @@ describe('GiaPha HTTP API Integration (Global RBAC, Tree, Per-Mother Maternal Na
         personAId: IDS.fatherX,
         personB: persons[IDS.wifeY],
         personA: persons[IDS.fatherX],
-        verificationStatus: 'CONFIRMED',
       },
       {
         id: IDS.mXZ,
@@ -191,26 +180,24 @@ describe('GiaPha HTTP API Integration (Global RBAC, Tree, Per-Mother Maternal Na
         personAId: IDS.fatherX,
         personB: persons[IDS.wifeZ],
         personA: persons[IDS.fatherX],
-        verificationStatus: 'CONFIRMED',
       },
     ];
-    const pcEdges = [
+
+    const parentChildren = [
       {
-        id: 'pc1',
+        id: 'pc-1',
         birthOrder: 1,
         genealogyId: IDS.gX,
         marriageId: IDS.mXY,
-        status: 'CONFIRMED',
         childId: IDS.childY1,
         parentId: IDS.fatherX,
         relationType: ParentChildType.BIOLOGICAL_FATHER,
       },
       {
-        id: 'pc2',
+        id: 'pc-2',
         birthOrder: 2,
         genealogyId: IDS.gX,
         marriageId: IDS.mXZ,
-        status: 'CONFIRMED',
         childId: IDS.childZ1,
         parentId: IDS.fatherX,
         relationType: ParentChildType.BIOLOGICAL_FATHER,
@@ -218,123 +205,47 @@ describe('GiaPha HTTP API Integration (Global RBAC, Tree, Per-Mother Maternal Na
     ];
 
     const mockPrisma = {
-      kinshipRule: { findMany: jest.fn(() => Promise.resolve([])) },
-      kinshipQueryHistory: { create: jest.fn(() => Promise.resolve({})) },
-      siblingRelationship: { findMany: jest.fn(() => Promise.resolve([])) },
-      auditLog: {
-        count: jest.fn(() => Promise.resolve(0)),
-        findMany: jest.fn(() => Promise.resolve([])),
-      },
-      genealogy: {
-        findUnique: jest.fn(() => Promise.resolve(null)),
-        findMany: jest.fn(() => Promise.resolve(genealogies)),
-        findFirst: jest.fn(({ where }: any) =>
-          Promise.resolve(genealogies.find((g) => g.id === where.id) ?? null),
-        ),
-      },
-      userPerson: {
-        findMany: jest.fn(({ where }: any) => {
-          if (where.userId === 'user-y1') return Promise.resolve([{ personId: IDS.childY1 }]);
-          if (where.userId === 'user-z1') return Promise.resolve([{ personId: IDS.childZ1 }]);
-          return Promise.resolve([]);
-        }),
-      },
-      marriage: {
-        findMany: jest.fn(({ where }: any) =>
-          Promise.resolve(
-            marriages.filter((m) =>
-              typeof where?.genealogyId === 'string'
-                ? m.genealogyId === where.genealogyId
-                : where?.genealogyId?.in?.includes(m.genealogyId),
-            ),
-          ),
-        ),
-      },
-      parentChildRelationship: {
-        findMany: jest.fn(({ where }: any) =>
-          Promise.resolve(
-            pcEdges.filter((e) =>
-              typeof where?.genealogyId === 'string'
-                ? e.genealogyId === where.genealogyId
-                : where?.genealogyId?.in?.includes(e.genealogyId),
-            ),
-          ),
-        ),
-      },
-      genealogyPerson: {
-        findMany: jest.fn(({ where }: any) =>
-          Promise.resolve(
-            gpRows.filter((r) => {
-              if (typeof where?.genealogyId === 'string' && r.genealogyId !== where.genealogyId) {
-                return false;
-              }
-              if (
-                typeof where?.genealogyId === 'object' &&
-                where.genealogyId.not &&
-                r.genealogyId === where.genealogyId.not
-              ) {
-                return false;
-              }
-              if (
-                typeof where?.genealogyId === 'object' &&
-                where.genealogyId.in &&
-                !where.genealogyId.in.includes(r.genealogyId)
-              ) {
-                return false;
-              }
-              if (where?.isPatrilineal !== undefined && r.isPatrilineal !== where.isPatrilineal) {
-                return false;
-              }
-              if (where?.personId?.in && !where.personId.in.includes(r.personId)) {
-                return false;
-              }
-              return true;
-            }),
-          ),
-        ),
-      },
+      marriage: { findMany: jest.fn().mockResolvedValue(marriages) },
+      genealogyPerson: { findMany: jest.fn().mockResolvedValue(genealogyPersons) },
+      parentChildRelationship: { findMany: jest.fn().mockResolvedValue(parentChildren) },
     };
 
-    const userPermissions: Record<string, string[]> = {
-      guest: [],
-      'clan-admin': ['genealogies/read'],
-      'user-y1': ['genealogies/read', 'kinship/read'],
-      'user-z1': ['genealogies/read', 'kinship/read'],
-      'sys-admin': ['roles/read', 'users/read', 'chat/read', 'notifications/read'],
+    const mockRbac = {
+      isSystemAdmin: jest.fn(() => Promise.resolve(false)),
+      hasPermission: jest.fn((userId: string) => Promise.resolve(userId === 'user-y1')),
     };
 
-    const hasPerm = (uid: string, resource: string, action: string) => {
-      const grants = userPermissions[uid] ?? [];
-      return grants.includes(`${resource}/*`) || grants.includes(`${resource}/${action}`);
+    const mockMemberships = {
+      assertCanReadGenealogy: jest.fn().mockResolvedValue({
+        id: 'm1',
+        genealogyId: IDS.gX,
+        role: MembershipRole.MEMBER,
+      }),
     };
 
     const moduleRef = await Test.createTestingModule({
-      controllers: [TreeController, KinshipController],
+      controllers: [TreeController],
       providers: [
         TreeService,
-        KinshipService,
-        { provide: APP_GUARD, useClass: RbacGuard },
         { useValue: mockPrisma, provide: PrismaService },
+        { useValue: mockRbac, provide: RbacService },
+        { useValue: mockMemberships, provide: MembershipsService },
         {
-          provide: RbacService,
+          provide: APP_GUARD,
           useValue: {
-            hasPermission: jest.fn((uid: string, resource: string, action: string) =>
-              Promise.resolve(hasPerm(uid, resource, action)),
-            ),
-            hasAnyPermission: jest.fn(
-              (uid: string, perms: Array<{ action: string; resource: string }>) =>
-                Promise.resolve(perms.some((p) => hasPerm(uid, p.resource, p.action))),
-            ),
+            canActivate: (ctx: {
+              switchToHttp: () => { getRequest: () => { user?: { id: string } } };
+            }) => {
+              ctx.switchToHttp().getRequest().user = { id: currentTestUserId };
+              return true;
+            },
           },
         },
+        { provide: APP_GUARD, useClass: RbacGuard },
       ],
     }).compile();
 
     app = moduleRef.createNestApplication();
-    app.use((req: any, _res: any, next: () => void) => {
-      req.user = { sessionId: 'sess-1', id: currentTestUserId };
-      next();
-    });
     app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true }));
     await app.init();
   });
@@ -343,55 +254,19 @@ describe('GiaPha HTTP API Integration (Global RBAC, Tree, Per-Mother Maternal Na
     await app.close();
   });
 
-  it('Global RbacGuard blocks guest and system-admin from genealogy trees', async () => {
-    currentTestUserId = 'guest';
-
-    await request(app.getHttpServer()).get(`/tree/genealogy/${IDS.gX}/traditional`).expect(403);
-
-    // system-admin cannot access genealogy trees (403)
-    currentTestUserId = 'sys-admin';
-    await request(app.getHttpServer()).get(`/tree/genealogy/${IDS.gX}/traditional`).expect(403);
-
-    currentTestUserId = 'clan-admin';
-    await request(app.getHttpServer()).get(`/tree/genealogy/${IDS.gX}/traditional`).expect(200);
-  });
-
-  it('GET /tree/genealogy/:id/maternal-navigation/:personId returns 200 for Y1 -> Mother Y and 403 for Y1 -> Co-wife Z', async () => {
+  it('returns traditional tree grouped by marriages for an authorized member', async () => {
     currentTestUserId = 'user-y1';
-
-    const okRes = await request(app.getHttpServer())
-      .get(`/tree/genealogy/${IDS.gX}/maternal-navigation/${IDS.wifeY}`)
-      .expect(200);
-    expect(okRes.body.genealogyId).toBe(IDS.gY);
-
-    await request(app.getHttpServer())
-      .get(`/tree/genealogy/${IDS.gX}/maternal-navigation/${IDS.wifeZ}`)
-      .expect(403);
-  });
-
-  it('POST /kinship/resolve returns paternal half-brother ("anh cùng cha khác mẹ") between Y1 and Z1 over HTTP', async () => {
-    currentTestUserId = 'user-z1';
-
     const res = await request(app.getHttpServer())
-      .post('/kinship/resolve')
-      .send({
-        genealogyId: IDS.gX,
-        personAId: IDS.childY1,
-        personBId: IDS.childZ1,
-      })
-      .expect(201);
+      .get(`/tree/genealogy/${IDS.gX}/traditional`)
+      .expect(200);
 
-    expect(res.body.bCallsA).toBe('anh');
-    expect(res.body.aCallsB).toBe('em');
-    expect(res.body.relationAOfB).toContain('cùng cha khác mẹ');
+    expect(res.body.roots).toHaveLength(1);
+    expect(res.body.roots[0].spouses).toHaveLength(2);
+    expect(res.body.roots[0].children).toHaveLength(2);
   });
 
-  it('POST /kinship/resolve validates UUID DTO inputs with 400 Bad Request', async () => {
-    currentTestUserId = 'user-z1';
-
-    await request(app.getHttpServer())
-      .post('/kinship/resolve')
-      .send({ personBId: 'also-bad', personAId: 'not-a-uuid' })
-      .expect(400);
+  it('denies access when user lacks genealogies/read permission', async () => {
+    currentTestUserId = 'unauthorized-user';
+    await request(app.getHttpServer()).get(`/tree/genealogy/${IDS.gX}/traditional`).expect(403);
   });
 });

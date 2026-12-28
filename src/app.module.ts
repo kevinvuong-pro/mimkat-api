@@ -19,7 +19,6 @@ import { PrismaModule } from '@/prisma/prisma.module';
 import { HttpExceptionFilter } from '@/common/filters';
 import { RbacGuard } from '@/common/guards/rbac.guard';
 import { ContentModule } from '@/content/content.module';
-import { KinshipModule } from '@/kinship/kinship.module';
 import { StorageModule } from '@/storage/storage.module';
 import { JwtAuthGuard } from '@/auth/guards/jwt-auth.guard';
 import { ApprovalsModule } from '@/approvals/approvals.module';
@@ -71,7 +70,6 @@ import { ImageProcessingModule } from '@/image-processing/image-processing.modul
     ApprovalsModule,
     GenealogiesModule,
     TreeModule,
-    KinshipModule,
     ContentModule,
     ThrottlerModule.forRoot([
       {

@@ -5,20 +5,25 @@ import { PrismaService } from '@/prisma/prisma.service';
 import { MembershipsService } from '@/memberships/memberships.service';
 import { MembershipRole, MembershipStatus } from '@/generated/prisma/client';
 
-describe('MembershipsService (4-tier RBAC, Join Requests & Scope Isolation)', () => {
+describe('MembershipsService (system-admin isolation, ADMIN & MEMBER)', () => {
   const mockTx = {
+    role: { findMany: jest.fn().mockResolvedValue([]) },
+    userRole: { upsert: jest.fn(), deleteMany: jest.fn() },
     genealogyMembership: {
       create: jest.fn(),
       delete: jest.fn(),
       update: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
     },
   };
   const prisma = {
-    branch: { findFirst: jest.fn() },
     genealogy: { findMany: jest.fn(), findFirst: jest.fn() },
     $transaction: jest.fn((cb: (tx: typeof mockTx) => unknown) => cb(mockTx)),
     genealogyMembership: {
       count: jest.fn(),
+      create: jest.fn(),
+      delete: jest.fn(),
+      update: jest.fn(),
       findMany: jest.fn(),
       findUnique: jest.fn(),
     },
@@ -52,7 +57,6 @@ describe('MembershipsService (4-tier RBAC, Join Requests & Scope Isolation)', ()
 
   it('denies user with PENDING membership from reading a genealogy', async () => {
     prisma.genealogyMembership.findUnique.mockResolvedValue({
-      branchId: null,
       id: 'm-pending',
       genealogyId: 'g-1',
       role: MembershipRole.MEMBER,
@@ -66,7 +70,6 @@ describe('MembershipsService (4-tier RBAC, Join Requests & Scope Isolation)', ()
   it('allows user with APPROVED membership to read a genealogy', async () => {
     prisma.genealogyMembership.findUnique.mockResolvedValue({
       id: 'm-ok',
-      branchId: 'b-1',
       genealogyId: 'g-1',
       role: MembershipRole.MEMBER,
       status: MembershipStatus.APPROVED,
@@ -76,19 +79,24 @@ describe('MembershipsService (4-tier RBAC, Join Requests & Scope Isolation)', ()
     expect(scope.role).toBe(MembershipRole.MEMBER);
   });
 
-  it('restricts BRANCH_ADMIN to managing only their assigned branch', async () => {
-    prisma.genealogyMembership.findUnique.mockResolvedValue({
-      id: 'm-ba',
+  it('allows ADMIN to manage their genealogy and denies MEMBER', async () => {
+    prisma.genealogyMembership.findUnique.mockResolvedValueOnce({
+      id: 'm-admin',
       genealogyId: 'g-1',
-      branchId: 'branch-a',
-      role: MembershipRole.BRANCH_ADMIN,
+      role: MembershipRole.ADMIN,
       status: MembershipStatus.APPROVED,
     });
-
-    await expect(service.assertCanManageBranch('ba-1', 'g-1', 'branch-a')).resolves.toMatchObject({
-      branchId: 'branch-a',
+    await expect(service.assertCanManageGenealogy('admin-1', 'g-1')).resolves.toMatchObject({
+      role: MembershipRole.ADMIN,
     });
-    await expect(service.assertCanManageBranch('ba-1', 'g-1', 'branch-b')).rejects.toThrow(
+
+    prisma.genealogyMembership.findUnique.mockResolvedValueOnce({
+      id: 'm-member',
+      genealogyId: 'g-1',
+      role: MembershipRole.MEMBER,
+      status: MembershipStatus.APPROVED,
+    });
+    await expect(service.assertCanManageGenealogy('user-1', 'g-1')).rejects.toThrow(
       ForbiddenException,
     );
   });
@@ -96,7 +104,7 @@ describe('MembershipsService (4-tier RBAC, Join Requests & Scope Isolation)', ()
   it('creates a PENDING join request with default MEMBER role', async () => {
     prisma.genealogy.findFirst.mockResolvedValue({ id: 'g-1', name: 'Họ Nguyễn' });
     prisma.genealogyMembership.findUnique.mockResolvedValue(null);
-    mockTx.genealogyMembership.create.mockResolvedValue({
+    prisma.genealogyMembership.create.mockResolvedValue({
       id: 'm-new',
       genealogyId: 'g-1',
       role: MembershipRole.MEMBER,
@@ -122,25 +130,23 @@ describe('MembershipsService (4-tier RBAC, Join Requests & Scope Isolation)', ()
     );
   });
 
-  it('prevents BRANCH_ADMIN from approving a request as GENEALOGY_ADMIN', async () => {
+  it('prevents MEMBER from approving a membership request', async () => {
     prisma.genealogyMembership.findUnique
       .mockResolvedValueOnce({
         id: 'm-target',
         genealogyId: 'g-1',
-        branchId: 'branch-a',
         status: MembershipStatus.PENDING,
       })
       .mockResolvedValueOnce({
         id: 'm-actor',
         genealogyId: 'g-1',
-        branchId: 'branch-a',
-        role: MembershipRole.BRANCH_ADMIN,
+        role: MembershipRole.MEMBER,
         status: MembershipStatus.APPROVED,
       });
 
     await expect(
-      service.reviewMembership('ba-1', 'm-target', 'APPROVED', {
-        role: MembershipRole.GENEALOGY_ADMIN,
+      service.reviewMembership('user-1', 'm-target', 'APPROVED', {
+        role: MembershipRole.ADMIN,
       }),
     ).rejects.toThrow(ForbiddenException);
   });

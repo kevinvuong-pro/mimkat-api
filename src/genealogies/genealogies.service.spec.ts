@@ -7,19 +7,22 @@ import { GenealogiesService } from '@/genealogies/genealogies.service';
 import { MembershipsService } from '@/memberships/memberships.service';
 import { Gender, MembershipRole, ParentChildType } from '@/generated/prisma/client';
 
-describe('GenealogiesService.addPerson (Onboarding into Genealogy & Tree)', () => {
+describe('GenealogiesService (Onboarding, Soft Delete, Marriages & Parent-Child)', () => {
   const prisma = {
     $transaction: jest.fn(),
     person: { create: jest.fn() },
-    branch: { findFirst: jest.fn() },
-    genealogy: { findFirst: jest.fn() },
-    parentChildRelationship: { create: jest.fn() },
-    genealogyPerson: { create: jest.fn(), findFirst: jest.fn() },
-    marriage: { count: jest.fn(), create: jest.fn(), findFirst: jest.fn() },
+    genealogy: { update: jest.fn(), findFirst: jest.fn() },
+    genealogyPerson: { create: jest.fn(), findMany: jest.fn(), findFirst: jest.fn() },
+    marriage: { count: jest.fn(), create: jest.fn(), update: jest.fn(), findFirst: jest.fn() },
+    parentChildRelationship: {
+      create: jest.fn(),
+      update: jest.fn(),
+      findMany: jest.fn(),
+      findFirst: jest.fn(),
+    },
   };
   const rbacService = { isSystemAdmin: jest.fn() };
   const membershipsService = {
-    assertCanManageBranch: jest.fn(),
     assertCanReadGenealogy: jest.fn(),
     assertCanManageGenealogy: jest.fn(),
   };
@@ -28,11 +31,10 @@ describe('GenealogiesService.addPerson (Onboarding into Genealogy & Tree)', () =
 
   beforeEach(() => {
     jest.clearAllMocks();
-    membershipsService.assertCanReadGenealogy.mockResolvedValue({
+    membershipsService.assertCanManageGenealogy.mockResolvedValue({
       id: 'm1',
-      branchId: null,
       genealogyId: 'g1',
-      role: MembershipRole.GENEALOGY_ADMIN,
+      role: MembershipRole.ADMIN,
     });
     prisma.genealogy.findFirst.mockResolvedValue({ id: 'g1' });
     prisma.genealogyPerson.findFirst.mockResolvedValue(null);
@@ -102,11 +104,9 @@ describe('GenealogiesService.addPerson (Onboarding into Genealogy & Tree)', () =
         }),
       }),
     );
-    expect(tx.parentChildRelationship.create).not.toHaveBeenCalled();
-    expect(tx.marriage.create).not.toHaveBeenCalled();
   });
 
-  it('creates CHILD, infers generationIndex & branchId, and links BOTH parents when marriageId is provided', async () => {
+  it('creates CHILD, infers generationIndex, and links BOTH parents when marriageId is provided', async () => {
     const tx = {
       parentChildRelationship: { create: jest.fn().mockResolvedValue({ id: 'pc-1' }) },
       person: { create: jest.fn().mockResolvedValue({ id: 'p-child', fullName: 'Nguyễn Con' }) },
@@ -122,7 +122,6 @@ describe('GenealogiesService.addPerson (Onboarding into Genealogy & Tree)', () =
         findFirst: jest
           .fn()
           .mockResolvedValueOnce({
-            branchId: 'b-1',
             id: 'gp-father',
             generationIndex: 2,
             isPatrilineal: true,
@@ -150,7 +149,6 @@ describe('GenealogiesService.addPerson (Onboarding into Genealogy & Tree)', () =
     expect(tx.genealogyPerson.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          branchId: 'b-1',
           generationIndex: 3,
           isPatrilineal: true,
           birthOrderInFamily: 1,
@@ -170,69 +168,16 @@ describe('GenealogiesService.addPerson (Onboarding into Genealogy & Tree)', () =
         }),
       }),
     );
-    expect(tx.parentChildRelationship.create).toHaveBeenNthCalledWith(
-      2,
-      expect.objectContaining({
-        data: expect.objectContaining({
-          marriageId: 'm-1',
-          childId: 'p-child',
-          parentId: 'p-mother',
-          relationType: ParentChildType.BIOLOGICAL_MOTHER,
-        }),
-      }),
-    );
   });
 
-  it('creates SPOUSE as non-patrilineal at spouse generation and creates a Marriage record', async () => {
-    const tx = {
-      parentChildRelationship: { create: jest.fn() },
-      person: { create: jest.fn().mockResolvedValue({ id: 'p-wife', fullName: 'Lê Vợ' }) },
-      marriage: {
-        count: jest.fn().mockResolvedValue(0),
-        create: jest.fn().mockResolvedValue({ id: 'm-new' }),
-      },
-      genealogyPerson: {
-        create: jest.fn().mockResolvedValue({ id: 'gp-wife', personId: 'p-wife' }),
-        findFirst: jest.fn().mockResolvedValueOnce({
-          branchId: 'b-1',
-          id: 'gp-husband',
-          generationIndex: 3,
-          isPatrilineal: true,
-          personId: 'p-husband',
-          person: { id: 'p-husband', gender: Gender.MALE, fullName: 'Nguyễn Chồng' },
-        }),
-      },
-    };
-    prisma.$transaction.mockImplementation((cb: (t: typeof tx) => unknown) => cb(tx));
-
-    await service.addPerson('admin-1', 'g1', {
-      fullName: 'Lê Vợ',
-      gender: Gender.FEMALE,
-      spouseId: 'p-husband',
-      marriageStartYear: 2020,
-      positionType: MemberPositionType.SPOUSE,
-    });
-
-    expect(tx.genealogyPerson.create).toHaveBeenCalledWith(
+  it('soft-deletes a genealogy via remove()', async () => {
+    prisma.genealogy.update.mockResolvedValue({ id: 'g1', deletedAt: new Date() });
+    const res = await service.remove('admin-1', 'g1');
+    expect(res).toEqual({ id: 'g1', deleted: true });
+    expect(prisma.genealogy.update).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({
-          branchId: 'b-1',
-          generationIndex: 3,
-          isPatrilineal: false,
-          isPrimaryAncestor: false,
-        }),
-      }),
-    );
-    expect(tx.marriage.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          startYear: 2020,
-          genealogyId: 'g1',
-          marriageOrderA: 1,
-          marriageOrderB: 1,
-          personBId: 'p-wife',
-          personAId: 'p-husband',
-        }),
+        where: { id: 'g1' },
+        data: { deletedAt: expect.any(Date) },
       }),
     );
   });

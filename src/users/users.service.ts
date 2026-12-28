@@ -94,10 +94,8 @@ export class UsersService {
     const activeMemberships = (user as { memberships?: Array<{ role: string }> }).memberships ?? [];
     const missingDerivedRoleNames: string[] = [];
     for (const m of activeMemberships) {
-      if (m.role === 'GENEALOGY_ADMIN' && !effectiveRolesMap.has('genealogy-admin')) {
-        missingDerivedRoleNames.push('genealogy-admin');
-      } else if (m.role === 'BRANCH_ADMIN' && !effectiveRolesMap.has('branch-admin')) {
-        missingDerivedRoleNames.push('branch-admin');
+      if (m.role === 'ADMIN' && !effectiveRolesMap.has('admin')) {
+        missingDerivedRoleNames.push('admin');
       }
     }
     if (

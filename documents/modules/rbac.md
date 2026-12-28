@@ -88,7 +88,7 @@ Ví dụ, hệ thống có ba Role mặc định:
 
 Đây là vai trò quản trị viên nền tảng hệ thống. Vai trò này **không dùng quyền
 wildcard `*/*`** và **không có quyền truy cập hoặc can thiệp vào dữ liệu gia phả**
-(`genealogies`, `persons`, `relationships`, `kinship`, `approvals`, `content`).
+(`genealogies`, `persons`, `relationships`, `approvals`, `content`).
 
 Phạm vi của `system-admin` bao gồm:
 
@@ -99,14 +99,13 @@ Phạm vi của `system-admin` bao gồm:
   dùng.
 - Ràng buộc tách biệt danh tính: tài khoản `system-admin` **không được tham gia dòng họ (`genealogy_memberships`)** và **chỉ giữ duy nhất vai trò `system-admin`** (không gộp chung với các vai trò khác).
 
-**Phạm vi quyền theo dòng họ / chi họ (`genealogy_memberships`)**
+**Phạm vi quyền theo gia phả (`genealogy_memberships`)**
 
-Ngoài RBAC động toàn cục (`roles`, `permissions`, `user_roles`, `role_permissions`), hệ thống sử dụng bảng `genealogy_memberships` để kiểm soát chặt chẽ 4 cấp quyền nghiệp vụ:
+Ngoài RBAC động toàn cục (`roles`, `permissions`, `user_roles`, `role_permissions`), hệ thống sử dụng bảng `genealogy_memberships` với enum `MembershipRole` (`ADMIN | MEMBER`) để kiểm soát quyền theo từng gia phả:
 
-1. `system-admin` (Quản trị viên hệ thống): quản trị nền tảng (`roles/*`, `permissions/*`, `users/*`, `notifications/*`, `chat/*`), **không can thiệp dữ liệu chi tiết bên trong gia phả**.
-2. `genealogy-admin` (`GENEALOGY_ADMIN`): quản trị toàn bộ dữ liệu, chi họ, xét duyệt thành viên và phân quyền trong dòng họ được giao.
-3. `branch-admin` (`BRANCH_ADMIN`): quản lý thành viên và dữ liệu trong phạm vi chi họ được giao.
-4. `user` (`MEMBER`): tài khoản mới đăng ký mặc định có role `user`, **chưa thuộc dòng họ nào**. Chỉ sau khi gửi yêu cầu tham gia (`POST /memberships/request`) và được quản trị viên duyệt (`APPROVED`), tài khoản mới xem được cây gia phả họ nội và dữ liệu thuộc phạm vi gia tộc tương ứng.
+1. `system-admin` (Quản trị viên hệ thống): quản trị nền tảng (`roles/*`, `permissions/*`, `users/*`, `notifications/*`, `chat/*`), **cấm xem/tạo/sửa dữ liệu bên trong gia phả**.
+2. `admin` (`ADMIN`): quản trị toàn bộ dữ liệu, thành viên, quan hệ hôn nhân/huyết thống và phê duyệt đề xuất trong phạm vi gia phả được phân quyền. Không hiển thị nút gửi đề xuất thay đổi trên `/approvals` vì có thể thao tác trực tiếp.
+3. `user` (`MEMBER`): tài khoản mới đăng ký mặc định có role `user`, **chưa thuộc gia phả nào**. Chỉ sau khi gửi yêu cầu tham gia (`POST /memberships/request`) và được quản trị viên duyệt (`APPROVED`), tài khoản mới xem được cây gia phả tương ứng và gửi đề xuất chỉnh sửa từ bảng thông tin node (không truy cập được trang `/approvals`).
 
 Tài khoản `User` hoàn toàn **tách biệt với `Person`** (đã gỡ bỏ `user_persons` và `person_identity_links`). Mọi yêu cầu chỉnh sửa dữ liệu cá nhân/gia phả đi qua quy trình `approvals` để quản trị viên xét duyệt và lưu lịch sử trong `approval_history`.
 

@@ -25,16 +25,11 @@ export class MembershipsController {
 
   /**
    * Public-to-authenticated directory so newly registered users (with no genealogy yet)
-   * can find a genealogy/branch and submit a join request. Exposes no person/tree data.
+   * can find a genealogy and submit a join request. Exposes no person/tree data.
    */
   @Get('discover')
   discover(@CurrentUser() user: UserPayload, @Query('search') search?: string) {
     return this.membershipsService.discoverGenealogies(user.id, search);
-  }
-
-  @Get('my')
-  listMy(@CurrentUser() user: UserPayload) {
-    return this.membershipsService.listMyMemberships(user.id);
   }
 
   @Post('request')
@@ -57,9 +52,8 @@ export class MembershipsController {
     @CurrentUser() user: UserPayload,
     @Param('genealogyId', new ParseUUIDPipe({ version: '4' })) genealogyId: string,
     @Query('status') status?: MembershipStatus,
-    @Query('branchId') branchId?: string,
   ) {
-    return this.membershipsService.listByGenealogy(user.id, genealogyId, { status, branchId });
+    return this.membershipsService.listByGenealogy(user.id, genealogyId, { status });
   }
 
   @Post(':id/approve')

@@ -33,9 +33,7 @@ export class ContentService {
     await this.membershipsService.assertCanReadGenealogy(userId, genealogyId);
     const canManage = await this.membershipsService.canManageAnyInGenealogy(userId, genealogyId);
     if (!canManage) {
-      throw new ForbiddenException(
-        'Chỉ quản trị viên dòng họ hoặc chi họ mới được quản lý tư liệu và sự kiện',
-      );
+      throw new ForbiddenException('Chỉ quản trị viên dòng họ mới được quản lý tư liệu và sự kiện');
     }
   }
 
@@ -78,17 +76,12 @@ export class ContentService {
 
   // --- Events & RSVP (Giỗ tổ, Ngày giỗ, Họp họ) ---
   async createEvent(userId: string, dto: CreateClanEventDto) {
-    if (dto.branchId) {
-      await this.membershipsService.assertCanManageBranch(userId, dto.genealogyId, dto.branchId);
-    } else {
-      await this.assertCanManageContentInGenealogy(userId, dto.genealogyId);
-    }
+    await this.assertCanManageContentInGenealogy(userId, dto.genealogyId);
     return this.prisma.event.create({
       data: {
         title: dto.title,
         createdById: userId,
         genealogyId: dto.genealogyId,
-        branchId: dto.branchId ?? null,
         eventDay: dto.eventDay ?? null,
         location: dto.location ?? null,
         personId: dto.personId ?? null,
@@ -145,8 +138,8 @@ export class ContentService {
     await this.membershipsService.assertCanReadGenealogy(userId, genealogyId);
     const canManage = await this.membershipsService.canManageAnyInGenealogy(userId, genealogyId);
     const allowedVisibilities: MediaVisibility[] = canManage
-      ? ['PUBLIC', 'GENEALOGY', 'BRANCH', 'ADMIN_ONLY', 'PRIVATE']
-      : ['PUBLIC', 'GENEALOGY', 'BRANCH'];
+      ? ['PUBLIC', 'GENEALOGY', 'ADMIN_ONLY', 'PRIVATE']
+      : ['PUBLIC', 'GENEALOGY'];
 
     return this.prisma.album.findMany({
       orderBy: { createdAt: 'desc' },
@@ -208,7 +201,7 @@ export class ContentService {
     const visibilityFilter: Prisma.MediaWhereInput = canManage
       ? {}
       : {
-          OR: [{ uploadedById: userId }, { visibility: { in: ['PUBLIC', 'GENEALOGY', 'BRANCH'] } }],
+          OR: [{ uploadedById: userId }, { visibility: { in: ['PUBLIC', 'GENEALOGY'] } }],
         };
 
     return this.prisma.media.findMany({

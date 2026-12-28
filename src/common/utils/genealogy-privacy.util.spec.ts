@@ -2,7 +2,6 @@ import 'reflect-metadata';
 
 import { TreeController } from '@/tree/tree.controller';
 import { ContentController } from '@/content/content.controller';
-import { KinshipController } from '@/kinship/kinship.controller';
 import { ApprovalsController } from '@/approvals/approvals.controller';
 import { LivingStatus, MediaVisibility } from '@/generated/prisma/client';
 import { GenealogiesController } from '@/genealogies/genealogies.controller';
@@ -11,10 +10,9 @@ import { isVisibilityAllowed, sanitizeLivingPerson } from '@/common/utils/geneal
 
 describe('Global RBAC Genealogy Privacy & Controller Metadata', () => {
   describe('isVisibilityAllowed', () => {
-    it('allows PUBLIC, GENEALOGY, and BRANCH for read-only users, while blocking PRIVATE and ADMIN_ONLY', () => {
+    it('allows PUBLIC and GENEALOGY for read-only users, while blocking PRIVATE and ADMIN_ONLY', () => {
       expect(isVisibilityAllowed(MediaVisibility.PUBLIC, false)).toBe(true);
       expect(isVisibilityAllowed(MediaVisibility.GENEALOGY, false)).toBe(true);
-      expect(isVisibilityAllowed(MediaVisibility.BRANCH, false)).toBe(true);
       expect(isVisibilityAllowed(MediaVisibility.PRIVATE, false)).toBe(false);
       expect(isVisibilityAllowed(MediaVisibility.ADMIN_ONLY, false)).toBe(false);
     });
@@ -84,10 +82,46 @@ describe('Global RBAC Genealogy Privacy & Controller Metadata', () => {
         { action: 'update', resource: 'genealogies' },
       ],
       [
-        'GenealogiesController.deleteBranch',
+        'GenealogiesController.remove',
         GenealogiesController.prototype,
-        'deleteBranch',
+        'remove',
         { action: 'delete', resource: 'genealogies' },
+      ],
+      [
+        'GenealogiesController.createMarriage',
+        GenealogiesController.prototype,
+        'createMarriage',
+        { action: 'create', resource: 'relationships' },
+      ],
+      [
+        'GenealogiesController.updateMarriage',
+        GenealogiesController.prototype,
+        'updateMarriage',
+        { action: 'update', resource: 'relationships' },
+      ],
+      [
+        'GenealogiesController.deleteMarriage',
+        GenealogiesController.prototype,
+        'deleteMarriage',
+        { action: 'delete', resource: 'relationships' },
+      ],
+      [
+        'GenealogiesController.createParentChild',
+        GenealogiesController.prototype,
+        'createParentChild',
+        { action: 'create', resource: 'relationships' },
+      ],
+      [
+        'GenealogiesController.updateParentChild',
+        GenealogiesController.prototype,
+        'updateParentChild',
+        { action: 'update', resource: 'relationships' },
+      ],
+      [
+        'GenealogiesController.deleteParentChild',
+        GenealogiesController.prototype,
+        'deleteParentChild',
+        { action: 'delete', resource: 'relationships' },
       ],
       [
         'GenealogiesController.addPerson',
@@ -118,18 +152,6 @@ describe('Global RBAC Genealogy Privacy & Controller Metadata', () => {
         TreeController.prototype,
         'getTraditionalTree',
         { action: 'read', resource: 'genealogies' },
-      ],
-      [
-        'KinshipController.resolve',
-        KinshipController.prototype,
-        'resolve',
-        { action: 'read', resource: 'kinship' },
-      ],
-      [
-        'KinshipController.upsertGenealogyRule',
-        KinshipController.prototype,
-        'upsertGenealogyRule',
-        { resource: 'kinship', action: 'manage_rules' },
       ],
       [
         'ApprovalsController.create',

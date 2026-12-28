@@ -78,10 +78,6 @@ export class CreateClanEventDto {
 
   @IsOptional()
   @IsUUID()
-  branchId?: string;
-
-  @IsOptional()
-  @IsUUID()
   personId?: string;
 
   @IsString()

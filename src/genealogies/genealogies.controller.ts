@@ -11,10 +11,12 @@ import {
 } from '@nestjs/common';
 
 import {
-  CreateBranchDto,
-  UpdateBranchDto,
+  CreateMarriageDto,
+  UpdateMarriageDto,
   CreateGenealogyDto,
   UpdateGenealogyDto,
+  CreateParentChildDto,
+  UpdateParentChildDto,
   AddGenealogyPersonDto,
   UpdateGenealogyPersonDto,
 } from '@/genealogies/dto/genealogy.dto';
@@ -62,44 +64,13 @@ export class GenealogiesController {
     return this.genealogiesService.update(user.id, id, dto);
   }
 
-  @Post(':id/branches')
-  @RequirePermission('genealogies', 'update')
-  createBranch(
-    @CurrentUser() user: UserPayload,
-    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
-    @Body() dto: CreateBranchDto,
-  ) {
-    return this.genealogiesService.createBranch(user.id, id, dto);
-  }
-
-  @Get(':id/branches')
-  @RequirePermission('genealogies', 'read')
-  listBranches(
-    @CurrentUser() user: UserPayload,
-    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
-  ) {
-    return this.genealogiesService.listBranches(user.id, id);
-  }
-
-  @Patch(':id/branches/:branchId')
-  @RequirePermission('genealogies', 'update')
-  updateBranch(
-    @CurrentUser() user: UserPayload,
-    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
-    @Param('branchId', new ParseUUIDPipe({ version: '4' })) branchId: string,
-    @Body() dto: UpdateBranchDto,
-  ) {
-    return this.genealogiesService.updateBranch(user.id, id, branchId, dto);
-  }
-
-  @Delete(':id/branches/:branchId')
+  @Delete(':id')
   @RequirePermission('genealogies', 'delete')
-  deleteBranch(
+  remove(
     @CurrentUser() user: UserPayload,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
-    @Param('branchId', new ParseUUIDPipe({ version: '4' })) branchId: string,
   ) {
-    return this.genealogiesService.deleteBranch(user.id, id, branchId);
+    return this.genealogiesService.remove(user.id, id);
   }
 
   @Post(':id/persons')
@@ -150,7 +121,6 @@ export class GenealogiesController {
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
-    @Query('branchId') branchId?: string,
     @Query('generationIndex') generationIndex?: string,
     @Query('search') search?: string,
   ) {
@@ -158,8 +128,71 @@ export class GenealogiesController {
       generationIndex !== undefined && generationIndex !== '' ? Number(generationIndex) : undefined;
     return this.genealogiesService.listPersons(user.id, id, getPaginationParams(page, limit), {
       search,
-      branchId,
       generationIndex: Number.isInteger(gen) ? gen : undefined,
     });
+  }
+
+  // --- Marriages (admin direct management) ---
+  @Post(':id/marriages')
+  @RequirePermission('relationships', 'create')
+  createMarriage(
+    @CurrentUser() user: UserPayload,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body() dto: CreateMarriageDto,
+  ) {
+    return this.genealogiesService.createMarriage(user.id, id, dto);
+  }
+
+  @Patch(':id/marriages/:marriageId')
+  @RequirePermission('relationships', 'update')
+  updateMarriage(
+    @CurrentUser() user: UserPayload,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('marriageId', new ParseUUIDPipe({ version: '4' })) marriageId: string,
+    @Body() dto: UpdateMarriageDto,
+  ) {
+    return this.genealogiesService.updateMarriage(user.id, id, marriageId, dto);
+  }
+
+  @Delete(':id/marriages/:marriageId')
+  @RequirePermission('relationships', 'delete')
+  deleteMarriage(
+    @CurrentUser() user: UserPayload,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('marriageId', new ParseUUIDPipe({ version: '4' })) marriageId: string,
+  ) {
+    return this.genealogiesService.deleteMarriage(user.id, id, marriageId);
+  }
+
+  // --- Parent-Child relationships (admin direct management) ---
+  @Post(':id/parent-child')
+  @RequirePermission('relationships', 'create')
+  createParentChild(
+    @CurrentUser() user: UserPayload,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body() dto: CreateParentChildDto,
+  ) {
+    return this.genealogiesService.createParentChild(user.id, id, dto);
+  }
+
+  @Patch(':id/parent-child/:relationshipId')
+  @RequirePermission('relationships', 'update')
+  updateParentChild(
+    @CurrentUser() user: UserPayload,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('relationshipId', new ParseUUIDPipe({ version: '4' })) relationshipId: string,
+    @Body() dto: UpdateParentChildDto,
+  ) {
+    return this.genealogiesService.updateParentChild(user.id, id, relationshipId, dto);
+  }
+
+  @Delete(':id/parent-child/:relationshipId')
+  @RequirePermission('relationships', 'delete')
+  deleteParentChild(
+    @CurrentUser() user: UserPayload,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('relationshipId', new ParseUUIDPipe({ version: '4' })) relationshipId: string,
+  ) {
+    return this.genealogiesService.deleteParentChild(user.id, id, relationshipId);
   }
 }

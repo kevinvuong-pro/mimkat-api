@@ -19,7 +19,6 @@ export interface ActiveMembershipScope {
   id: string;
   genealogyId: string;
   role: MembershipRole;
-  branchId: null | string;
 }
 
 @Injectable()
@@ -36,15 +35,14 @@ export class MembershipsService {
   async getManagedGenealogyScopes(userId: string): Promise<ActiveMembershipScope[]> {
     const isSysAdmin = await this.isSystemAdminUser(userId);
     if (isSysAdmin) return [];
-    const rows = await this.prisma.genealogyMembership.findMany({
-      select: { id: true, role: true, branchId: true, genealogyId: true },
+    return this.prisma.genealogyMembership.findMany({
+      select: { id: true, role: true, genealogyId: true },
       where: {
         userId,
+        role: MembershipRole.ADMIN,
         status: MembershipStatus.APPROVED,
-        role: { in: [MembershipRole.GENEALOGY_ADMIN, MembershipRole.BRANCH_ADMIN] },
       },
     });
-    return rows;
   }
 
   async syncUserRolesFromMemberships(
@@ -64,18 +62,14 @@ export class MembershipsService {
       select: { role: true },
       where: { userId: targetUserId, status: MembershipStatus.APPROVED },
     });
-    const hasGenAdmin = approved.some((m) => m.role === MembershipRole.GENEALOGY_ADMIN);
-    const hasBranchAdmin = approved.some((m) => m.role === MembershipRole.BRANCH_ADMIN);
+    const hasAdmin = approved.some((m) => m.role === MembershipRole.ADMIN);
 
     const managedRoles = await tx.role.findMany({
+      where: { name: 'admin' },
       select: { id: true, name: true },
-      where: { name: { in: ['genealogy-admin', 'branch-admin'] } },
     });
     for (const r of managedRoles) {
-      const shouldHave =
-        (r.name === 'genealogy-admin' && hasGenAdmin) ||
-        (r.name === 'branch-admin' && hasBranchAdmin);
-      if (shouldHave) {
+      if (hasAdmin) {
         await tx.userRole.upsert({
           update: {},
           where: { userId_roleId: { roleId: r.id, userId: targetUserId } },
@@ -99,13 +93,12 @@ export class MembershipsService {
   ): Promise<null | ActiveMembershipScope> {
     const membership = await this.prisma.genealogyMembership.findUnique({
       where: { userId_genealogyId: { userId, genealogyId } },
-      select: { id: true, role: true, status: true, branchId: true, genealogyId: true },
+      select: { id: true, role: true, status: true, genealogyId: true },
     });
     if (!membership || membership.status !== MembershipStatus.APPROVED) return null;
     return {
       id: membership.id,
       role: membership.role,
-      branchId: membership.branchId,
       genealogyId: membership.genealogyId,
     };
   }
@@ -145,43 +138,18 @@ export class MembershipsService {
     genealogyId: string,
   ): Promise<ActiveMembershipScope> {
     const membership = await this.assertCanReadGenealogy(userId, genealogyId);
-    if (membership.role !== MembershipRole.GENEALOGY_ADMIN) {
+    if (membership.role !== MembershipRole.ADMIN) {
       throw new ForbiddenException(
-        'Chỉ quản trị viên dòng họ (Genealogy Admin) mới có quyền thực hiện thao tác này',
+        'Chỉ quản trị viên gia phả (Admin) mới có quyền thực hiện thao tác này',
       );
     }
     return membership;
   }
 
-  async assertCanManageBranch(
-    userId: string,
-    genealogyId: string,
-    branchId: null | string,
-  ): Promise<ActiveMembershipScope> {
-    const membership = await this.assertCanReadGenealogy(userId, genealogyId);
-    if (membership.role === MembershipRole.GENEALOGY_ADMIN) {
-      return membership;
-    }
-    if (
-      membership.role === MembershipRole.BRANCH_ADMIN &&
-      membership.branchId &&
-      branchId &&
-      membership.branchId === branchId
-    ) {
-      return membership;
-    }
-    throw new ForbiddenException(
-      'Bạn không có quyền quản lý dữ liệu ngoài phạm vi chi họ được giao',
-    );
-  }
-
   async canManageAnyInGenealogy(userId: string, genealogyId: string): Promise<boolean> {
     const membership = await this.getActiveMembership(userId, genealogyId);
     if (!membership) return false;
-    return (
-      membership.role === MembershipRole.GENEALOGY_ADMIN ||
-      membership.role === MembershipRole.BRANCH_ADMIN
-    );
+    return membership.role === MembershipRole.ADMIN;
   }
 
   async discoverGenealogies(userId: string, search?: string) {
@@ -206,20 +174,13 @@ export class MembershipsService {
         select: {
           id: true,
           name: true,
-          slug: true,
           surname: true,
-          visibility: true,
           description: true,
           originPlace: true,
           _count: {
             select: {
-              branches: { where: { deletedAt: null } },
+              persons: { where: { deletedAt: null } },
             },
-          },
-          branches: {
-            where: { deletedAt: null },
-            orderBy: { orderIndex: 'asc' },
-            select: { id: true, code: true, name: true },
           },
         },
       }),
@@ -229,7 +190,6 @@ export class MembershipsService {
           id: true,
           role: true,
           status: true,
-          branchId: true,
           reviewNote: true,
           genealogyId: true,
         },
@@ -244,27 +204,6 @@ export class MembershipsService {
     }));
   }
 
-  async listMyMemberships(userId: string) {
-    return this.prisma.genealogyMembership.findMany({
-      where: { userId },
-      orderBy: { updatedAt: 'desc' },
-      include: {
-        branch: { select: { id: true, code: true, name: true } },
-        reviewedBy: { select: { id: true, email: true, fullName: true } },
-        genealogy: {
-          select: {
-            id: true,
-            name: true,
-            slug: true,
-            surname: true,
-            visibility: true,
-            originPlace: true,
-          },
-        },
-      },
-    });
-  }
-
   async requestJoin(userId: string, dto: RequestMembershipDto) {
     const isSysAdmin = await this.isSystemAdminUser(userId);
     if (isSysAdmin) {
@@ -277,17 +216,7 @@ export class MembershipsService {
       select: { id: true, name: true },
       where: { deletedAt: null, id: dto.genealogyId },
     });
-    if (!genealogy) throw new NotFoundException('Không tìm thấy dòng họ');
-
-    if (dto.branchId) {
-      const branch = await this.prisma.branch.findFirst({
-        select: { id: true },
-        where: { deletedAt: null, id: dto.branchId, genealogyId: dto.genealogyId },
-      });
-      if (!branch) {
-        throw new BadRequestException('Chi họ không thuộc dòng họ đã chọn');
-      }
-    }
+    if (!genealogy) throw new NotFoundException('Không tìm thấy gia phả');
 
     const existing = await this.prisma.genealogyMembership.findUnique({
       where: { userId_genealogyId: { userId, genealogyId: dto.genealogyId } },
@@ -295,50 +224,39 @@ export class MembershipsService {
 
     if (existing) {
       if (existing.status === MembershipStatus.APPROVED) {
-        throw new ConflictException('Bạn đã là thành viên của dòng họ này');
+        throw new ConflictException('Bạn đã là thành viên của gia phả này');
       }
       if (existing.status === MembershipStatus.PENDING) {
-        throw new ConflictException('Bạn đang có một yêu cầu chờ duyệt cho dòng họ này');
+        throw new ConflictException('Bạn đang có một yêu cầu chờ duyệt cho gia phả này');
       }
 
-      // Allow re-applying after rejection
-      return this.prisma.$transaction(async (tx) => {
-        const updated = await tx.genealogyMembership.update({
-          where: { id: existing.id },
-          include: {
-            branch: { select: { id: true, name: true } },
-            genealogy: { select: { id: true, name: true } },
-          },
-          data: {
-            reviewedAt: null,
-            reviewNote: null,
-            reviewedById: null,
-            role: MembershipRole.MEMBER,
-            branchId: dto.branchId ?? null,
-            status: MembershipStatus.PENDING,
-            requestNote: dto.requestNote?.trim() || null,
-          },
-        });
-        return updated;
-      });
-    }
-
-    return this.prisma.$transaction(async (tx) => {
-      const created = await tx.genealogyMembership.create({
+      return this.prisma.genealogyMembership.update({
+        where: { id: existing.id },
         include: {
-          branch: { select: { id: true, name: true } },
           genealogy: { select: { id: true, name: true } },
         },
         data: {
-          userId,
+          reviewedAt: null,
+          reviewNote: null,
+          reviewedById: null,
           role: MembershipRole.MEMBER,
-          genealogyId: dto.genealogyId,
-          branchId: dto.branchId ?? null,
           status: MembershipStatus.PENDING,
           requestNote: dto.requestNote?.trim() || null,
         },
       });
-      return created;
+    }
+
+    return this.prisma.genealogyMembership.create({
+      include: {
+        genealogy: { select: { id: true, name: true } },
+      },
+      data: {
+        userId,
+        role: MembershipRole.MEMBER,
+        genealogyId: dto.genealogyId,
+        status: MembershipStatus.PENDING,
+        requestNote: dto.requestNote?.trim() || null,
+      },
     });
   }
 
@@ -361,34 +279,19 @@ export class MembershipsService {
   async listByGenealogy(
     actorId: string,
     genealogyId: string,
-    filters?: { branchId?: string; status?: MembershipStatus },
+    filters?: { status?: MembershipStatus },
   ) {
-    const actorMembership = await this.assertCanReadGenealogy(actorId, genealogyId);
-    if (actorMembership.role === MembershipRole.MEMBER) {
-      throw new ForbiddenException(
-        'Chỉ quản trị viên dòng họ hoặc chi họ mới xem được danh sách này',
-      );
-    }
+    await this.assertCanManageGenealogy(actorId, genealogyId);
 
     const where: Prisma.GenealogyMembershipWhereInput = {
       genealogyId,
       ...(filters?.status ? { status: filters.status } : {}),
     };
 
-    if (actorMembership.role === MembershipRole.BRANCH_ADMIN) {
-      if (!actorMembership.branchId) {
-        throw new ForbiddenException('Tài khoản quản trị chi họ chưa được gán chi họ cụ thể');
-      }
-      where.branchId = actorMembership.branchId;
-    } else if (filters?.branchId) {
-      where.branchId = filters.branchId;
-    }
-
     return this.prisma.genealogyMembership.findMany({
       where,
       orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
       include: {
-        branch: { select: { id: true, code: true, name: true } },
         reviewedBy: { select: { id: true, email: true, fullName: true } },
         user: { select: { id: true, email: true, avatar: true, fullName: true, username: true } },
       },
@@ -410,45 +313,21 @@ export class MembershipsService {
       throw new BadRequestException('Yêu cầu này đã được xử lý trước đó');
     }
 
-    const actorMembership = await this.assertCanManageBranch(
-      actorId,
-      target.genealogyId,
-      target.branchId,
-    );
+    await this.assertCanManageGenealogy(actorId, target.genealogyId);
 
     const nextRole =
       decision === 'APPROVED' ? (dto.role ?? MembershipRole.MEMBER) : MembershipRole.MEMBER;
-    const nextBranchId = dto.branchId !== undefined ? dto.branchId : target.branchId;
-
-    if (
-      actorMembership.role === MembershipRole.BRANCH_ADMIN &&
-      nextRole !== MembershipRole.MEMBER
-    ) {
-      throw new ForbiddenException(
-        'Quản trị viên chi họ chỉ có thể duyệt vai trò Thành viên (MEMBER)',
-      );
-    }
-
-    if (nextBranchId) {
-      const branch = await this.prisma.branch.findFirst({
-        select: { id: true },
-        where: { deletedAt: null, id: nextBranchId, genealogyId: target.genealogyId },
-      });
-      if (!branch) throw new BadRequestException('Chi họ không thuộc dòng họ này');
-    }
 
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.genealogyMembership.update({
         where: { id: membershipId },
         include: {
-          branch: { select: { id: true, code: true, name: true } },
           reviewedBy: { select: { id: true, email: true, fullName: true } },
           user: { select: { id: true, email: true, avatar: true, fullName: true, username: true } },
         },
         data: {
           role: nextRole,
           reviewedById: actorId,
-          branchId: nextBranchId,
           reviewedAt: new Date(),
           reviewNote: dto.reviewNote?.trim() || null,
           status: decision === 'APPROVED' ? MembershipStatus.APPROVED : MembershipStatus.REJECTED,
@@ -472,37 +351,16 @@ export class MembershipsService {
 
     await this.assertCanManageGenealogy(actorId, target.genealogyId);
 
-    if (dto.role === MembershipRole.BRANCH_ADMIN) {
-      const effectiveBranchId = dto.branchId !== undefined ? dto.branchId : target.branchId;
-      if (!effectiveBranchId) {
-        throw new BadRequestException(
-          'Quản trị viên chi họ bắt buộc phải được gán vào một chi họ cụ thể',
-        );
-      }
-    }
-
-    if (dto.branchId) {
-      const branch = await this.prisma.branch.findFirst({
-        select: { id: true },
-        where: { deletedAt: null, id: dto.branchId, genealogyId: target.genealogyId },
-      });
-      if (!branch) throw new BadRequestException('Chi họ không thuộc dòng họ này');
-    }
-
-    if (
-      target.role === MembershipRole.GENEALOGY_ADMIN &&
-      dto.role &&
-      dto.role !== MembershipRole.GENEALOGY_ADMIN
-    ) {
+    if (target.role === MembershipRole.ADMIN && dto.role && dto.role !== MembershipRole.ADMIN) {
       const adminCount = await this.prisma.genealogyMembership.count({
         where: {
+          role: MembershipRole.ADMIN,
           genealogyId: target.genealogyId,
           status: MembershipStatus.APPROVED,
-          role: MembershipRole.GENEALOGY_ADMIN,
         },
       });
       if (adminCount <= 1) {
-        throw new BadRequestException('Không thể hạ quyền quản trị viên duy nhất của dòng họ');
+        throw new BadRequestException('Không thể hạ quyền quản trị viên duy nhất của gia phả');
       }
     }
 
@@ -511,10 +369,8 @@ export class MembershipsService {
         where: { id: membershipId },
         data: {
           ...(dto.role !== undefined ? { role: dto.role } : {}),
-          ...(dto.branchId !== undefined ? { branchId: dto.branchId } : {}),
         },
         include: {
-          branch: { select: { id: true, code: true, name: true } },
           user: { select: { id: true, email: true, avatar: true, fullName: true, username: true } },
         },
       });
@@ -533,19 +389,16 @@ export class MembershipsService {
 
     await this.assertCanManageGenealogy(actorId, target.genealogyId);
 
-    if (
-      target.status === MembershipStatus.APPROVED &&
-      target.role === MembershipRole.GENEALOGY_ADMIN
-    ) {
+    if (target.status === MembershipStatus.APPROVED && target.role === MembershipRole.ADMIN) {
       const adminCount = await this.prisma.genealogyMembership.count({
         where: {
+          role: MembershipRole.ADMIN,
           genealogyId: target.genealogyId,
           status: MembershipStatus.APPROVED,
-          role: MembershipRole.GENEALOGY_ADMIN,
         },
       });
       if (adminCount <= 1) {
-        throw new BadRequestException('Không thể xóa quản trị viên duy nhất của dòng họ');
+        throw new BadRequestException('Không thể xóa quản trị viên duy nhất của gia phả');
       }
     }
 

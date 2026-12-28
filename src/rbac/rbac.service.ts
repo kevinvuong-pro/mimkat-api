@@ -96,10 +96,8 @@ export class RbacService {
       const derivedRoleNames = new Set<string>();
       const existingRoleNames = new Set(user.roles.map(({ role }) => role.name));
       for (const m of activeMemberships) {
-        if (m.role === 'GENEALOGY_ADMIN' && !existingRoleNames.has('genealogy-admin')) {
-          derivedRoleNames.add('genealogy-admin');
-        } else if (m.role === 'BRANCH_ADMIN' && !existingRoleNames.has('branch-admin')) {
-          derivedRoleNames.add('branch-admin');
+        if (m.role === 'ADMIN' && !existingRoleNames.has('admin')) {
+          derivedRoleNames.add('admin');
         }
       }
       if (derivedRoleNames.size > 0 && typeof database.role?.findMany === 'function') {

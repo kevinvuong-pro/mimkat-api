@@ -13,12 +13,10 @@ export class TreeController {
     @CurrentUser() user: UserPayload,
     @Param('genealogyId', new ParseUUIDPipe({ version: '4' })) genealogyId: string,
     @Query('rootPersonId') rootPersonId?: string,
-    @Query('branchId') branchId?: string,
     @Query('maxDepth') maxDepth?: string,
   ) {
     const parsedMaxDepth = maxDepth !== undefined ? Number(maxDepth) : undefined;
     return this.treeService.getTraditionalTree(user.id, genealogyId, {
-      branchId,
       rootPersonId,
       maxDepth:
         parsedMaxDepth !== undefined && Number.isFinite(parsedMaxDepth)

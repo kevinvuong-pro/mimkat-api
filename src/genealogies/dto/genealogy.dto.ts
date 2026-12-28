@@ -19,7 +19,6 @@ import {
   MediaVisibility,
   ParentChildType,
   VerificationStatus,
-  GenealogyVisibility,
 } from '@/generated/prisma/client';
 
 export enum MemberPositionType {
@@ -33,10 +32,6 @@ export class CreateGenealogyDto {
   @MaxLength(200)
   name: string;
 
-  @IsString()
-  @MaxLength(120)
-  slug: string;
-
   @IsOptional()
   @IsString()
   description?: string;
@@ -48,14 +43,6 @@ export class CreateGenealogyDto {
   @IsOptional()
   @IsString()
   surname?: string;
-
-  @IsOptional()
-  @IsEnum(GenealogyVisibility)
-  visibility?: GenealogyVisibility;
-
-  @IsOptional()
-  @IsUUID()
-  defaultRuleSetId?: string;
 }
 
 export class UpdateGenealogyDto {
@@ -75,77 +62,173 @@ export class UpdateGenealogyDto {
   @IsOptional()
   @IsString()
   surname?: string;
-
-  @IsOptional()
-  @IsEnum(GenealogyVisibility)
-  visibility?: GenealogyVisibility;
-
-  @IsOptional()
-  @IsUUID()
-  defaultRuleSetId?: string;
 }
 
-export class CreateBranchDto {
-  @IsString()
-  @MaxLength(200)
-  name: string;
+export class CreateMarriageDto {
+  @IsUUID('4')
+  personAId: string;
 
   @IsOptional()
-  @IsString()
-  @MaxLength(50)
-  code?: string;
+  @IsUUID('4')
+  personBId?: string;
 
-  @IsOptional()
-  @IsUUID()
-  parentBranchId?: string;
-
-  @IsOptional()
-  @IsUUID()
-  headPersonId?: string;
-
-  @IsOptional()
-  @IsString()
-  description?: string;
-
-  @IsOptional()
-  @IsString()
-  historyNotes?: string;
-
-  @IsOptional()
-  @IsInt()
-  orderIndex?: number;
-}
-
-export class UpdateBranchDto {
   @IsOptional()
   @IsString()
   @MaxLength(200)
-  name?: string;
+  spouseName?: string;
 
   @IsOptional()
-  @IsString()
-  @MaxLength(50)
-  code?: string;
-
-  @IsOptional()
-  @IsUUID()
-  parentBranchId?: string;
-
-  @IsOptional()
-  @IsUUID()
-  headPersonId?: string;
-
-  @IsOptional()
-  @IsString()
-  description?: string;
-
-  @IsOptional()
-  @IsString()
-  historyNotes?: string;
+  @IsEnum(Gender)
+  spouseGender?: Gender;
 
   @IsOptional()
   @IsInt()
-  orderIndex?: number;
+  spouseBirthYear?: number;
+
+  @IsOptional()
+  @IsEnum(MarriageStatus)
+  status?: MarriageStatus;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  marriageOrderA?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  marriageOrderB?: number;
+
+  @IsOptional()
+  @IsInt()
+  startYear?: number;
+
+  @IsOptional()
+  @IsString()
+  startDateText?: string;
+
+  @IsOptional()
+  @IsInt()
+  endYear?: number;
+
+  @IsOptional()
+  @IsString()
+  endDateText?: string;
+
+  @IsOptional()
+  @IsString()
+  source?: string;
+
+  @IsOptional()
+  @IsString()
+  notes?: string;
+}
+
+export class UpdateMarriageDto {
+  @IsOptional()
+  @IsEnum(MarriageStatus)
+  status?: MarriageStatus;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  marriageOrderA?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  marriageOrderB?: number;
+
+  @IsOptional()
+  @IsInt()
+  startYear?: null | number;
+
+  @IsOptional()
+  @IsString()
+  startDateText?: null | string;
+
+  @IsOptional()
+  @IsInt()
+  endYear?: null | number;
+
+  @IsOptional()
+  @IsString()
+  endDateText?: null | string;
+
+  @IsOptional()
+  @IsString()
+  source?: null | string;
+
+  @IsOptional()
+  @IsString()
+  notes?: null | string;
+}
+
+export class CreateParentChildDto {
+  @IsOptional()
+  @IsUUID('4')
+  parentId?: string;
+
+  @IsOptional()
+  @IsUUID('4')
+  childId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  newPersonName?: string;
+
+  @IsOptional()
+  @IsEnum(Gender)
+  newPersonGender?: Gender;
+
+  @IsOptional()
+  @IsInt()
+  newPersonBirthYear?: number;
+
+  @IsOptional()
+  @IsUUID('4')
+  marriageId?: string;
+
+  @IsOptional()
+  @IsEnum(ParentChildType)
+  relationType?: ParentChildType;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  birthOrder?: number;
+
+  @IsOptional()
+  @IsString()
+  source?: string;
+
+  @IsOptional()
+  @IsString()
+  notes?: string;
+}
+
+export class UpdateParentChildDto {
+  @IsOptional()
+  @IsUUID('4')
+  marriageId?: null | string;
+
+  @IsOptional()
+  @IsEnum(ParentChildType)
+  relationType?: ParentChildType;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  birthOrder?: null | number;
+
+  @IsOptional()
+  @IsString()
+  source?: null | string;
+
+  @IsOptional()
+  @IsString()
+  notes?: null | string;
 }
 
 export class AddGenealogyPersonDto {
@@ -278,20 +361,12 @@ export class AddGenealogyPersonDto {
 
   // === Genealogy placement metadata ===
   @IsOptional()
-  @IsUUID()
-  branchId?: string;
-
-  @IsOptional()
   @IsString()
   localName?: string;
 
   @IsOptional()
   @IsInt()
   generationIndex?: number;
-
-  @IsOptional()
-  @IsString()
-  branchRole?: string;
 
   @IsOptional()
   @IsInt()
@@ -482,20 +557,12 @@ export class UpdateGenealogyPersonDto {
 
   // === GenealogyPerson metadata ===
   @IsOptional()
-  @IsUUID()
-  branchId?: null | string;
-
-  @IsOptional()
   @IsString()
   localName?: string;
 
   @IsOptional()
   @IsInt()
   generationIndex?: number;
-
-  @IsOptional()
-  @IsString()
-  branchRole?: string;
 
   @IsOptional()
   @IsInt()

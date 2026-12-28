@@ -16,11 +16,15 @@ import {
   ApprovalActionType,
   VerificationStatus,
 } from '@/generated/prisma/client';
+import {
+  CreateApprovalRequestDto,
+  ReviewApprovalRequestDto,
+  UpdateApprovalRequestDto,
+} from '@/approvals/dto/approval.dto';
 import { RbacService } from '@/rbac/rbac.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { MembershipsService } from '@/memberships/memberships.service';
 import { createPaginatedData, type PaginationParams } from '@/common/utils/pagination.util';
-import { CreateApprovalRequestDto, ReviewApprovalRequestDto } from '@/approvals/dto/approval.dto';
 
 @Injectable()
 export class ApprovalsService {
@@ -62,7 +66,6 @@ export class ApprovalsService {
       id: string;
       entityType: string;
       requesterId: string;
-      branchId: null | string;
       entityId: null | string;
       genealogyId: null | string;
       actionType: ApprovalActionType;
@@ -85,15 +88,24 @@ export class ApprovalsService {
             biography: typeof data.biography === 'string' ? data.biography : null,
             birthYear: typeof data.birthYear === 'number' ? data.birthYear : null,
             deathYear: typeof data.deathYear === 'number' ? data.deathYear : null,
+            birthPlace: typeof data.birthPlace === 'string' ? data.birthPlace : null,
             commonName: typeof data.commonName === 'string' ? data.commonName : null,
             occupation: typeof data.occupation === 'string' ? data.occupation : null,
+            burialPlace: typeof data.burialPlace === 'string' ? data.burialPlace : null,
+            courtesyName: typeof data.courtesyName === 'string' ? data.courtesyName : null,
             fullName:
               typeof data.fullName === 'string' && data.fullName.trim()
                 ? data.fullName.trim()
                 : 'Chưa rõ tên',
             gender:
-              typeof data.gender === 'string'
+              typeof data.gender === 'string' &&
+              ['MALE', 'FEMALE', 'OTHER', 'UNKNOWN'].includes(data.gender)
                 ? (data.gender as 'MALE' | 'OTHER' | 'FEMALE' | 'UNKNOWN')
+                : 'UNKNOWN',
+            livingStatus:
+              typeof data.livingStatus === 'string' &&
+              ['ALIVE', 'DECEASED', 'UNKNOWN'].includes(data.livingStatus)
+                ? (data.livingStatus as 'ALIVE' | 'UNKNOWN' | 'DECEASED')
                 : 'UNKNOWN',
           },
         });
@@ -105,9 +117,12 @@ export class ApprovalsService {
             },
             create: {
               personId: created.id,
-              branchId: req.branchId,
               genealogyId: req.genealogyId,
               verificationStatus: VerificationStatus.CONFIRMED,
+              generationIndex:
+                typeof data.generationIndex === 'number' ? data.generationIndex : null,
+              birthOrderInFamily:
+                typeof data.birthOrderInFamily === 'number' ? data.birthOrderInFamily : null,
             },
           });
         }
@@ -125,7 +140,9 @@ export class ApprovalsService {
           }
         }
         const updateFields: Prisma.PersonUpdateInput = {};
-        if (typeof data.fullName === 'string') updateFields.fullName = data.fullName;
+        if (typeof data.fullName === 'string' && data.fullName.trim()) {
+          updateFields.fullName = data.fullName.trim();
+        }
         if (typeof data.commonName === 'string') updateFields.commonName = data.commonName;
         if (typeof data.courtesyName === 'string') updateFields.courtesyName = data.courtesyName;
         if (typeof data.biography === 'string') updateFields.biography = data.biography;
@@ -134,6 +151,9 @@ export class ApprovalsService {
         if (typeof data.burialPlace === 'string') updateFields.burialPlace = data.burialPlace;
         if (typeof data.occupation === 'string') updateFields.occupation = data.occupation;
         if (typeof data.notes === 'string') updateFields.notes = data.notes;
+        if (typeof data.historicalNotes === 'string') {
+          updateFields.historicalNotes = data.historicalNotes;
+        }
         if (typeof data.birthYear === 'number') updateFields.birthYear = data.birthYear;
         if (typeof data.birthMonth === 'number') updateFields.birthMonth = data.birthMonth;
         if (typeof data.birthDay === 'number') updateFields.birthDay = data.birthDay;
@@ -152,19 +172,19 @@ export class ApprovalsService {
         ) {
           updateFields.livingStatus = data.livingStatus as 'ALIVE' | 'UNKNOWN' | 'DECEASED';
         }
-        await tx.person.update({ data: updateFields, where: { id: req.entityId } });
+        if (Object.keys(updateFields).length > 0) {
+          await tx.person.update({ data: updateFields, where: { id: req.entityId } });
+        }
         if (
           req.genealogyId &&
-          (typeof data.branchId === 'string' ||
-            typeof data.generationIndex === 'number' ||
-            typeof data.birthOrderInFamily === 'number')
+          (typeof data.generationIndex === 'number' ||
+            typeof data.birthOrderInFamily === 'number' ||
+            typeof data.localName === 'string')
         ) {
           await tx.genealogyPerson.updateMany({
             where: { deletedAt: null, personId: req.entityId, genealogyId: req.genealogyId },
             data: {
-              ...(typeof data.branchId === 'string' && data.branchId
-                ? { branchId: data.branchId }
-                : {}),
+              ...(typeof data.localName === 'string' ? { localName: data.localName } : {}),
               ...(typeof data.generationIndex === 'number'
                 ? { generationIndex: data.generationIndex }
                 : {}),
@@ -213,7 +233,6 @@ export class ApprovalsService {
         where: { genealogyId_personId: { personId, genealogyId: req.genealogyId } },
         update: {
           deletedAt: null,
-          ...(typeof data.branchId === 'string' ? { branchId: data.branchId } : {}),
           ...(typeof data.generationIndex === 'number'
             ? { generationIndex: data.generationIndex }
             : {}),
@@ -225,7 +244,6 @@ export class ApprovalsService {
           personId,
           genealogyId: req.genealogyId,
           verificationStatus: VerificationStatus.CONFIRMED,
-          branchId: typeof data.branchId === 'string' ? data.branchId : (req.branchId ?? null),
           generationIndex: typeof data.generationIndex === 'number' ? data.generationIndex : null,
           birthOrderInFamily:
             typeof data.birthOrderInFamily === 'number' ? data.birthOrderInFamily : null,
@@ -254,7 +272,7 @@ export class ApprovalsService {
 
       if (req.actionType === ApprovalActionType.UPDATE && req.entityId) {
         const target = await tx.parentChildRelationship.findFirst({
-          select: { id: true, parentId: true },
+          select: { id: true, childId: true, parentId: true },
           where: { deletedAt: null, id: req.entityId, genealogyId: req.genealogyId },
         });
         if (!target) {
@@ -262,7 +280,7 @@ export class ApprovalsService {
             'Parent-child relationship does not belong to this genealogy',
           );
         }
-        if (typeof data.marriageId === 'string') {
+        if (typeof data.marriageId === 'string' && data.marriageId) {
           const m = await tx.marriage.findFirst({
             where: { deletedAt: null, id: data.marriageId, genealogyId: req.genealogyId },
           });
@@ -270,51 +288,129 @@ export class ApprovalsService {
             throw new BadRequestException('Marriage does not belong to the specified parent');
           }
         }
+        const updateData: Prisma.ParentChildRelationshipUpdateInput = {
+          approvedAt: new Date(),
+          approvedBy: { connect: { id: reviewerId } },
+          ...(typeof data.birthOrder === 'number' ? { birthOrder: data.birthOrder } : {}),
+          ...(typeof data.notes === 'string' ? { notes: data.notes } : {}),
+          ...(typeof data.source === 'string' ? { source: data.source } : {}),
+          ...(typeof data.relationType === 'string'
+            ? { relationType: data.relationType as ParentChildType }
+            : {}),
+        };
+        if (data.marriageId === null || data.marriageId === '') {
+          updateData.marriage = { disconnect: true };
+        } else if (typeof data.marriageId === 'string') {
+          updateData.marriage = { connect: { id: data.marriageId } };
+        }
         await tx.parentChildRelationship.update({
+          data: updateData,
           where: { id: req.entityId },
-          data: {
-            approvedAt: new Date(),
-            approvedById: reviewerId,
-            ...(typeof data.birthOrder === 'number' ? { birthOrder: data.birthOrder } : {}),
-            ...(typeof data.marriageId === 'string' ? { marriageId: data.marriageId } : {}),
-          },
         });
         return req.entityId;
       }
 
       if (
         req.actionType === ApprovalActionType.CREATE &&
-        typeof data.parentId === 'string' &&
-        typeof data.childId === 'string'
+        ((typeof data.parentId === 'string' && typeof data.childId === 'string') ||
+          (typeof data.newPersonName === 'string' &&
+            data.newPersonName.trim() &&
+            (typeof data.parentId === 'string' || typeof data.childId === 'string')))
       ) {
-        if (data.parentId === data.childId) {
-          throw new BadRequestException('A person cannot be their own parent');
+        let parentId = typeof data.parentId === 'string' ? data.parentId : '';
+        let childId = typeof data.childId === 'string' ? data.childId : '';
+
+        if (!childId && parentId && typeof data.newPersonName === 'string') {
+          const parentProfile = await tx.genealogyPerson.findFirst({
+            where: { deletedAt: null, personId: parentId, genealogyId: req.genealogyId },
+          });
+          const createdChild = await tx.person.create({
+            data: {
+              fullName: data.newPersonName.trim(),
+              verificationStatus: VerificationStatus.CONFIRMED,
+              birthYear: typeof data.newPersonBirthYear === 'number' ? data.newPersonBirthYear : null,
+              gender:
+                typeof data.newPersonGender === 'string' &&
+                ['MALE', 'FEMALE', 'OTHER', 'UNKNOWN'].includes(data.newPersonGender)
+                  ? (data.newPersonGender as 'MALE' | 'OTHER' | 'FEMALE' | 'UNKNOWN')
+                  : 'UNKNOWN',
+            },
+          });
+          await tx.genealogyPerson.create({
+            data: {
+              isPrimaryAncestor: false,
+              personId: createdChild.id,
+              genealogyId: req.genealogyId,
+              verificationStatus: VerificationStatus.CONFIRMED,
+              isPatrilineal: parentProfile?.isPatrilineal ?? true,
+              birthOrderInFamily: typeof data.birthOrder === 'number' ? data.birthOrder : null,
+              generationIndex:
+                parentProfile?.generationIndex != null ? parentProfile.generationIndex + 1 : null,
+            },
+          });
+          childId = createdChild.id;
+        } else if (!parentId && childId && typeof data.newPersonName === 'string') {
+          const childProfile = await tx.genealogyPerson.findFirst({
+            where: { deletedAt: null, personId: childId, genealogyId: req.genealogyId },
+          });
+          const createdParent = await tx.person.create({
+            data: {
+              fullName: data.newPersonName.trim(),
+              verificationStatus: VerificationStatus.CONFIRMED,
+              birthYear: typeof data.newPersonBirthYear === 'number' ? data.newPersonBirthYear : null,
+              gender:
+                typeof data.newPersonGender === 'string' &&
+                ['MALE', 'FEMALE', 'OTHER', 'UNKNOWN'].includes(data.newPersonGender)
+                  ? (data.newPersonGender as 'MALE' | 'OTHER' | 'FEMALE' | 'UNKNOWN')
+                  : 'UNKNOWN',
+            },
+          });
+          await tx.genealogyPerson.create({
+            data: {
+              isPatrilineal: true,
+              isPrimaryAncestor: false,
+              personId: createdParent.id,
+              genealogyId: req.genealogyId,
+              verificationStatus: VerificationStatus.CONFIRMED,
+              generationIndex:
+                childProfile?.generationIndex != null
+                  ? Math.max(1, childProfile.generationIndex - 1)
+                  : null,
+            },
+          });
+          parentId = createdParent.id;
+        } else {
+          if (parentId === childId) {
+            throw new BadRequestException('A person cannot be their own parent');
+          }
+          const gpCount = await tx.genealogyPerson.count({
+            where: {
+              deletedAt: null,
+              genealogyId: req.genealogyId,
+              personId: { in: [parentId, childId] },
+            },
+          });
+          if (gpCount < 2) {
+            throw new BadRequestException('Both parent and child must belong to this genealogy');
+          }
+          const hasCycle = await this.wouldCreateParentChildCycle(
+            tx,
+            req.genealogyId,
+            parentId,
+            childId,
+          );
+          if (hasCycle) {
+            throw new BadRequestException('Approved relationship would create a cycle');
+          }
         }
-        const gpCount = await tx.genealogyPerson.count({
-          where: {
-            deletedAt: null,
-            genealogyId: req.genealogyId,
-            personId: { in: [data.parentId, data.childId] },
-          },
-        });
-        if (gpCount < 2) {
-          throw new BadRequestException('Both parent and child must belong to this genealogy');
-        }
-        const hasCycle = await this.wouldCreateParentChildCycle(
-          tx,
-          req.genealogyId,
-          data.parentId,
-          data.childId,
-        );
-        if (hasCycle) {
-          throw new BadRequestException('Approved relationship would create a cycle');
-        }
-        const marriageId = typeof data.marriageId === 'string' ? data.marriageId : null;
+
+        const marriageId =
+          typeof data.marriageId === 'string' && data.marriageId ? data.marriageId : null;
         if (marriageId) {
           const m = await tx.marriage.findFirst({
             where: { id: marriageId, deletedAt: null, genealogyId: req.genealogyId },
           });
-          if (!m || (m.personAId !== data.parentId && m.personBId !== data.parentId)) {
+          if (!m || (m.personAId !== parentId && m.personBId !== parentId)) {
             throw new BadRequestException('Marriage does not belong to the specified parent');
           }
         }
@@ -325,11 +421,11 @@ export class ApprovalsService {
 
         const created = await tx.parentChildRelationship.create({
           data: {
+            childId,
+            parentId,
             marriageId,
             relationType,
-            childId: data.childId,
             approvedAt: new Date(),
-            parentId: data.parentId,
             approvedById: reviewerId,
             createdById: req.requesterId,
             genealogyId: req.genealogyId,
@@ -358,34 +454,95 @@ export class ApprovalsService {
         });
         return req.entityId;
       }
-      if (
-        req.actionType === ApprovalActionType.CREATE &&
-        typeof data.personAId === 'string' &&
-        typeof data.personBId === 'string'
-      ) {
-        if (data.personAId === data.personBId) {
-          throw new BadRequestException('A person cannot marry themselves');
-        }
-        const gpCount = await tx.genealogyPerson.count({
-          where: {
-            deletedAt: null,
-            genealogyId: req.genealogyId,
-            personId: { in: [data.personAId, data.personBId] },
-          },
+      if (req.actionType === ApprovalActionType.UPDATE && req.entityId) {
+        const target = await tx.marriage.findFirst({
+          select: { id: true },
+          where: { deletedAt: null, id: req.entityId, genealogyId: req.genealogyId },
         });
-        if (gpCount < 2) {
-          throw new BadRequestException('Both spouses must belong to this genealogy');
+        if (!target) {
+          throw new ForbiddenException('Marriage does not belong to this genealogy');
         }
-        const created = await tx.marriage.create({
+        await tx.marriage.update({
+          where: { id: req.entityId },
           data: {
             approvedAt: new Date(),
             approvedById: reviewerId,
+            ...(typeof data.status === 'string' ? { status: data.status as MarriageStatus } : {}),
+            ...(typeof data.startYear === 'number' ? { startYear: data.startYear } : {}),
+            ...(typeof data.endYear === 'number' ? { endYear: data.endYear } : {}),
+            ...(typeof data.marriageOrderA === 'number'
+              ? { marriageOrderA: data.marriageOrderA }
+              : {}),
+            ...(typeof data.marriageOrderB === 'number'
+              ? { marriageOrderB: data.marriageOrderB }
+              : {}),
+            ...(typeof data.notes === 'string' ? { notes: data.notes } : {}),
+            ...(typeof data.source === 'string' ? { source: data.source } : {}),
+          },
+        });
+        return req.entityId;
+      }
+      if (
+        req.actionType === ApprovalActionType.CREATE &&
+        typeof data.personAId === 'string' &&
+        (typeof data.personBId === 'string' ||
+          (typeof data.spouseName === 'string' && data.spouseName.trim()))
+      ) {
+        let personBId = typeof data.personBId === 'string' ? data.personBId : '';
+        if (!personBId && typeof data.spouseName === 'string') {
+          const anchorA = await tx.genealogyPerson.findFirst({
+            where: { deletedAt: null, personId: data.personAId, genealogyId: req.genealogyId },
+          });
+          const createdSpouse = await tx.person.create({
+            data: {
+              fullName: data.spouseName.trim(),
+              verificationStatus: VerificationStatus.CONFIRMED,
+              birthYear: typeof data.spouseBirthYear === 'number' ? data.spouseBirthYear : null,
+              gender:
+                typeof data.spouseGender === 'string' &&
+                ['MALE', 'FEMALE', 'OTHER', 'UNKNOWN'].includes(data.spouseGender)
+                  ? (data.spouseGender as 'MALE' | 'OTHER' | 'FEMALE' | 'UNKNOWN')
+                  : 'UNKNOWN',
+            },
+          });
+          await tx.genealogyPerson.create({
+            data: {
+              isPatrilineal: false,
+              isPrimaryAncestor: false,
+              personId: createdSpouse.id,
+              genealogyId: req.genealogyId,
+              verificationStatus: VerificationStatus.CONFIRMED,
+              generationIndex: anchorA?.generationIndex ?? null,
+            },
+          });
+          personBId = createdSpouse.id;
+        } else {
+          if (data.personAId === personBId) {
+            throw new BadRequestException('A person cannot marry themselves');
+          }
+          const gpCount = await tx.genealogyPerson.count({
+            where: {
+              deletedAt: null,
+              genealogyId: req.genealogyId,
+              personId: { in: [data.personAId, personBId] },
+            },
+          });
+          if (gpCount < 2) {
+            throw new BadRequestException('Both spouses must belong to this genealogy');
+          }
+        }
+        const created = await tx.marriage.create({
+          data: {
+            personBId,
+            approvedAt: new Date(),
+            approvedById: reviewerId,
             personAId: data.personAId,
-            personBId: data.personBId,
             createdById: req.requesterId,
             genealogyId: req.genealogyId,
             verificationStatus: VerificationStatus.CONFIRMED,
             notes: typeof data.notes === 'string' ? data.notes : null,
+            source: typeof data.source === 'string' ? data.source : null,
+            endYear: typeof data.endYear === 'number' ? data.endYear : null,
             startYear: typeof data.startYear === 'number' ? data.startYear : null,
             marriageOrderA: typeof data.marriageOrderA === 'number' ? data.marriageOrderA : null,
             marriageOrderB: typeof data.marriageOrderB === 'number' ? data.marriageOrderB : null,
@@ -439,55 +596,6 @@ export class ApprovalsService {
       }
     }
 
-    if (req.entityType === 'Branch' && req.genealogyId) {
-      if (req.actionType === ApprovalActionType.DELETE && req.entityId) {
-        const target = await tx.branch.findFirst({
-          select: { id: true },
-          where: { deletedAt: null, id: req.entityId, genealogyId: req.genealogyId },
-        });
-        if (!target) {
-          throw new ForbiddenException('Branch does not belong to this genealogy');
-        }
-        await tx.branch.update({
-          where: { id: req.entityId },
-          data: { deletedAt: new Date() },
-        });
-        return req.entityId;
-      }
-      if (req.actionType === ApprovalActionType.CREATE && typeof data.name === 'string') {
-        const created = await tx.branch.create({
-          data: {
-            name: data.name,
-            genealogyId: req.genealogyId,
-            code: typeof data.code === 'string' ? data.code : null,
-            description: typeof data.description === 'string' ? data.description : null,
-            parentBranchId: typeof data.parentBranchId === 'string' ? data.parentBranchId : null,
-          },
-        });
-        return created.id;
-      }
-      if (req.actionType === ApprovalActionType.UPDATE && req.entityId) {
-        const target = await tx.branch.findFirst({
-          select: { id: true },
-          where: { deletedAt: null, id: req.entityId, genealogyId: req.genealogyId },
-        });
-        if (!target) {
-          throw new ForbiddenException('Branch does not belong to this genealogy');
-        }
-        await tx.branch.update({
-          where: { id: req.entityId },
-          data: {
-            ...(typeof data.name === 'string' && data.name.trim()
-              ? { name: data.name.trim() }
-              : {}),
-            ...(typeof data.code === 'string' ? { code: data.code || null } : {}),
-            ...(typeof data.description === 'string' ? { description: data.description } : {}),
-          },
-        });
-        return req.entityId;
-      }
-    }
-
     return req.entityId;
   }
 
@@ -509,33 +617,11 @@ export class ApprovalsService {
       );
     }
 
-    let resolvedBranchId = dto.branchId ?? null;
-    if (resolvedBranchId) {
-      const branch = await this.prisma.branch.findFirst({
-        select: { id: true },
-        where: { deletedAt: null, id: resolvedBranchId, genealogyId: dto.genealogyId },
-      });
-      if (!branch) {
-        throw new BadRequestException('Specified branch does not belong to this genealogy');
-      }
-    } else if (
-      dto.entityType === 'Person' &&
-      dto.entityId &&
-      typeof this.prisma.genealogyPerson?.findFirst === 'function'
-    ) {
-      const gp = await this.prisma.genealogyPerson.findFirst({
-        select: { branchId: true },
-        where: { deletedAt: null, personId: dto.entityId, genealogyId: dto.genealogyId },
-      });
-      resolvedBranchId = gp?.branchId ?? null;
-    }
-
     return this.prisma.$transaction(async (tx) => {
       const request = await tx.approvalRequest.create({
         data: {
           requesterId: userId,
           actionType: dto.actionType,
-          branchId: resolvedBranchId,
           entityType: dto.entityType,
           reason: dto.reason ?? null,
           entityId: dto.entityId ?? null,
@@ -558,20 +644,15 @@ export class ApprovalsService {
         },
       });
 
-      // Notify only GENEALOGY_ADMIN and matching BRANCH_ADMIN of THIS genealogy
+      // Notify only ADMIN members of THIS genealogy
       const clanAdminMemberships =
         (await tx.genealogyMembership?.findMany({
           select: { userId: true },
           where: {
             status: 'APPROVED',
             userId: { not: userId },
+            role: MembershipRole.ADMIN,
             genealogyId: dto.genealogyId,
-            OR: [
-              { role: MembershipRole.GENEALOGY_ADMIN },
-              ...(resolvedBranchId
-                ? [{ branchId: resolvedBranchId, role: MembershipRole.BRANCH_ADMIN }]
-                : []),
-            ],
           },
         })) ?? [];
 
@@ -594,23 +675,13 @@ export class ApprovalsService {
   }
 
   private canActorReviewRequest(
-    managedScopes: Array<{ genealogyId: string; role: MembershipRole; branchId: null | string }>,
-    req: { entityType: string; branchId: null | string; genealogyId: null | string },
+    managedScopes: Array<{ genealogyId: string; role: MembershipRole }>,
+    req: { genealogyId: null | string },
   ): boolean {
     if (!req.genealogyId) return false;
-    for (const s of managedScopes) {
-      if (s.genealogyId !== req.genealogyId) continue;
-      if (s.role === MembershipRole.GENEALOGY_ADMIN) return true;
-      if (
-        s.role === MembershipRole.BRANCH_ADMIN &&
-        s.branchId &&
-        req.entityType !== 'Branch' &&
-        req.branchId === s.branchId
-      ) {
-        return true;
-      }
-    }
-    return false;
+    return managedScopes.some(
+      (s) => s.genealogyId === req.genealogyId && s.role === MembershipRole.ADMIN,
+    );
   }
 
   async list(
@@ -622,26 +693,26 @@ export class ApprovalsService {
       ? await this.membershipsService.getManagedGenealogyScopes(userId)
       : [];
 
+    const managedGenealogyIds = managedScopes.map((s) => s.genealogyId);
+    const isRegularUser = managedGenealogyIds.length === 0;
+
+    if (
+      filters.genealogyId &&
+      !isRegularUser &&
+      this.membershipsService &&
+      !managedGenealogyIds.includes(filters.genealogyId)
+    ) {
+      throw new ForbiddenException('Bạn không có quyền xem đề xuất của gia phả này');
+    }
+
     const andClauses: Prisma.ApprovalRequestWhereInput[] = [];
     if (filters.status) andClauses.push({ status: filters.status });
     if (filters.genealogyId) andClauses.push({ genealogyId: filters.genealogyId });
 
-    if (filters.mineOnly || managedScopes.length === 0) {
+    if (filters.mineOnly || isRegularUser) {
       andClauses.push({ requesterId: userId });
-    } else {
-      const scopeOrClauses: Prisma.ApprovalRequestWhereInput[] = [{ requesterId: userId }];
-      for (const s of managedScopes) {
-        if (s.role === MembershipRole.GENEALOGY_ADMIN) {
-          scopeOrClauses.push({ genealogyId: s.genealogyId });
-        } else if (s.role === MembershipRole.BRANCH_ADMIN && s.branchId) {
-          scopeOrClauses.push({
-            branchId: s.branchId,
-            genealogyId: s.genealogyId,
-            entityType: { not: 'Branch' },
-          });
-        }
-      }
-      andClauses.push({ OR: scopeOrClauses });
+    } else if (managedGenealogyIds.length > 0 && !filters.genealogyId) {
+      andClauses.push({ genealogyId: { in: managedGenealogyIds } });
     }
 
     const where: Prisma.ApprovalRequestWhereInput =
@@ -655,8 +726,7 @@ export class ApprovalsService {
         orderBy: { createdAt: 'desc' },
         include: {
           history: { orderBy: { createdAt: 'asc' } },
-          branch: { select: { id: true, code: true, name: true } },
-          genealogy: { select: { id: true, name: true, slug: true } },
+          genealogy: { select: { id: true, name: true } },
           reviewer: { select: { id: true, email: true, fullName: true, username: true } },
           requester: { select: { id: true, email: true, fullName: true, username: true } },
         },
@@ -676,6 +746,53 @@ export class ApprovalsService {
     return createPaginatedData(enrichedItems, total, pagination.page, pagination.limit);
   }
 
+  async update(userId: string, requestId: string, dto: UpdateApprovalRequestDto) {
+    const existing = await this.prisma.approvalRequest.findUnique({ where: { id: requestId } });
+    if (!existing) throw new NotFoundException('Không tìm thấy đề xuất');
+    if (existing.requesterId !== userId) {
+      throw new ForbiddenException('Bạn chỉ có thể chỉnh sửa đề xuất của chính mình');
+    }
+    if (existing.status !== ApprovalStatus.PENDING) {
+      throw new BadRequestException('Chỉ có thể chỉnh sửa đề xuất đang chờ duyệt');
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.approvalRequest.update({
+        where: { id: requestId },
+        data: {
+          ...(dto.reason !== undefined ? { reason: dto.reason.trim() || null } : {}),
+          ...(dto.proposedData !== undefined
+            ? { proposedData: dto.proposedData as Prisma.InputJsonValue }
+            : {}),
+        },
+      });
+      await tx.approvalHistory.create({
+        data: {
+          requestId,
+          actorId: userId,
+          toStatus: existing.status,
+          fromStatus: existing.status,
+          note: dto.reason?.trim() || 'Người đề xuất đã cập nhật nội dung',
+        },
+      });
+      return updated;
+    });
+  }
+
+  async remove(userId: string, requestId: string) {
+    const existing = await this.prisma.approvalRequest.findUnique({ where: { id: requestId } });
+    if (!existing) throw new NotFoundException('Không tìm thấy đề xuất');
+    if (existing.requesterId !== userId) {
+      throw new ForbiddenException('Bạn chỉ có thể xóa đề xuất của chính mình');
+    }
+    if (existing.status !== ApprovalStatus.PENDING) {
+      throw new BadRequestException('Chỉ có thể xóa đề xuất đang chờ duyệt');
+    }
+
+    await this.prisma.approvalRequest.delete({ where: { id: requestId } });
+    return { deleted: true, id: requestId };
+  }
+
   async review(
     userId: string,
     requestId: string,
@@ -689,17 +806,9 @@ export class ApprovalsService {
     }
     if (this.membershipsService) {
       if (!existing.genealogyId) {
-        throw new ForbiddenException('Yêu cầu không gắn với dòng họ hợp lệ');
+        throw new ForbiddenException('Yêu cầu không gắn với gia phả hợp lệ');
       }
-      if (existing.entityType === 'Branch' || !existing.branchId) {
-        await this.membershipsService.assertCanManageGenealogy(userId, existing.genealogyId);
-      } else {
-        await this.membershipsService.assertCanManageBranch(
-          userId,
-          existing.genealogyId,
-          existing.branchId,
-        );
-      }
+      await this.membershipsService.assertCanManageGenealogy(userId, existing.genealogyId);
     }
 
     return this.prisma.$transaction(async (tx) => {

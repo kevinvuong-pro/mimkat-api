@@ -18,8 +18,6 @@ import {
   MembershipStatus,
   ApprovalActionType,
   VerificationStatus,
-  GenealogyVisibility,
-  KinshipRuleSetScope,
 } from '../src/generated/prisma/client.js';
 
 export const GIAPHA_SEED_IDS = {
@@ -52,7 +50,6 @@ export const GIAPHA_SEED_IDS = {
   album1: '64000000-0000-4000-8000-000000000001',
   album2: '64000000-0000-4000-8000-000000000002',
   bacGai: '30000000-0000-4000-8000-000000000008',
-  bVuNhi: '21000000-0000-4000-8000-000000000005',
   conGai: '30000000-0000-4000-8000-000000000026', // Đời 6
   mChaMe: '40000000-0000-4000-8000-000000000004',
   mToiVo: '40000000-0000-4000-8000-000000000008',
@@ -62,7 +59,6 @@ export const GIAPHA_SEED_IDS = {
   vuToBa: '30000000-0000-4000-8000-000000000042',
   anhTrai: '30000000-0000-4000-8000-000000000019', // Đời 5 (con vợ 1)
   bacTrai: '30000000-0000-4000-8000-000000000007', // Đời 4 (Chi 1)
-  bChiThu: '21000000-0000-4000-8000-000000000002',
   chauNoi: '30000000-0000-4000-8000-000000000027', // Đời 7
   conCoUt: '30000000-0000-4000-8000-000000000016', // Con cô út (bảo toàn dữ liệu hậu duệ con gái trong DB)
   conNuoi: '30000000-0000-4000-8000-000000000023', // Đời 5 (con nuôi)
@@ -72,32 +68,25 @@ export const GIAPHA_SEED_IDS = {
   // Genealogies (100% Patrilineal — Dòng họ nội độc lập)
   gNguyen: '20000000-0000-4000-8000-000000000001',
   // RuleSets
-  rsNorth: '10000000-0000-4000-8000-000000000001',
-  rsSouth: '10000000-0000-4000-8000-000000000003',
   albumVu1: '64000000-0000-4000-8000-000000000003',
   anhHoNoi: '30000000-0000-4000-8000-000000000017', // Đời 5 (con bác trai)
   mChuThim: '40000000-0000-4000-8000-000000000006',
 
   mCoChuRe: '40000000-0000-4000-8000-000000000007',
   vuTruong: '30000000-0000-4000-8000-000000000043', // Đời 2 (Chi 1)
-  bChiThu2A: '21000000-0000-4000-8000-000000000003',
   // Branches — Họ Vũ
-  bVuTruong: '21000000-0000-4000-8000-000000000004',
   emCungCha: '30000000-0000-4000-8000-000000000022', // Đời 5 (con vợ 2 — cùng cha khác mẹ)
   evidence1: '52000000-0000-4000-8000-000000000001',
   mChaVoHai: '40000000-0000-4000-8000-000000000005',
   mOngBaNoi: '40000000-0000-4000-8000-000000000002',
   mVuTruong: '40000000-0000-4000-8000-000000000010',
   ongChuNoi: '30000000-0000-4000-8000-000000000006',
-
-  rsCentral: '10000000-0000-4000-8000-000000000002',
   timeline1: '60000000-0000-4000-8000-000000000001',
   timeline2: '60000000-0000-4000-8000-000000000002',
   timeline3: '60000000-0000-4000-8000-000000000003',
   anhChuaRo1: '30000000-0000-4000-8000-000000000028', // Đời 6 (thiếu năm sinh/thứ tự sinh)
   anhChuaRo2: '30000000-0000-4000-8000-000000000029',
   // Branches — Họ Nguyễn
-  bChiTruong: '21000000-0000-4000-8000-000000000001',
   eventGioTo: '61000000-0000-4000-8000-000000000001',
   eventHopHo: '61000000-0000-4000-8000-000000000002',
   vuTruongVo: '30000000-0000-4000-8000-000000000044',
@@ -109,7 +98,6 @@ export const GIAPHA_SEED_IDS = {
   approvalHistory2: '50500000-0000-4000-8000-000000000002',
   approvalHistory3: '50500000-0000-4000-8000-000000000003',
   approvalHistory4: '50500000-0000-4000-8000-000000000004',
-  rsNguyenOverride: '10000000-0000-4000-8000-000000000004',
   // Governance & Content
   approvalPendingChiThu: '50000000-0000-4000-8000-000000000001',
   approvalPendingChiTruong: '50000000-0000-4000-8000-000000000002',
@@ -118,141 +106,17 @@ export const GIAPHA_SEED_IDS = {
 export async function seedGiaPha(prisma: PrismaClient): Promise<void> {
   const IDS = GIAPHA_SEED_IDS;
 
-  console.warn('1/8 Khởi tạo bộ quy tắc xưng hô vùng miền (KinshipRuleSets)...');
-  const ruleSets = [
-    {
-      id: IDS.rsNorth,
-      isDefault: true,
-      code: 'vi-north',
-      region: 'Miền Bắc',
-      name: 'Phổ thông Bắc Bộ',
-      scope: KinshipRuleSetScope.NATIONAL_NORTH,
-      description: 'Quy ước xưng hô miền Bắc: bố/mẹ, bác, chú/thím, cô/dượng.',
-    },
-    {
-      isDefault: false,
-      id: IDS.rsCentral,
-      code: 'vi-central',
-      region: 'Miền Trung',
-      name: 'Phổ thông Trung Bộ',
-      scope: KinshipRuleSetScope.NATIONAL_CENTRAL,
-      description: 'Quy ước xưng hô miền Trung: ba/mạ, o (cô ruột bên nội), chú/bác.',
-    },
-    {
-      id: IDS.rsSouth,
-      code: 'vi-south',
-      isDefault: false,
-      region: 'Miền Nam',
-      name: 'Phổ thông Nam Bộ',
-      scope: KinshipRuleSetScope.NATIONAL_SOUTH,
-      description: 'Quy ước xưng hô miền Nam: ba/má, bác/chú/cô/dượng.',
-    },
-  ];
-  for (const rs of ruleSets) {
-    await prisma.kinshipRuleSet.upsert({ create: rs, update: rs, where: { code: rs.code } });
-  }
-
-  const baseRules = [
-    {
-      callSelf: 'con',
-      callTarget: 'bố',
-      ruleKey: 'FATHER',
-      generationDelta: 1,
-      lineageSide: 'DIRECT',
-      reverseCallSelf: 'bố',
-      ruleSetId: IDS.rsNorth,
-      reverseCallTarget: 'con',
-      relationLabel: 'cha (bố)',
-      targetGender: Gender.MALE,
-      reverseRelationLabel: 'con',
-    },
-    {
-      callSelf: 'con',
-      callTarget: 'mẹ',
-      ruleKey: 'MOTHER',
-      generationDelta: 1,
-      relationLabel: 'mẹ',
-      lineageSide: 'DIRECT',
-      reverseCallSelf: 'mẹ',
-      ruleSetId: IDS.rsNorth,
-      reverseCallTarget: 'con',
-      reverseRelationLabel: 'con',
-      targetGender: Gender.FEMALE,
-    },
-    {
-      callSelf: 'cháu',
-      callTarget: 'cô',
-      generationDelta: 1,
-      reverseCallSelf: 'cô',
-      ruleSetId: IDS.rsNorth,
-      lineageSide: 'PATERNAL',
-      reverseCallTarget: 'cháu',
-      targetGender: Gender.FEMALE,
-      reverseRelationLabel: 'cháu',
-      ruleKey: 'PATERNAL_AUNT_SISTER',
-      relationLabel: 'cô ruột bên nội',
-    },
-    {
-      callTarget: 'o',
-      callSelf: 'cháu',
-      generationDelta: 1,
-      reverseCallSelf: 'o',
-      lineageSide: 'PATERNAL',
-      ruleSetId: IDS.rsCentral,
-      reverseCallTarget: 'cháu',
-      targetGender: Gender.FEMALE,
-      reverseRelationLabel: 'cháu',
-      relationLabel: 'o ruột bên nội',
-      ruleKey: 'PATERNAL_AUNT_SISTER',
-    },
-    {
-      callSelf: 'con',
-      callTarget: 'ba',
-      ruleKey: 'FATHER',
-      generationDelta: 1,
-      lineageSide: 'DIRECT',
-      reverseCallSelf: 'ba',
-      ruleSetId: IDS.rsSouth,
-      reverseCallTarget: 'con',
-      relationLabel: 'ba (cha)',
-      targetGender: Gender.MALE,
-      reverseRelationLabel: 'con',
-    },
-    {
-      callSelf: 'con',
-      callTarget: 'má',
-      ruleKey: 'MOTHER',
-      generationDelta: 1,
-      lineageSide: 'DIRECT',
-      reverseCallSelf: 'má',
-      ruleSetId: IDS.rsSouth,
-      relationLabel: 'má (mẹ)',
-      reverseCallTarget: 'con',
-      reverseRelationLabel: 'con',
-      targetGender: Gender.FEMALE,
-    },
-  ];
-  for (const r of baseRules) {
-    await prisma.kinshipRule.upsert({
-      create: r,
-      update: r,
-      where: { ruleSetId_ruleKey: { ruleKey: r.ruleKey, ruleSetId: r.ruleSetId } },
-    });
-  }
-
   console.warn('2/8 Khởi tạo 2 sổ gia phả họ nội độc lập (Họ Nguyễn & Họ Vũ)...');
   const heyAdmin = await prisma.user.findUnique({ where: { email: 'hey.tacuong@gmail.com' } });
   const minhAdmin = await prisma.user.findUnique({ where: { email: 'minh.nguyen@gia-pha.dev' } });
 
   await prisma.genealogy.upsert({
-    where: { slug: 'ho-nguyen-nam-dinh' },
+    where: { id: IDS.gNguyen },
     update: {
       surname: 'Nguyễn',
       originPlace: 'Nam Định',
-      defaultRuleSetId: IDS.rsNorth,
       createdById: heyAdmin?.id ?? null,
       name: 'Gia phả họ Nguyễn (Nam Định)',
-      visibility: GenealogyVisibility.PRIVATE,
       description:
         'Phả hệ dòng họ Nguyễn tại Nam Định trải qua 7 đời họ nội, gồm Chi 1, Chi 2 và Chi 3.',
     },
@@ -260,52 +124,31 @@ export async function seedGiaPha(prisma: PrismaClient): Promise<void> {
       id: IDS.gNguyen,
       surname: 'Nguyễn',
       originPlace: 'Nam Định',
-      slug: 'ho-nguyen-nam-dinh',
-      defaultRuleSetId: IDS.rsNorth,
       createdById: heyAdmin?.id ?? null,
       name: 'Gia phả họ Nguyễn (Nam Định)',
-      visibility: GenealogyVisibility.PRIVATE,
       description:
         'Phả hệ dòng họ Nguyễn tại Nam Định trải qua 7 đời họ nội, gồm Chi 1, Chi 2 và Chi 3.',
     },
   });
 
   await prisma.genealogy.upsert({
-    where: { slug: 'ho-vu-hai-duong' },
+    where: { id: IDS.gVu },
     update: {
       surname: 'Vũ',
       originPlace: 'Hải Dương',
-      defaultRuleSetId: IDS.rsNorth,
       name: 'Gia phả họ Vũ (Hải Dương)',
       createdById: minhAdmin?.id ?? null,
-      visibility: GenealogyVisibility.PRIVATE,
       description:
         'Phả hệ dòng họ Vũ tại Mộ Trạch, Hải Dương gồm Chi 1 và Chi 2 (dùng kiểm thử phân tách quyền giữa các dòng họ).',
     },
     create: {
       id: IDS.gVu,
       surname: 'Vũ',
-      slug: 'ho-vu-hai-duong',
       originPlace: 'Hải Dương',
-      defaultRuleSetId: IDS.rsNorth,
       name: 'Gia phả họ Vũ (Hải Dương)',
       createdById: minhAdmin?.id ?? null,
-      visibility: GenealogyVisibility.PRIVATE,
       description:
         'Phả hệ dòng họ Vũ tại Mộ Trạch, Hải Dương gồm Chi 1 và Chi 2 (dùng kiểm thử phân tách quyền giữa các dòng họ).',
-    },
-  });
-
-  await prisma.kinshipRuleSet.upsert({
-    update: {},
-    where: { code: 'ho-nguyen-nam-dinh-custom' },
-    create: {
-      genealogyId: IDS.gNguyen,
-      id: IDS.rsNguyenOverride,
-      parentRuleSetId: IDS.rsNorth,
-      code: 'ho-nguyen-nam-dinh-custom',
-      name: 'Quy ước riêng họ Nguyễn (Nam Định)',
-      scope: KinshipRuleSetScope.GENEALOGY_OVERRIDE,
     },
   });
 
@@ -698,58 +541,6 @@ export async function seedGiaPha(prisma: PrismaClient): Promise<void> {
     });
   }
 
-  console.warn('4/8 Khởi tạo hệ thống chi họ & phân nhánh đệ quy...');
-  const branches = [
-    {
-      code: 'CHI-1',
-      name: 'Chi 1',
-      orderIndex: 1,
-      id: IDS.bChiTruong,
-      genealogyId: IDS.gNguyen,
-      headPersonId: IDS.bacTrai,
-      description: 'Nhánh trưởng dòng họ Nguyễn (hậu duệ bác Nguyễn Văn Trưởng).',
-    },
-    {
-      code: 'CHI-2',
-      name: 'Chi 2',
-      orderIndex: 2,
-      id: IDS.bChiThu,
-      headPersonId: IDS.cha,
-      genealogyId: IDS.gNguyen,
-      description: 'Nhánh thứ dòng họ Nguyễn (gia đình ông Nguyễn Văn Minh và chú út).',
-    },
-    {
-      code: 'CHI-3',
-      name: 'Chi 3',
-      orderIndex: 3,
-      id: IDS.bChiThu2A,
-      headPersonId: IDS.chuUt,
-      genealogyId: IDS.gNguyen,
-      description: 'Chi 3 — nhánh con cháu chú Nguyễn Văn Dũng.',
-    },
-    {
-      code: 'VU-1',
-      orderIndex: 1,
-      id: IDS.bVuTruong,
-      name: 'Chi 1 Họ Vũ',
-      genealogyId: IDS.gVu,
-      headPersonId: IDS.vuTruong,
-      description: 'Chi trưởng họ Vũ tại Hải Dương.',
-    },
-    {
-      code: 'VU-2',
-      orderIndex: 2,
-      id: IDS.bVuNhi,
-      name: 'Chi 2 Họ Vũ',
-      genealogyId: IDS.gVu,
-      headPersonId: IDS.vuNhi,
-      description: 'Chi nhì họ Vũ tại Hải Dương.',
-    },
-  ];
-  for (const b of branches) {
-    await prisma.branch.upsert({ create: b, update: b, where: { id: b.id } });
-  }
-
   console.warn('5/8 Ghi danh thành viên vào từng sổ gia phả & chi họ...');
   const gpLinks = [
     // --- Họ Nguyễn ---
@@ -757,43 +548,36 @@ export async function seedGiaPha(prisma: PrismaClient): Promise<void> {
       generationIndex: 1,
       personId: IDS.kyOng,
       birthOrderInFamily: 1,
-      branchRole: 'Thủy tổ',
       isPrimaryAncestor: true,
-      branchId: IDS.bChiTruong,
       genealogyId: IDS.gNguyen,
     },
     {
       generationIndex: 2,
       personId: IDS.cuOng,
       birthOrderInFamily: 1,
-      branchId: IDS.bChiTruong,
       genealogyId: IDS.gNguyen,
     },
     {
       generationIndex: 2,
       personId: IDS.cuBa,
       isPatrilineal: false,
-      branchId: IDS.bChiTruong,
       genealogyId: IDS.gNguyen,
     },
     {
       generationIndex: 3,
       personId: IDS.ongNoi,
       birthOrderInFamily: 1,
-      branchId: IDS.bChiTruong,
       genealogyId: IDS.gNguyen,
     },
     {
       generationIndex: 3,
       personId: IDS.baNoi,
       isPatrilineal: false,
-      branchId: IDS.bChiTruong,
       genealogyId: IDS.gNguyen,
     },
     {
       generationIndex: 3,
       birthOrderInFamily: 2,
-      branchId: IDS.bChiThu,
       personId: IDS.ongChuNoi,
       genealogyId: IDS.gNguyen,
     },
@@ -801,73 +585,60 @@ export async function seedGiaPha(prisma: PrismaClient): Promise<void> {
       generationIndex: 4,
       birthOrderInFamily: 1,
       personId: IDS.bacTrai,
-      branchId: IDS.bChiTruong,
-      branchRole: 'Trưởng chi',
       genealogyId: IDS.gNguyen,
     },
     {
       generationIndex: 4,
       isPatrilineal: false,
       personId: IDS.bacGai,
-      branchId: IDS.bChiTruong,
       genealogyId: IDS.gNguyen,
     },
     {
       personId: IDS.cha,
       generationIndex: 4,
       birthOrderInFamily: 2,
-      branchId: IDS.bChiThu,
       genealogyId: IDS.gNguyen,
-      branchRole: 'Trưởng chi thứ',
     },
     {
       personId: IDS.me,
       generationIndex: 4,
       isPatrilineal: false,
-      branchId: IDS.bChiThu,
       genealogyId: IDS.gNguyen,
     },
     {
       generationIndex: 4,
       personId: IDS.voHai,
       isPatrilineal: false,
-      branchId: IDS.bChiThu,
       genealogyId: IDS.gNguyen,
     },
     {
       generationIndex: 4,
       personId: IDS.chuUt,
       birthOrderInFamily: 3,
-      branchId: IDS.bChiThu2A,
       genealogyId: IDS.gNguyen,
-      branchRole: 'Trưởng phân nhánh 2A',
     },
     {
       generationIndex: 4,
       isPatrilineal: false,
       personId: IDS.thimUt,
-      branchId: IDS.bChiThu2A,
       genealogyId: IDS.gNguyen,
     },
     {
       generationIndex: 4,
       personId: IDS.coUt,
       birthOrderInFamily: 4,
-      branchId: IDS.bChiThu,
       genealogyId: IDS.gNguyen,
     },
     {
       generationIndex: 4,
       personId: IDS.chuRe,
       isPatrilineal: false,
-      branchId: IDS.bChiThu,
       genealogyId: IDS.gNguyen,
     },
     {
       generationIndex: 5,
       isPatrilineal: false,
       birthOrderInFamily: 1,
-      branchId: IDS.bChiThu,
       personId: IDS.conCoUt,
       genealogyId: IDS.gNguyen,
     },
@@ -875,20 +646,17 @@ export async function seedGiaPha(prisma: PrismaClient): Promise<void> {
       generationIndex: 5,
       birthOrderInFamily: 1,
       personId: IDS.anhHoNoi,
-      branchId: IDS.bChiTruong,
       genealogyId: IDS.gNguyen,
     },
     {
       generationIndex: 5,
       birthOrderInFamily: 1,
       personId: IDS.emHoNoi,
-      branchId: IDS.bChiThu2A,
       genealogyId: IDS.gNguyen,
     },
     {
       generationIndex: 5,
       birthOrderInFamily: 1,
-      branchId: IDS.bChiThu,
       personId: IDS.anhTrai,
       genealogyId: IDS.gNguyen,
     },
@@ -896,27 +664,23 @@ export async function seedGiaPha(prisma: PrismaClient): Promise<void> {
       personId: IDS.toi,
       generationIndex: 5,
       birthOrderInFamily: 2,
-      branchId: IDS.bChiThu,
       genealogyId: IDS.gNguyen,
     },
     {
       generationIndex: 5,
       personId: IDS.emGai,
       birthOrderInFamily: 3,
-      branchId: IDS.bChiThu,
       genealogyId: IDS.gNguyen,
     },
     {
       generationIndex: 5,
       birthOrderInFamily: 4,
-      branchId: IDS.bChiThu,
       personId: IDS.emCungCha,
       genealogyId: IDS.gNguyen,
     },
     {
       generationIndex: 5,
       birthOrderInFamily: 5,
-      branchId: IDS.bChiThu,
       personId: IDS.conNuoi,
       genealogyId: IDS.gNguyen,
     },
@@ -924,13 +688,11 @@ export async function seedGiaPha(prisma: PrismaClient): Promise<void> {
       personId: IDS.vo,
       generationIndex: 5,
       isPatrilineal: false,
-      branchId: IDS.bChiThu,
       genealogyId: IDS.gNguyen,
     },
     {
       generationIndex: 6,
       birthOrderInFamily: 1,
-      branchId: IDS.bChiThu,
       personId: IDS.conTrai,
       genealogyId: IDS.gNguyen,
     },
@@ -938,25 +700,21 @@ export async function seedGiaPha(prisma: PrismaClient): Promise<void> {
       generationIndex: 6,
       personId: IDS.conGai,
       birthOrderInFamily: 2,
-      branchId: IDS.bChiThu,
       genealogyId: IDS.gNguyen,
     },
     {
       generationIndex: 7,
       birthOrderInFamily: 1,
-      branchId: IDS.bChiThu,
       personId: IDS.chauNoi,
       genealogyId: IDS.gNguyen,
     },
     {
       generationIndex: 6,
-      branchId: IDS.bChiTruong,
       genealogyId: IDS.gNguyen,
       personId: IDS.anhChuaRo1,
     },
     {
       generationIndex: 6,
-      branchId: IDS.bChiTruong,
       genealogyId: IDS.gNguyen,
       personId: IDS.anhChuaRo2,
     },
@@ -967,46 +725,37 @@ export async function seedGiaPha(prisma: PrismaClient): Promise<void> {
       personId: IDS.vuTo,
       genealogyId: IDS.gVu,
       birthOrderInFamily: 1,
-      branchId: IDS.bVuTruong,
       isPrimaryAncestor: true,
-      branchRole: 'Thủy tổ chi Đông',
     },
     {
       generationIndex: 1,
       genealogyId: IDS.gVu,
       isPatrilineal: false,
       personId: IDS.vuToBa,
-      branchId: IDS.bVuTruong,
     },
     {
       generationIndex: 2,
       genealogyId: IDS.gVu,
       birthOrderInFamily: 1,
       personId: IDS.vuTruong,
-      branchId: IDS.bVuTruong,
-      branchRole: 'Trưởng chi',
     },
     {
       generationIndex: 2,
       genealogyId: IDS.gVu,
       isPatrilineal: false,
-      branchId: IDS.bVuTruong,
       personId: IDS.vuTruongVo,
     },
     {
       generationIndex: 2,
       personId: IDS.vuNhi,
-      branchId: IDS.bVuNhi,
       genealogyId: IDS.gVu,
       birthOrderInFamily: 2,
-      branchRole: 'Trưởng chi nhì',
     },
     {
       generationIndex: 3,
       genealogyId: IDS.gVu,
       personId: IDS.vuChau,
       birthOrderInFamily: 1,
-      branchId: IDS.bVuTruong,
     },
   ];
 
@@ -1609,30 +1358,26 @@ export async function seedGiaPha(prisma: PrismaClient): Promise<void> {
     reviewNote?: string;
     role: MembershipRole;
     reviewerEmail?: string;
-    branchId: null | string;
     status: MembershipStatus;
   }> = [
     // Họ Nguyễn
     {
-      branchId: null,
       genealogyId: IDS.gNguyen,
+      role: MembershipRole.ADMIN,
       email: 'hey.tacuong@gmail.com',
       status: MembershipStatus.APPROVED,
-      role: MembershipRole.GENEALOGY_ADMIN,
       reviewerEmail: 'hey.tacuong@gmail.com',
       requestNote: 'Trưởng ban biên soạn & Quản trị viên dòng họ Nguyễn (Nam Định).',
     },
     {
-      branchId: IDS.bChiThu,
       genealogyId: IDS.gNguyen,
+      role: MembershipRole.ADMIN,
       email: 'anh.pham@gia-pha.dev',
-      role: MembershipRole.BRANCH_ADMIN,
       status: MembershipStatus.APPROVED,
       reviewerEmail: 'hey.tacuong@gmail.com',
       requestNote: 'Quản trị viên phụ trách Chi 2 họ Nguyễn.',
     },
     {
-      branchId: IDS.bChiThu,
       genealogyId: IDS.gNguyen,
       role: MembershipRole.MEMBER,
       email: 'tacuong.vuong@gmail.com',
@@ -1641,7 +1386,6 @@ export async function seedGiaPha(prisma: PrismaClient): Promise<void> {
       requestNote: 'Thành viên Chi 2 họ Nguyễn xin phép tham gia tra cứu gia phả.',
     },
     {
-      branchId: IDS.bChiTruong,
       genealogyId: IDS.gNguyen,
       email: 'huy.le@gia-pha.dev',
       role: MembershipRole.MEMBER,
@@ -1650,7 +1394,6 @@ export async function seedGiaPha(prisma: PrismaClient): Promise<void> {
       requestNote: 'Con cháu Chi 1 xin gia nhập dòng họ.',
     },
     {
-      branchId: IDS.bChiTruong,
       genealogyId: IDS.gNguyen,
       email: 'duy.do@gia-pha.dev',
       role: MembershipRole.MEMBER,
@@ -1658,7 +1401,6 @@ export async function seedGiaPha(prisma: PrismaClient): Promise<void> {
       requestNote: 'Cháu nội nhánh Chi 1 tại Nam Định, xin phép được duyệt xem cây gia phả.',
     },
     {
-      branchId: IDS.bChiThu,
       genealogyId: IDS.gNguyen,
       role: MembershipRole.MEMBER,
       email: 'ngoc.ho@gia-pha.dev',
@@ -1666,7 +1408,6 @@ export async function seedGiaPha(prisma: PrismaClient): Promise<void> {
       requestNote: 'Xin gia nhập Chi 2 họ Nguyễn để tra cứu thông tin ông bà.',
     },
     {
-      branchId: IDS.bChiTruong,
       genealogyId: IDS.gNguyen,
       role: MembershipRole.MEMBER,
       email: 'khoa.ngo@gia-pha.dev',
@@ -1678,26 +1419,23 @@ export async function seedGiaPha(prisma: PrismaClient): Promise<void> {
 
     // Họ Vũ (dòng họ độc lập thứ 2)
     {
-      branchId: null,
       genealogyId: IDS.gVu,
+      role: MembershipRole.ADMIN,
       email: 'minh.nguyen@gia-pha.dev',
       status: MembershipStatus.APPROVED,
-      role: MembershipRole.GENEALOGY_ADMIN,
       reviewerEmail: 'minh.nguyen@gia-pha.dev',
       requestNote: 'Quản trị viên dòng họ Vũ (Hải Dương).',
     },
     {
       genealogyId: IDS.gVu,
-      branchId: IDS.bVuTruong,
+      role: MembershipRole.ADMIN,
       email: 'linh.tran@gia-pha.dev',
-      role: MembershipRole.BRANCH_ADMIN,
       status: MembershipStatus.APPROVED,
       reviewerEmail: 'minh.nguyen@gia-pha.dev',
       requestNote: 'Quản trị viên Chi 1 họ Vũ.',
     },
     {
       genealogyId: IDS.gVu,
-      branchId: IDS.bVuTruong,
       role: MembershipRole.MEMBER,
       email: 'tuan.hoang@gia-pha.dev',
       status: MembershipStatus.APPROVED,
@@ -1705,7 +1443,6 @@ export async function seedGiaPha(prisma: PrismaClient): Promise<void> {
       requestNote: 'Thành viên Chi 1 họ Vũ tại Hải Dương.',
     },
     {
-      branchId: IDS.bVuNhi,
       genealogyId: IDS.gVu,
       role: MembershipRole.MEMBER,
       email: 'thao.vu@gia-pha.dev',
@@ -1726,7 +1463,6 @@ export async function seedGiaPha(prisma: PrismaClient): Promise<void> {
         reviewedAt,
         role: m.role,
         status: m.status,
-        branchId: m.branchId,
         reviewedById: reviewerId,
         requestNote: m.requestNote,
         reviewNote: m.reviewNote ?? null,
@@ -1736,7 +1472,6 @@ export async function seedGiaPha(prisma: PrismaClient): Promise<void> {
         reviewedAt,
         role: m.role,
         status: m.status,
-        branchId: m.branchId,
         reviewedById: reviewerId,
         genealogyId: m.genealogyId,
         requestNote: m.requestNote,
@@ -1759,14 +1494,12 @@ export async function seedGiaPha(prisma: PrismaClient): Promise<void> {
       where: { id: IDS.approvalPendingChiThu },
       update: {
         entityId: IDS.toi,
-        branchId: IDS.bChiThu,
         requesterId: memberId,
         status: ApprovalStatus.PENDING,
       },
       create: {
         entityId: IDS.toi,
         entityType: 'Person',
-        branchId: IDS.bChiThu,
         requesterId: memberId,
         genealogyId: IDS.gNguyen,
         id: IDS.approvalPendingChiThu,
@@ -1800,14 +1533,12 @@ export async function seedGiaPha(prisma: PrismaClient): Promise<void> {
       await prisma.approvalRequest.upsert({
         where: { id: IDS.approvalPendingChiTruong },
         update: {
-          branchId: IDS.bChiTruong,
           entityId: IDS.anhChuaRo1,
           requesterId: huyMemberId,
           status: ApprovalStatus.PENDING,
         },
         create: {
           entityType: 'Person',
-          branchId: IDS.bChiTruong,
           entityId: IDS.anhChuaRo1,
           genealogyId: IDS.gNguyen,
           requesterId: huyMemberId,
@@ -1846,7 +1577,6 @@ export async function seedGiaPha(prisma: PrismaClient): Promise<void> {
       },
       create: {
         id: IDS.approvalDone,
-        branchId: IDS.bChiThu,
         requesterId: memberId,
         entityType: 'Marriage',
         reviewedAt: new Date(),
@@ -1955,7 +1685,6 @@ export async function seedGiaPha(prisma: PrismaClient): Promise<void> {
       eventMonth: 1,
       isRecurring: true,
       id: IDS.eventHopHo,
-      branchId: IDS.bChiThu,
       genealogyId: IDS.gNguyen,
       calendar: CalendarType.LUNAR,
       type: EventType.CLAN_MEETING,
@@ -1971,7 +1700,6 @@ export async function seedGiaPha(prisma: PrismaClient): Promise<void> {
       id: IDS.eventMungTho,
       location: 'Nam Định',
       personId: IDS.bacTrai,
-      branchId: IDS.bChiTruong,
       genealogyId: IDS.gNguyen,
       calendar: CalendarType.SOLAR,
       createdById: approverId ?? null,
@@ -2013,7 +1741,6 @@ export async function seedGiaPha(prisma: PrismaClient): Promise<void> {
       id: IDS.album1,
       genealogyId: IDS.gNguyen,
       createdById: approverId ?? null,
-      visibility: MediaVisibility.GENEALOGY,
       title: 'Tư liệu Gia phả chữ Hán & Sắc phong số hóa (1920–1960)',
       description: 'Bản chụp sắc phong, hoành phi, câu đối và cuốn phả gốc của dòng họ Nguyễn.',
     },
@@ -2021,7 +1748,6 @@ export async function seedGiaPha(prisma: PrismaClient): Promise<void> {
       id: IDS.album2,
       genealogyId: IDS.gNguyen,
       createdById: approverId ?? null,
-      visibility: MediaVisibility.GENEALOGY,
       title: 'Hình ảnh Đại lễ Giỗ Tổ & Họp họ qua các năm',
       description: 'Lưu giữ tư liệu ảnh sum họp con cháu Chi 1 và Chi 2.',
     },
@@ -2029,7 +1755,6 @@ export async function seedGiaPha(prisma: PrismaClient): Promise<void> {
       id: IDS.albumVu1,
       genealogyId: IDS.gVu,
       createdById: vuApproverId ?? null,
-      visibility: MediaVisibility.GENEALOGY,
       title: 'Tư liệu Từ đường họ Vũ — Hải Dương',
       description: 'Ảnh kiến trúc nhà thờ họ và văn bia dòng họ Vũ.',
     },

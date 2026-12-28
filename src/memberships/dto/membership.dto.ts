@@ -7,10 +7,6 @@ export class RequestMembershipDto {
   genealogyId: string;
 
   @IsOptional()
-  @IsUUID('4')
-  branchId?: string;
-
-  @IsOptional()
   @IsString()
   @MaxLength(500)
   requestNote?: string;
@@ -25,28 +21,16 @@ export class ReviewMembershipDto {
   @IsOptional()
   @IsEnum(MembershipRole)
   role?: MembershipRole;
-
-  @IsOptional()
-  @IsUUID('4')
-  branchId?: string;
 }
 
 export class UpdateMembershipDto {
   @IsOptional()
   @IsEnum(MembershipRole)
   role?: MembershipRole;
-
-  @IsOptional()
-  @IsUUID('4')
-  branchId?: null | string;
 }
 
 export class ListMembershipsQueryDto {
   @IsOptional()
   @IsEnum(MembershipStatus)
   status?: MembershipStatus;
-
-  @IsOptional()
-  @IsUUID('4')
-  branchId?: string;
 }

@@ -1,10 +1,24 @@
-import { Get, Body, Post, Param, Query, Controller, ParseUUIDPipe } from '@nestjs/common';
+import {
+  Get,
+  Body,
+  Post,
+  Param,
+  Patch,
+  Query,
+  Delete,
+  Controller,
+  ParseUUIDPipe,
+} from '@nestjs/common';
 
+import {
+  CreateApprovalRequestDto,
+  ReviewApprovalRequestDto,
+  UpdateApprovalRequestDto,
+} from '@/approvals/dto/approval.dto';
 import { ApprovalStatus } from '@/generated/prisma/client';
 import { ApprovalsService } from '@/approvals/approvals.service';
 import { getPaginationParams } from '@/common/utils/pagination.util';
 import { CurrentUser, type UserPayload, RequirePermission } from '@/common/decorators';
-import { CreateApprovalRequestDto, ReviewApprovalRequestDto } from '@/approvals/dto/approval.dto';
 
 @Controller('approvals')
 export class ApprovalsController {
@@ -31,6 +45,25 @@ export class ApprovalsController {
       genealogyId,
       mineOnly: mineOnly === 'true',
     });
+  }
+
+  @Patch(':id')
+  @RequirePermission('approvals', 'create')
+  update(
+    @CurrentUser() user: UserPayload,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body() dto: UpdateApprovalRequestDto,
+  ) {
+    return this.approvalsService.update(user.id, id, dto);
+  }
+
+  @Delete(':id')
+  @RequirePermission('approvals', 'create')
+  remove(
+    @CurrentUser() user: UserPayload,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ) {
+    return this.approvalsService.remove(user.id, id);
   }
 
   @Post(':id/approve')

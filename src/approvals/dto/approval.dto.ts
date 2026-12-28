@@ -7,10 +7,6 @@ export class CreateApprovalRequestDto {
   @IsUUID()
   genealogyId?: string;
 
-  @IsOptional()
-  @IsUUID()
-  branchId?: string;
-
   @IsString()
   entityType: string;
 
@@ -27,6 +23,16 @@ export class CreateApprovalRequestDto {
 
   @IsObject()
   proposedData: Record<string, unknown>;
+
+  @IsOptional()
+  @IsString()
+  reason?: string;
+}
+
+export class UpdateApprovalRequestDto {
+  @IsOptional()
+  @IsObject()
+  proposedData?: Record<string, unknown>;
 
   @IsOptional()
   @IsString()
