@@ -762,6 +762,15 @@ export class GenealogiesService {
         where,
         skip: pagination.skip,
         take: pagination.limit,
+        include: {
+          childRelationships: {
+            where: { deletedAt: null },
+            select: {
+              relationType: true,
+              parent: { select: { gender: true } },
+            },
+          },
+        },
         orderBy: [{ generationIndex: 'asc' }, { birthOrderInFamily: 'asc' }, { createdAt: 'asc' }],
       }),
       this.prisma.person.count({ where }),
@@ -769,7 +778,27 @@ export class GenealogiesService {
 
     const items = rawItems
       .filter((p) => isVisibilityAllowed(p.privacyLevel, canManage))
-      .map((p) => sanitizeLivingPerson(p, canManage, false));
+      .map(({ childRelationships, ...p }) => {
+        const hasFather = childRelationships.some(
+          (r) =>
+            r.parent.gender === Gender.MALE ||
+            r.relationType === ParentChildType.BIOLOGICAL_FATHER ||
+            r.relationType === ParentChildType.ADOPTIVE_FATHER ||
+            r.relationType === ParentChildType.STEP_FATHER,
+        );
+        const hasMother = childRelationships.some(
+          (r) =>
+            r.parent.gender === Gender.FEMALE ||
+            r.relationType === ParentChildType.BIOLOGICAL_MOTHER ||
+            r.relationType === ParentChildType.ADOPTIVE_MOTHER ||
+            r.relationType === ParentChildType.STEP_MOTHER,
+        );
+        return {
+          ...sanitizeLivingPerson(p, canManage, false),
+          hasFather,
+          hasMother,
+        };
+      });
 
     return createPaginatedData(items, total, pagination.page, pagination.limit);
   }
@@ -1020,9 +1049,9 @@ export class GenealogiesService {
           const otherRelType = inferParentChildType(otherParent.gender);
           const otherExisting = await tx.parentChildRelationship.findFirst({
             where: {
+              childId,
               genealogyId,
               deletedAt: null,
-              childId,
               parentId: otherParent.id,
               relationType: otherRelType,
             },
@@ -1030,15 +1059,15 @@ export class GenealogiesService {
           if (!otherExisting) {
             await tx.parentChildRelationship.create({
               data: {
-                genealogyId,
                 childId,
+                genealogyId,
                 createdById: userId,
                 approvedById: userId,
                 approvedAt: new Date(),
                 parentId: otherParent.id,
                 relationType: otherRelType,
-                marriageId: dto.marriageId ?? null,
                 birthOrder: dto.birthOrder ?? null,
+                marriageId: dto.marriageId ?? null,
                 status: VerificationStatus.CONFIRMED,
               },
             });

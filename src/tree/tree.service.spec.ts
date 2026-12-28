@@ -299,4 +299,95 @@ describe('TreeService (Unified Person Model, Patrilineal Rules, Daughters & Unli
     expect(tree.roots.map((r) => r.personId)).toEqual(['p-root']);
     expect(tree.unlinkedMembers.map((u) => u.personId)).toEqual(['p-orphan']);
   });
+
+  it('promotes a newly added parent above a primary ancestor so spouse and child edges stay connected', async () => {
+    const father = {
+      id: 'p-123',
+      fullName: '123',
+      birthYear: 1840,
+      deathYear: null,
+      avatarUrl: null,
+      commonName: null,
+      generationIndex: 1,
+      gender: Gender.MALE,
+      isPatrilineal: true,
+      livingStatus: 'DECEASED',
+      birthOrderInFamily: null,
+      isPrimaryAncestor: false,
+      privacyLevel: 'GENEALOGY',
+      verificationStatus: 'CONFIRMED',
+    };
+    const wife = {
+      id: 'p-vo-123',
+      birthYear: 1845,
+      deathYear: null,
+      avatarUrl: null,
+      commonName: null,
+      fullName: 'VO 123',
+      generationIndex: 1,
+      isPatrilineal: false,
+      gender: Gender.FEMALE,
+      livingStatus: 'DECEASED',
+      birthOrderInFamily: null,
+      isPrimaryAncestor: false,
+      privacyLevel: 'GENEALOGY',
+      verificationStatus: 'CONFIRMED',
+    };
+    const sonPrimary = {
+      id: 'p-khoi',
+      birthYear: 1865,
+      deathYear: 1938,
+      avatarUrl: null,
+      commonName: null,
+      generationIndex: 1,
+      gender: Gender.MALE,
+      isPatrilineal: true,
+      birthOrderInFamily: 1,
+      isPrimaryAncestor: true,
+      livingStatus: 'DECEASED',
+      privacyLevel: 'GENEALOGY',
+      fullName: 'Nguyễn Công Khởi',
+      verificationStatus: 'CONFIRMED',
+    };
+
+    mockPrisma.person.findMany.mockResolvedValue([father, wife, sonPrimary]);
+    mockPrisma.marriage.findMany.mockResolvedValue([
+      {
+        id: 'm-x',
+        personA: father,
+        personB: wife,
+        marriageOrderA: 1,
+        marriageOrderB: 1,
+        personAId: 'p-123',
+        status: 'CURRENT',
+        personBId: 'p-vo-123',
+      },
+    ]);
+    mockPrisma.parentChildRelationship.findMany.mockResolvedValue([
+      {
+        id: 'pc-1',
+        birthOrder: 1,
+        marriageId: 'm-x',
+        parentId: 'p-123',
+        childId: 'p-khoi',
+        relationType: ParentChildType.BIOLOGICAL_FATHER,
+      },
+      {
+        id: 'pc-2',
+        birthOrder: 1,
+        marriageId: 'm-x',
+        childId: 'p-khoi',
+        parentId: 'p-vo-123',
+        relationType: ParentChildType.BIOLOGICAL_MOTHER,
+      },
+    ]);
+
+    const tree = await service.getTraditionalTree('user-1', 'g1');
+
+    expect(tree.roots.map((r) => r.personId)).toEqual(['p-123']);
+    expect(tree.roots[0].spouses.map((s) => s.personId)).toEqual(['p-vo-123']);
+    expect(tree.roots[0].children.map((c) => c.personId)).toEqual(['p-khoi']);
+    expect(tree.roots[0].children[0].motherName).toBe('VO 123');
+    expect(tree.unlinkedMembers).toEqual([]);
+  });
 });

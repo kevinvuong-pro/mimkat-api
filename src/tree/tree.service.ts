@@ -294,9 +294,14 @@ export class TreeService {
       }
       rootIds = [options.rootPersonId];
     } else {
-      const primary = visiblePersons.filter((p) => p.isPrimaryAncestor).map((p) => p.id);
-      if (primary.length) {
-        rootIds = primary;
+      // Only treat primary ancestors as roots if they have no parent recorded.
+      // When a new parent (e.g. "123") is linked above a primary ancestor,
+      // the true root must be the topmost parent so spouses and edges render accurately.
+      const primaryWithoutParent = visiblePersons
+        .filter((p) => p.isPrimaryAncestor && !hasParentInRawSet.has(p.id))
+        .map((p) => p.id);
+      if (primaryWithoutParent.length) {
+        rootIds = primaryWithoutParent;
       } else {
         const patrilinealRoots = visiblePersons
           .filter((p) => p.isPatrilineal && !hasParentInRawSet.has(p.id))
@@ -310,6 +315,21 @@ export class TreeService {
     const roots = rootIds
       .map((id) => buildNode(id, 0, new Set()))
       .filter((n): n is TraditionalTreeNode => n !== null);
+
+    // Ensure any unplaced patrilineal member who has NO parent but DOES have
+    // a marriage or children (e.g. linked above/beside a primary ancestor) is
+    // promoted to a root so their spouse renders inside their card and children connect.
+    if (!options?.rootPersonId) {
+      for (const p of visiblePersons) {
+        if (placedInTree.has(p.id) || hiddenUnderDaughterLeaf.has(p.id)) continue;
+        if (!p.isPatrilineal || hasParentInRawSet.has(p.id)) continue;
+        const hasMarriage = (marriagesByPerson.get(p.id)?.length ?? 0) > 0;
+        const hasChild = (childrenByParent.get(p.id)?.length ?? 0) > 0;
+        if (!hasMarriage && !hasChild) continue;
+        const extraRoot = buildNode(p.id, 0, new Set());
+        if (extraRoot) roots.push(extraRoot);
+      }
+    }
 
     // Collect members that exist in this genealogy but aren't placed in the tree
     // (excluding descendants intentionally tucked behind daughter leaf nodes).
