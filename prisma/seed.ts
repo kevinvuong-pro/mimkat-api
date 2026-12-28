@@ -192,7 +192,15 @@ const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
   guest: [],
   'system-admin': ['*/*'],
   'chat-observer': ['chat/read', 'notifications/read'],
+  auditor: ['roles/read', 'permissions/read', 'users/read'],
   user: ['notifications/read', 'notifications/manage_devices', 'chat/read', 'chat/send'],
+  'operations-lead': [
+    'roles/read',
+    'users/read',
+    'users/update',
+    'users/deactivate',
+    'users/assign_roles',
+  ],
   'group-host': [
     'chat/read',
     'chat/send',
@@ -200,7 +208,6 @@ const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
     'notifications/read',
     'notifications/manage_devices',
   ],
-  auditor: ['roles/read', 'permissions/read', 'users/read'],
   'notification-broadcaster': [
     'users/read',
     'notifications/read',
@@ -216,13 +223,6 @@ const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
     'chat/moderate',
     'notifications/read',
     'notifications/manage_devices',
-  ],
-  'operations-lead': [
-    'roles/read',
-    'users/read',
-    'users/update',
-    'users/deactivate',
-    'users/assign_roles',
   ],
   admin: [
     'roles/read',
@@ -312,12 +312,12 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
     },
     {
       key: 'u02',
+      roles: ['moderator'],
       username: 'linhtran',
       fullName: 'Trần Khánh Linh',
       phoneNumber: '+84912000102',
       avatar: avatarUrl('linhtran'),
       email: 'linh.tran@mimkat.dev',
-      roles: ['moderator'],
     },
     {
       key: 'u03',
@@ -330,21 +330,21 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
     },
     {
       key: 'u04',
+      roles: ['user'],
       username: 'anhpham',
       fullName: 'Phạm Phương Anh',
       phoneNumber: '+84912000104',
       avatar: avatarUrl('anhpham'),
       email: 'anh.pham@mimkat.dev',
-      roles: ['user'],
     },
     {
       key: 'u05',
+      roles: ['group-host'],
       username: 'tuanhoang',
       fullName: 'Hoàng Anh Tuấn',
       phoneNumber: '+84912000105',
       avatar: avatarUrl('tuanhoang'),
       email: 'tuan.hoang@mimkat.dev',
-      roles: ['group-host'],
     },
     {
       key: 'u06',
@@ -357,12 +357,12 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
     },
     {
       key: 'u07',
+      roles: ['auditor'],
       username: 'namdang',
       fullName: 'Đặng Hải Nam',
       phoneNumber: '+84912000107',
       avatar: avatarUrl('namdang'),
       email: 'nam.dang@mimkat.dev',
-      roles: ['auditor'],
     },
     {
       key: 'u08',
@@ -556,9 +556,9 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
     },
     {
       key: 'u28',
+      roles: ['user'],
       hasPassword: false,
       username: 'priyapatel',
-      roles: ['user'],
       phoneNumber: '+6591234567',
       avatar: avatarUrl('priyapatel'),
       email: 'google.only4@mimkat.dev',
