@@ -10,7 +10,6 @@ import {
   ConversationType,
   NotificationDeliveryStatus,
 } from '../src/generated/prisma/client.js';
-import { seedGiaPha } from './seed-giapha.js';
 
 // ============================================================
 // HELPERS & DETERMINISTIC UUIDS (UUID v4 compliant)
@@ -53,7 +52,7 @@ function makeDirectPrivateKey(userA: string, userB: string): string {
 }
 
 // ============================================================
-// PHÂN QUYỀN (RBAC) — TIẾNG VIỆT CHUẨN CHO HỆ THỐNG GIA PHẢ + TIN NHẮN + THÔNG BÁO
+// CONSTANTS (RBAC & PRIMARY ACCOUNTS)
 // ============================================================
 
 const DEFAULT_SEED_PASSWORD = 'Password123!';
@@ -62,252 +61,170 @@ const SYSTEM_ROLES = [
   {
     isSystem: true,
     name: 'system-admin',
+    description: 'Full system access',
     id: '00000000-0000-4000-8000-000000000001',
-    description:
-      'Quản trị viên hệ thống: quản lý tài khoản, vai trò, danh mục quyền, thông báo hệ thống và nhóm trò chuyện (không can thiệp dữ liệu gia phả)',
-  },
-  {
-    name: 'user',
-    isSystem: true,
-    id: '00000000-0000-4000-8000-000000000003',
-    description:
-      'Tài khoản người dùng thông thường: gửi yêu cầu tham gia dòng họ, tra cứu gia phả được duyệt, gửi đề xuất chỉnh sửa, nhắn tin và nhận thông báo',
   },
   {
     name: 'admin',
     isSystem: true,
-    id: '00000000-0000-4000-8000-000000000005',
-    description:
-      'Quản trị viên gia phả: quản lý toàn bộ dữ liệu, thành viên và phê duyệt đề xuất trong phạm vi gia phả được phân quyền',
+    id: '00000000-0000-4000-8000-000000000002',
+    description: 'Business administration access',
+  },
+  {
+    name: 'user',
+    isSystem: true,
+    description: 'Standard user access',
+    id: '00000000-0000-4000-8000-000000000003',
   },
 ] as const;
 
+const CUSTOM_ROLES = [
+  { name: 'moderator', description: 'Community & chat content moderation' },
+  { name: 'notification-broadcaster', description: 'Broadcast notifications to users' },
+  { name: 'group-host', description: 'Create and manage group conversations' },
+  { name: 'chat-observer', description: 'Read-only chat access without sending' },
+  { name: 'auditor', description: 'Read-only access to roles, permissions, and users' },
+  { name: 'operations-lead', description: 'Manage users and view roles' },
+  { name: 'guest', description: 'Minimal role with no assigned permissions (RBAC edge case)' },
+] as const;
+
 const SYSTEM_PERMISSIONS = [
-  // Phân quyền & Tài khoản (RBAC & Users)
   {
     action: 'read',
     resource: 'roles',
+    description: 'View roles',
     id: '00000000-0000-4000-8000-000000000101',
-    description: 'Xem danh sách và chi tiết các vai trò phân quyền',
   },
   {
     action: 'create',
     resource: 'roles',
-    description: 'Tạo vai trò phân quyền mới',
+    description: 'Create roles',
     id: '00000000-0000-4000-8000-000000000102',
   },
   {
     action: 'update',
     resource: 'roles',
+    description: 'Update roles',
     id: '00000000-0000-4000-8000-000000000103',
-    description: 'Chỉnh sửa mô tả và danh sách quyền của vai trò',
   },
   {
     action: 'delete',
     resource: 'roles',
+    description: 'Delete roles',
     id: '00000000-0000-4000-8000-000000000104',
-    description: 'Xóa vai trò tùy chỉnh khỏi hệ thống',
   },
   {
     action: 'read',
     resource: 'permissions',
+    description: 'View permissions',
     id: '00000000-0000-4000-8000-000000000105',
-    description: 'Xem danh mục quyền hạn trong hệ thống',
   },
   {
     action: 'manage',
     resource: 'permissions',
+    description: 'Manage permissions',
     id: '00000000-0000-4000-8000-000000000106',
-    description: 'Thêm mới, cập nhật và xóa quyền hạn trong danh mục',
   },
   {
     action: 'read',
     resource: 'users',
     id: '00000000-0000-4000-8000-000000000107',
-    description: 'Xem danh sách tài khoản người dùng để quản trị và phân quyền',
+    description: 'View users for role assignment',
   },
   {
     resource: 'users',
     action: 'assign_roles',
+    description: 'Assign roles to users',
     id: '00000000-0000-4000-8000-000000000108',
-    description: 'Gán và thu hồi vai trò truy cập cho tài khoản người dùng',
   },
-
-  // Thông báo (Notifications)
+  {
+    action: '*',
+    resource: '*',
+    description: 'Full system access',
+    id: '00000000-0000-4000-8000-000000000109',
+  },
   {
     action: 'read',
     resource: 'notifications',
+    description: 'View own notifications',
     id: '00000000-0000-4000-8000-000000000201',
-    description: 'Xem hộp thư thông báo của tài khoản cá nhân',
   },
   {
     action: 'manage_devices',
     resource: 'notifications',
     id: '00000000-0000-4000-8000-000000000202',
-    description: 'Quản lý thiết bị nhận thông báo đẩy của cá nhân',
+    description: 'Manage own push notification devices',
   },
   {
     action: 'create',
     resource: 'notifications',
+    description: 'Send notifications to users',
     id: '00000000-0000-4000-8000-000000000203',
-    description: 'Gửi thông báo hệ thống hoặc thông báo dòng họ tới người dùng',
   },
-
-  // Tin nhắn trực tuyến (Chat)
   {
     action: 'read',
     resource: 'chat',
     id: '00000000-0000-4000-8000-000000000301',
-    description: 'Xem danh sách hội thoại và đọc tin nhắn trực tuyến',
+    description: 'View chat conversations and messages',
   },
   {
     action: 'send',
     resource: 'chat',
     id: '00000000-0000-4000-8000-000000000302',
-    description: 'Gửi tin nhắn và bắt đầu cuộc trò chuyện trực tiếp',
+    description: 'Send chat messages and start direct chats',
   },
   {
     resource: 'chat',
     action: 'manage_groups',
     id: '00000000-0000-4000-8000-000000000304',
-    description: 'Tạo nhóm trò chuyện, đổi tên nhóm và quản lý thành viên nhóm',
-  },
-
-  // Sổ gia phả (Genealogies)
-  {
-    action: 'read',
-    resource: 'genealogies',
-    id: '00000000-0000-4000-8000-000000000401',
-    description: 'Xem sổ gia phả và cây gia phả truyền thống',
-  },
-  {
-    action: 'create',
-    resource: 'genealogies',
-    id: '00000000-0000-4000-8000-000000000402',
-    description: 'Khởi tạo sổ gia phả mới cho dòng họ',
-  },
-  {
-    action: 'update',
-    resource: 'genealogies',
-    id: '00000000-0000-4000-8000-000000000403',
-    description: 'Cập nhật thông tin sổ gia phả và thành viên trong sổ',
-  },
-  {
-    action: 'delete',
-    resource: 'genealogies',
-    id: '00000000-0000-4000-8000-000000000404',
-    description: 'Xóa sổ gia phả hoặc gỡ hồ sơ thành viên khỏi sổ gia phả',
-  },
-
-  // Quan hệ huyết thống & Hôn nhân (Relationships)
-  {
-    action: 'read',
-    resource: 'relationships',
-    id: '00000000-0000-4000-8000-000000000601',
-    description: 'Xem quan hệ cha mẹ – con và hôn nhân trong gia phả',
-  },
-  {
-    action: 'create',
-    resource: 'relationships',
-    id: '00000000-0000-4000-8000-000000000602',
-    description: 'Tạo quan hệ cha mẹ – con và hôn nhân trong gia phả',
-  },
-  {
-    action: 'update',
-    resource: 'relationships',
-    id: '00000000-0000-4000-8000-000000000603',
-    description: 'Cập nhật thông tin quan hệ cha mẹ – con và hôn nhân',
-  },
-  {
-    action: 'delete',
-    resource: 'relationships',
-    id: '00000000-0000-4000-8000-000000000604',
-    description: 'Xóa quan hệ cha mẹ – con và hôn nhân',
-  },
-
-  // Đề xuất & Phê duyệt (Approvals)
-  {
-    action: 'read',
-    resource: 'approvals',
-    id: '00000000-0000-4000-8000-000000000801',
-    description: 'Xem danh sách đề xuất bổ sung và chỉnh sửa gia phả',
-  },
-  {
-    action: 'create',
-    resource: 'approvals',
-    id: '00000000-0000-4000-8000-000000000802',
-    description: 'Gửi và rút lại đề xuất cập nhật thông tin gia phả',
-  },
-  {
-    action: 'review',
-    resource: 'approvals',
-    id: '00000000-0000-4000-8000-000000000803',
-    description: 'Phê duyệt hoặc từ chối các đề xuất thay đổi gia phả',
-  },
-
-  // Tư liệu, Mốc lịch sử & Sự kiện dòng họ (Content)
-  {
-    action: 'read',
-    resource: 'content',
-    id: '00000000-0000-4000-8000-000000000901',
-    description: 'Xem mốc lịch sử dòng họ, lịch giỗ tổ, sự kiện, bộ sưu tập và tư liệu',
-  },
-  {
-    action: 'manage',
-    resource: 'content',
-    id: '00000000-0000-4000-8000-000000000902',
-    description: 'Tạo và quản lý mốc lịch sử, sự kiện việc họ, bộ sưu tập và tư liệu lưu trữ',
-  },
-  {
-    action: 'rsvp',
-    resource: 'content',
-    id: '00000000-0000-4000-8000-000000000903',
-    description: 'Đăng ký xác nhận tham dự giỗ tổ và sự kiện dòng họ',
-  },
-
-  // Thành viên & Yêu cầu tham gia gia tộc (Memberships)
-  {
-    action: 'read',
-    resource: 'memberships',
-    id: '00000000-0000-4000-8000-000000000b01',
-    description: 'Xem danh sách thành viên và yêu cầu tham gia dòng họ',
-  },
-  {
-    action: 'request',
-    resource: 'memberships',
-    id: '00000000-0000-4000-8000-000000000b02',
-    description: 'Gửi yêu cầu tham gia dòng họ',
-  },
-  {
-    action: 'review',
-    resource: 'memberships',
-    id: '00000000-0000-4000-8000-000000000b03',
-    description: 'Phê duyệt hoặc từ chối yêu cầu tham gia dòng họ',
-  },
-  {
-    action: 'manage',
-    resource: 'memberships',
-    id: '00000000-0000-4000-8000-000000000b04',
-    description: 'Thay đổi vai trò hoặc xóa thành viên trong dòng họ',
+    description: 'Create and manage group conversations',
   },
 ] as const;
 
+const CUSTOM_PERMISSIONS = [
+  { action: 'update', resource: 'users', description: 'Update user account status and details' },
+  { resource: 'users', action: 'deactivate', description: 'Deactivate user accounts' },
+  { resource: 'chat', action: 'moderate', description: 'Moderate messages and group members' },
+  { action: 'delete', resource: 'notifications', description: 'Delete broadcast notifications' },
+] as const;
+
 const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
-  user: [
-    'notifications/read',
-    'notifications/manage_devices',
+  guest: [],
+  'system-admin': ['*/*'],
+  'chat-observer': ['chat/read', 'notifications/read'],
+  auditor: ['roles/read', 'permissions/read', 'users/read'],
+  user: ['notifications/read', 'notifications/manage_devices', 'chat/read', 'chat/send'],
+  'operations-lead': [
+    'roles/read',
+    'users/read',
+    'users/update',
+    'users/deactivate',
+    'users/assign_roles',
+  ],
+  'group-host': [
     'chat/read',
     'chat/send',
-    'memberships/request',
-    'genealogies/read',
-    'relationships/read',
-    'approvals/read',
-    'approvals/create',
-    'content/read',
-    'content/rsvp',
+    'chat/manage_groups',
+    'notifications/read',
+    'notifications/manage_devices',
   ],
-  // Quản trị viên hệ thống: chỉ quản trị nền tảng + tin nhắn + thông báo, KHÔNG có bất kỳ quyền gia phả nào
-  'system-admin': [
+  'notification-broadcaster': [
+    'users/read',
+    'notifications/read',
+    'notifications/manage_devices',
+    'notifications/create',
+    'notifications/delete',
+  ],
+  moderator: [
+    'users/read',
+    'chat/read',
+    'chat/send',
+    'chat/manage_groups',
+    'chat/moderate',
+    'notifications/read',
+    'notifications/manage_devices',
+  ],
+  admin: [
     'roles/read',
     'roles/create',
     'roles/update',
@@ -323,38 +240,12 @@ const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
     'chat/send',
     'chat/manage_groups',
   ],
-  admin: [
-    'notifications/read',
-    'notifications/manage_devices',
-    'notifications/create',
-    'chat/read',
-    'chat/send',
-    'chat/manage_groups',
-    'memberships/read',
-    'memberships/request',
-    'memberships/review',
-    'memberships/manage',
-    'genealogies/read',
-    'genealogies/create',
-    'genealogies/update',
-    'genealogies/delete',
-    'relationships/read',
-    'relationships/create',
-    'relationships/update',
-    'relationships/delete',
-    'approvals/read',
-    'approvals/create',
-    'approvals/review',
-    'content/read',
-    'content/manage',
-    'content/rsvp',
-  ],
 };
 
 const PRIMARY_USERS = [
   {
     username: 'kevinvuong',
-    fullName: 'Vương Cương',
+    fullName: 'Kevin Vuong',
     roles: ['system-admin'],
     phoneNumber: '+84901234567',
     googleId: '118289335179566927292',
@@ -367,8 +258,8 @@ const PRIMARY_USERS = [
     googleId: null,
     roles: ['admin'],
     username: 'heytacuong',
+    fullName: 'Hey TaCuong',
     phoneNumber: '+84902345678',
-    fullName: 'Nguyễn Minh Long',
     email: 'hey.tacuong@gmail.com',
     id: 'b067197d-74de-409e-8b9d-310637347c84',
     avatar: 'https://api.dicebear.com/11.x/jonna-kids/svg?seed=Emil',
@@ -378,8 +269,8 @@ const PRIMARY_USERS = [
     googleId: null,
     roles: ['user'],
     username: 'tacuong',
+    fullName: 'Ta Cuong',
     phoneNumber: '+84903456789',
-    fullName: 'Nguyễn Minh Quân',
     email: 'tacuong.vuong@gmail.com',
     id: 'd69478ca-a6fa-4b16-904e-43ce5c954f74',
     avatar: 'https://api.dicebear.com/11.x/jonna-kids/svg?seed=Haf',
@@ -409,20 +300,20 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
     `https://api.dicebear.com/9.x/avataaars/svg?seed=${encodeURIComponent(seed)}`;
 
   return [
-    // --- Ban quản trị gia tộc & Ban biên tập ---
+    // --- Power / Admin / Staff Users ---
     {
       key: 'u01',
-      roles: ['admin'],
       username: 'minhnguyen',
-      fullName: 'Vũ Đức Minh',
+      fullName: 'Nguyễn Đức Minh',
       phoneNumber: '+84912000101',
+      roles: ['admin', 'auditor'],
       avatar: avatarUrl('minhnguyen'),
       email: 'minh.nguyen@gia-pha.dev',
     },
     {
       key: 'u02',
+      roles: ['moderator'],
       username: 'linhtran',
-      roles: ['admin', 'user'],
       fullName: 'Trần Khánh Linh',
       phoneNumber: '+84912000102',
       avatar: avatarUrl('linhtran'),
@@ -430,17 +321,17 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
     },
     {
       key: 'u03',
-      roles: ['user'],
       username: 'huyle',
       fullName: 'Lê Quang Huy',
       avatar: avatarUrl('huyle'),
       email: 'huy.le@gia-pha.dev',
       phoneNumber: '+84912000103',
+      roles: ['operations-lead', 'notification-broadcaster'],
     },
     {
       key: 'u04',
+      roles: ['user'],
       username: 'anhpham',
-      roles: ['admin', 'user'],
       fullName: 'Phạm Phương Anh',
       phoneNumber: '+84912000104',
       avatar: avatarUrl('anhpham'),
@@ -448,7 +339,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
     },
     {
       key: 'u05',
-      roles: ['user'],
+      roles: ['group-host'],
       username: 'tuanhoang',
       fullName: 'Hoàng Anh Tuấn',
       phoneNumber: '+84912000105',
@@ -457,16 +348,16 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
     },
     {
       key: 'u06',
-      roles: ['user'],
       username: 'thaovu',
       fullName: 'Vũ Thu Thảo',
       avatar: avatarUrl('thaovu'),
       phoneNumber: '+84912000106',
       email: 'thao.vu@gia-pha.dev',
+      roles: ['notification-broadcaster'],
     },
     {
       key: 'u07',
-      roles: ['user'],
+      roles: ['auditor'],
       username: 'namdang',
       fullName: 'Đặng Hải Nam',
       phoneNumber: '+84912000107',
@@ -475,15 +366,15 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
     },
     {
       key: 'u08',
-      roles: ['user'],
       username: 'vybui',
       fullName: 'Bùi Thảo Vy',
       avatar: avatarUrl('vybui'),
       email: 'vy.bui@gia-pha.dev',
       phoneNumber: '+84912000108',
+      roles: ['group-host', 'user'],
     },
 
-    // --- Thành viên dòng họ đã xác thực ---
+    // --- Standard Active Verified Users ---
     {
       key: 'u09',
       roles: ['user'],
@@ -595,50 +486,50 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
     {
       key: 'u21',
       roles: ['user'],
-      username: 'hungnguyen',
-      phoneNumber: '+84912000121',
-      fullName: 'Nguyễn Quốc Hưng',
-      avatar: avatarUrl('hungnguyen'),
-      email: 'hung.nguyen@gia-pha.dev',
+      username: 'alexchen',
+      fullName: 'Alex Chen',
+      phoneNumber: '+14155550121',
+      avatar: avatarUrl('alexchen'),
+      email: 'alex.chen@gia-pha.dev',
     },
     {
       key: 'u22',
       roles: ['user'],
-      username: 'lantran',
-      fullName: 'Trần Ngọc Lan',
-      phoneNumber: '+84912000122',
-      avatar: avatarUrl('lantran'),
-      email: 'lan.tran@gia-pha.dev',
+      username: 'sarahkim',
+      fullName: 'Sarah Kim',
+      phoneNumber: '+82105550122',
+      avatar: avatarUrl('sarahkim'),
+      email: 'sarah.kim@gia-pha.dev',
     },
     {
       key: 'u23',
       roles: ['user'],
-      username: 'baole',
-      fullName: 'Lê Gia Bảo',
-      avatar: avatarUrl('baole'),
-      email: 'bao.le@gia-pha.dev',
-      phoneNumber: '+84912000123',
+      username: 'kenjisato',
+      fullName: 'Kenji Sato',
+      phoneNumber: '+81905550123',
+      avatar: avatarUrl('kenjisato'),
+      email: 'kenji.sato@gia-pha.dev',
     },
     {
       key: 'u24',
       roles: ['user'],
-      username: 'huongdoan',
-      fullName: 'Đoàn Thu Hương',
-      phoneNumber: '+84912000124',
-      avatar: avatarUrl('huongdoan'),
-      email: 'huong.doan@gia-pha.dev',
+      username: 'elenarossi',
+      fullName: 'Elena Rossi',
+      phoneNumber: '+393405550124',
+      avatar: avatarUrl('elenarossi'),
+      email: 'elena.rossi@gia-pha.dev',
     },
 
-    // --- Tài khoản đăng nhập qua Google OAuth (password: null) ---
+    // --- Google OAuth-only Users (password: null) ---
     {
       key: 'u25',
       roles: ['user'],
       phoneNumber: null,
       hasPassword: false,
-      username: 'nhatminhle',
-      fullName: 'Lê Nhật Minh',
+      username: 'googleonly1',
       avatar: avatarUrl('googleonly1'),
       email: 'google.only1@gia-pha.dev',
+      fullName: 'Lê Nhật Minh (Google)',
       googleId: '100000000000000000101',
     },
     {
@@ -646,11 +537,11 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       roles: ['user'],
       phoneNumber: null,
       hasPassword: false,
-      username: 'baotramnguyen',
-      fullName: 'Nguyễn Bảo Trâm',
+      username: 'googleonly2',
       avatar: avatarUrl('googleonly2'),
       email: 'google.only2@gia-pha.dev',
       googleId: '100000000000000000102',
+      fullName: 'Nguyễn Bảo Trâm (Google)',
     },
     {
       key: 'u27',
@@ -658,68 +549,68 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       roles: ['user'],
       phoneNumber: null,
       hasPassword: false,
-      fullName: 'Tạ Quang Vinh',
-      avatar: avatarUrl('taquangvinh'),
+      avatar: avatarUrl('marcuswright'),
       email: 'google.only3@gia-pha.dev',
       googleId: '100000000000000000103',
+      fullName: 'Marcus Wright (Google)',
     },
     {
       key: 'u28',
       roles: ['user'],
       hasPassword: false,
-      username: 'thanhhahoang',
-      fullName: 'Hoàng Thanh Hà',
-      phoneNumber: '+84912000128',
-      avatar: avatarUrl('thanhhahoang'),
+      username: 'priyapatel',
+      phoneNumber: '+6591234567',
+      avatar: avatarUrl('priyapatel'),
+      fullName: 'Priya Patel (Google)',
       email: 'google.only4@gia-pha.dev',
       googleId: '100000000000000000104',
     },
 
-    // --- Tài khoản kết hợp Mật khẩu + Google ---
+    // --- Hybrid Password + Google Users ---
     {
       key: 'u29',
-      roles: ['user'],
       hasPassword: true,
-      username: 'hoangquanpham',
+      username: 'hybriduser1',
       fullName: 'Phạm Hoàng Quân',
       phoneNumber: '+84912000129',
+      roles: ['user', 'group-host'],
       avatar: avatarUrl('hybriduser1'),
       email: 'hybrid.user1@gia-pha.dev',
       googleId: '100000000000000000201',
     },
     {
       key: 'u30',
-      roles: ['admin'],
       hasPassword: true,
-      username: 'ngochanvu',
+      roles: ['moderator'],
       fullName: 'Vũ Ngọc Hân',
+      username: 'hybriduser2',
       phoneNumber: '+84912000130',
       avatar: avatarUrl('hybriduser2'),
       email: 'hybrid.user2@gia-pha.dev',
       googleId: '100000000000000000202',
     },
 
-    // --- Thành viên chỉ xem tin nhắn (không gửi tin nhắn) ---
+    // --- Chat Observer (read-only chat, no send) ---
     {
       key: 'u31',
-      roles: ['user'],
       phoneNumber: null,
-      fullName: 'Trần Văn Điền',
+      roles: ['chat-observer'],
       username: 'chatobserver1',
+      fullName: 'Trần Văn Giám Sát',
       email: 'observer1@gia-pha.dev',
       avatar: avatarUrl('chatobserver1'),
     },
     {
       key: 'u32',
-      roles: ['user'],
       phoneNumber: null,
-      fullName: 'Lê Thị Hiền',
+      roles: ['chat-observer'],
       username: 'chatobserver2',
+      fullName: 'Lê Thị Quan Sát',
       email: 'observer2@gia-pha.dev',
       avatar: avatarUrl('chatobserver2'),
     },
 
-    // --- Tài khoản chưa xác thực email (token còn hiệu lực) ---
+    // --- Unverified Users (recent, valid verification token) ---
     {
       key: 'u33',
       avatar: null,
@@ -727,8 +618,8 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       phoneNumber: null,
       createdAt: daysAgo(1),
       isEmailVerified: false,
-      username: 'chuaxacthuc1',
-      fullName: 'Nguyễn Minh Tân',
+      username: 'unverified1',
+      fullName: 'Nguyễn Chưa Xác Thực 1',
       email: 'unverified.new1@gia-pha.dev',
       verificationToken: { expiresAt: hoursFromNow(24), token: 'seed-verify-token-valid-1' },
     },
@@ -739,13 +630,13 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       phoneNumber: null,
       createdAt: daysAgo(2),
       isEmailVerified: false,
-      fullName: 'Trần Hải Yến',
-      username: 'chuaxacthuc2',
+      username: 'unverified2',
+      fullName: 'Trần Chưa Xác Thực 2',
       email: 'unverified.new2@gia-pha.dev',
       verificationToken: { expiresAt: hoursFromNow(12), token: 'seed-verify-token-valid-2' },
     },
 
-    // --- Tài khoản chưa xác thực quá hạn (>14 ngày, kiểm thử CleanupService) ---
+    // --- Unverified Stale Users (>14 days old, expired token -> CleanupService test) ---
     {
       key: 'u35',
       avatar: null,
@@ -753,8 +644,8 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       phoneNumber: null,
       createdAt: daysAgo(20),
       isEmailVerified: false,
-      fullName: 'Phạm Văn Tùng',
-      username: 'quahanxacthuc1',
+      username: 'unverifiedstale1',
+      fullName: 'Tài Khoản Quá Hạn 1',
       email: 'unverified.stale1@gia-pha.dev',
       verificationToken: { expiresAt: daysAgo(18), token: 'seed-verify-token-expired-1' },
     },
@@ -765,19 +656,19 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
       phoneNumber: null,
       createdAt: daysAgo(27),
       isEmailVerified: false,
-      fullName: 'Lê Hồng Nhung',
-      username: 'quahanxacthuc2',
+      username: 'unverifiedstale2',
+      fullName: 'Tài Khoản Quá Hạn 2',
       email: 'unverified.stale2@gia-pha.dev',
       verificationToken: { expiresAt: daysAgo(25), token: 'seed-verify-token-expired-2' },
     },
 
-    // --- Tài khoản đang đặt lại mật khẩu (còn hạn & hết hạn) ---
+    // --- Users with Active & Expired Password Reset Tokens ---
     {
       key: 'u37',
       roles: ['user'],
-      username: 'quenmatkhau1',
-      fullName: 'Phạm Hữu Phước',
+      username: 'resetactive',
       phoneNumber: '+84912000137',
+      fullName: 'Phạm Quên Mật Khẩu',
       avatar: avatarUrl('resetactive'),
       email: 'reset.active@gia-pha.dev',
       passwordResetToken: { expiresAt: hoursFromNow(2), token: 'seed-reset-token-valid-1' },
@@ -785,51 +676,51 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
     {
       key: 'u38',
       roles: ['user'],
-      username: 'quenmatkhau2',
-      fullName: 'Đỗ Mạnh Cường',
+      username: 'resetexpired',
       phoneNumber: '+84912000138',
+      fullName: 'Đỗ Token Hết Hạn',
       avatar: avatarUrl('resetexpired'),
       email: 'reset.expired@gia-pha.dev',
       passwordResetToken: { expiresAt: daysAgo(1), token: 'seed-reset-token-expired-1' },
     },
 
-    // --- Tài khoản tạm khóa (isActive: false) ---
+    // --- Inactive / Suspended Users (isActive: false) ---
     {
       key: 'u39',
       avatar: null,
       isActive: false,
       roles: ['user'],
       phoneNumber: null,
-      username: 'tamkhoa1',
-      fullName: 'Nguyễn Văn Tạm Khóa',
+      username: 'inactive1',
+      fullName: 'Tài Khoản Bị Khóa 1',
       email: 'inactive.user1@gia-pha.dev',
     },
     {
       key: 'u40',
       avatar: null,
       isActive: false,
-      roles: ['admin'],
       phoneNumber: null,
-      username: 'tamkhoa2',
-      fullName: 'Trần Thị Tạm Ngưng',
+      roles: ['moderator'],
+      username: 'inactive2',
+      fullName: 'Tài Khoản Bị Khóa 2',
       email: 'inactive.user2@gia-pha.dev',
     },
 
-    // --- Tài khoản chưa gán vai trò / Vai trò khách rỗng (kiểm thử từ chối RBAC) ---
+    // --- Active Verified Users with NO Roles / Guest Role (RBAC denial test) ---
     {
       roles: [],
       key: 'u41',
       phoneNumber: null,
-      username: 'chuaphanquyen',
+      username: 'noroleuser',
       avatar: avatarUrl('noroleuser'),
       email: 'norole.user@gia-pha.dev',
       fullName: 'Người Dùng Chưa Phân Quyền',
     },
     {
-      roles: [],
       key: 'u42',
+      roles: ['guest'],
       phoneNumber: null,
-      username: 'khachtrainghiem',
+      username: 'guestuser',
       fullName: 'Khách Trải Nghiệm',
       avatar: avatarUrl('guestuser'),
       email: 'guest.user@gia-pha.dev',
@@ -838,7 +729,7 @@ function buildSeedUserSpecs(): SeedUserSpec[] {
 }
 
 // ============================================================
-// THIẾT BỊ & ĐỊA ĐIỂM PHIÊN ĐĂNG NHẬP (TIẾNG VIỆT)
+// DEVICE / LOCATION PRESETS FOR SESSIONS & FCM
 // ============================================================
 
 const DEVICE_PRESETS = [
@@ -848,8 +739,8 @@ const DEVICE_PRESETS = [
     longitude: 105.804817,
     ipAddress: '14.232.164.21',
     platform: PushPlatform.WEB,
+    deviceName: 'MacBook Pro (Chrome)',
     location: 'Thành phố Hà Nội, Việt Nam',
-    deviceName: 'Máy tính MacBook Pro (Trình duyệt Chrome)',
     userAgent:
       'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
   },
@@ -859,8 +750,8 @@ const DEVICE_PRESETS = [
     longitude: 106.629664,
     ipAddress: '113.161.72.88',
     platform: PushPlatform.WEB,
+    deviceName: 'Windows 11 (Edge)',
     location: 'Thành phố Hồ Chí Minh, Việt Nam',
-    deviceName: 'Máy tính Windows 11 (Trình duyệt Edge)',
     userAgent:
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0',
   },
@@ -870,146 +761,146 @@ const DEVICE_PRESETS = [
     longitude: 108.202167,
     ipAddress: '117.5.142.33',
     platform: PushPlatform.IOS,
-    deviceName: 'Điện thoại iPhone 16 Pro',
+    deviceName: 'iPhone 16 Pro',
     location: 'Thành phố Đà Nẵng, Việt Nam',
     userAgent:
       'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',
   },
   {
-    latitude: 20.420001,
+    latitude: 20.844912,
     deviceType: 'mobile',
-    longitude: 106.168333,
+    longitude: 106.688084,
     ipAddress: '171.244.19.104',
     platform: PushPlatform.ANDROID,
-    location: 'Tỉnh Nam Định, Việt Nam',
-    deviceName: 'Điện thoại Samsung Galaxy S25',
+    deviceName: 'Samsung Galaxy S25 Ultra',
+    location: 'Thành phố Hải Phòng, Việt Nam',
     userAgent:
       'Mozilla/5.0 (Linux; Android 15; SM-S938B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
   },
   {
-    latitude: 16.463713,
+    latitude: 1.352083,
     deviceType: 'tablet',
-    longitude: 107.590866,
+    longitude: 103.819836,
+    deviceName: 'iPad Pro M4',
     ipAddress: '103.28.248.15',
     platform: PushPlatform.IOS,
-    location: 'Thành phố Huế, Việt Nam',
-    deviceName: 'Máy tính bảng iPad Pro',
+    location: 'Singapore, Singapore',
     userAgent:
       'Mozilla/5.0 (iPad; CPU OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',
   },
   {
-    latitude: 10.045162,
+    latitude: 35.676192,
     deviceType: 'desktop',
-    longitude: 105.746857,
-    ipAddress: '14.169.18.92',
+    longitude: 139.650311,
+    location: 'Tokyo, Japan',
+    ipAddress: '133.242.18.92',
     platform: PushPlatform.WEB,
-    location: 'Thành phố Cần Thơ, Việt Nam',
-    deviceName: 'Máy tính để bàn Linux (Trình duyệt Firefox)',
+    deviceName: 'Ubuntu Linux (Firefox)',
     userAgent: 'Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:132.0) Gecko/20100101 Firefox/132.0',
   },
   {
-    latitude: 20.844912,
+    latitude: 37.774929,
     deviceType: 'mobile',
-    longitude: 106.688084,
-    ipAddress: '113.190.114.66',
+    longitude: -122.419416,
+    deviceName: 'Pixel 9 Pro',
+    ipAddress: '34.82.114.66',
     platform: PushPlatform.ANDROID,
-    deviceName: 'Điện thoại Xiaomi 14',
-    location: 'Thành phố Hải Phòng, Việt Nam',
+    location: 'San Francisco, United States',
     userAgent:
       'Mozilla/5.0 (Linux; Android 15; Pixel 9 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
   },
 ];
 
 // ============================================================
-// MẪU TIN NHẮN & THÔNG BÁO TIẾNG VIỆT (GIA PHẢ + TIN NHẮN + THÔNG BÁO)
+// SAMPLE CHAT MESSAGES (VIETNAMESE + ENGLISH + LONG + EMOJI)
 // ============================================================
 
 const SAMPLE_CHAT_MESSAGES = [
-  'Kính chào cô chú anh chị trong ban liên lạc, hôm nay tiến độ số hóa sổ phả tới đâu rồi ạ?',
-  'Mình vừa bổ sung xong bản chụp gia phả cổ Chi 1 và đối chiếu năm sinh Âm lịch các cụ đời thứ 3.',
-  'Con cháu các nhánh vừa kiểm tra tính năng tra cứu vai vế xưng hô Bắc – Trung – Nam, hiển thị rất rõ ràng!',
-  'Nhờ Hội đồng phê duyệt xem giúp đề xuất cập nhật thứ tự sinh cho hai anh em ở Chi 1 nhé.',
-  'Năm nay lễ Giỗ Tổ ngày 15 tháng 8 Âm lịch dự kiến tập trung tại Từ đường lúc 08:00 sáng phải không ạ?',
-  'Đúng rồi bác ơi, Ban tổ chức đã gửi thông báo đẩy tới các gia đình để mọi người đăng ký tham dự sớm.',
-  'Gia đình cháu ở Hà Nội đăng ký về quê Nam Định từ chiều hôm trước để phụ dọn dẹp nhà thờ Tổ ạ.',
-  'Tuyệt quá, nhớ nhắc các em bật thông báo trên điện thoại để nhận lịch họp họ chi tiết nhé!',
-  'Mình vừa tạo thêm phòng trò chuyện riêng cho Chi 2 để bà con tiện trao đổi việc mừng thọ đầu xuân.',
-  'Đã kiểm tra phân quyền mới: Quản trị viên hệ thống chỉ quản lý tài khoản và phân quyền nền tảng, không can thiệp vào dữ liệu gia phả riêng của các dòng họ.',
-  'Mình vừa gửi thông báo nhắc lịch họp mặt đầu xuân tới toàn thể thành viên, mọi người kiểm tra hộp thư thông báo nhé.',
-  'Cháu nhận được thông báo ngay trên điện thoại rồi ạ, bấm vào là mở thẳng trang sự kiện dòng họ luôn 👍',
-  'Ban biên tập đã hoàn thiện cập nhật thông tin các đời họ nội qua hồ sơ ông Nguyễn Văn Minh.',
-  'Cảm ơn Ban biên tập, nhờ vậy con cháu tra cứu quan hệ dòng họ nội rất mạch lạc.',
-  'Đây là tin nhắn tổng hợp nội dung dài để kiểm thử hiển thị tóm tắt danh sách hội thoại và thông báo đẩy trên cả trình duyệt máy tính lẫn điện thoại: khi thành viên ngoại tuyến, hệ thống tự động rút gọn nội dung dài quá giới hạn để thông báo luôn gọn gàng, dễ đọc.',
-  'Mọi người lưu ý khi thấy hai hồ sơ trùng họ tên thì gửi yêu cầu đối chiếu chứ không tự ý gộp nhé!',
-  'Chốt lịch họp Ban biên tập gia phả vào 20:00 tối thứ Bảy tuần này qua nhóm trò chuyện trực tuyến.',
-  'Mình đang dở việc một chút, lát nữa mình gửi thêm ảnh bia mộ và sắc phong vào kho tư liệu nhé.',
-  'Nhất trí ạ, khi nào tải lên xong anh nhắn vào nhóm để mọi người cùng kiểm chứng.',
-  'Cảm ơn sự chung tay gìn giữ cội nguồn của toàn thể cô chú và anh chị em trong họ!',
+  'Chào mọi người, hôm nay tiến độ sprint thế nào rồi?',
+  'Mình vừa push xong PR cho phần realtime chat và push notification, mọi người review giúp nhé!',
+  'Đã test thử trên Chrome và Safari, kết nối realtime chat khá mượt 🎉',
+  'OK để mình check lại phần phân trang tin nhắn khi cuộn ngược lên trên.',
+  'Có ai bị lỗi token hết hạn khi mở nhiều tab cùng lúc không?',
+  'Không nhé, refresh token rotation chạy ổn rồi, session list cập nhật realtime luôn.',
+  'Trưa nay team mình đi ăn bún chả hay phở cuốn đây mọi người? 😋',
+  'Mình vote bún chả Hàng Quạt, 12h xuất phát nhé!',
+  'Nhớ kiểm tra lại quyền chat/manage_groups cho role moderator trước khi release nha.',
+  'Đã xác nhận: user thường không tạo được group nhưng vẫn chat 1-1 bình thường.',
+  'Mình vừa gửi thông báo bảo trì hệ thống đến toàn bộ người dùng, mọi người kiểm tra thử xem có nhận được push không.',
+  'Nhận được rồi nha, bấm vào notification nó điều hướng thẳng sang trang chi tiết luôn 👍',
+  'Quick update from QA: pagination on /rbac/roles and /rbac/permissions looks solid across all pages.',
+  'Thanks! Let us also double check the unread badge counter when marking a conversation as read.',
+  'Đây là một tin nhắn khá dài để kiểm thử tính năng cắt ngắn preview trong danh sách cuộc hội thoại và nội dung push notification (vượt quá 200 ký tự). Khi người dùng offline, hệ thống sẽ tự động cắt bớt phần nội dung thừa và thêm dấu ba chấm ở cuối để đảm bảo thông báo hiển thị gọn gàng trên cả Web, iOS và Android.',
+  'Mọi người nhớ backup database trước khi chạy migration mới trên môi trường staging nhé!',
+  'Chốt lịch họp review cuối tuần vào 15:00 thứ Sáu tại phòng họp tầng 5.',
+  'Mình hơi bận chút, 10 phút nữa nhắn lại bàn tiếp nhé 💬',
+  'Sounds good, ping me whenever you are ready!',
+  'Tuyệt vời, cảm ơn cả nhà rất nhiều 🚀',
 ];
 
 const NOTIFICATION_TEMPLATES = [
   {
-    url: '/events',
-    type: 'clan.event_reminder',
-    title: 'Nhắc lịch Giỗ Tổ dòng họ hằng năm',
-    metadata: { calendar: 'LUNAR', category: 'gioto' },
-    body: 'Lễ Giỗ Tổ ngày 15 tháng 8 Âm lịch sẽ cử hành tại Nhà thờ Tổ. Mời con cháu các chi xác nhận tham dự.',
-  },
-  {
-    url: '/approvals',
-    type: 'genealogy.approval_submitted',
-    metadata: { action: 'approval_pending' },
-    title: 'Có đề xuất cập nhật gia phả mới',
-    body: 'Một thành viên trong họ vừa gửi đề xuất bổ sung thông tin phả hệ đang chờ Hội đồng gia tộc xét duyệt.',
-  },
-  {
-    url: '/sessions',
-    type: 'security.new_login',
-    title: 'Phát hiện đăng nhập trên thiết bị mới',
-    metadata: { deviceType: 'web', location: 'Hà Nội' },
-    body: 'Tài khoản của bạn vừa đăng nhập trên Máy tính MacBook Pro tại Thành phố Hà Nội, Việt Nam.',
-  },
-  {
-    type: 'role.assigned',
+    type: 'announcement',
     url: '/notifications',
+    title: 'Cập nhật phiên bản Gia Pha 2.4',
+    metadata: { version: '2.4.0', category: 'release' },
+    body: 'Phiên bản mới bổ sung quản lý nhiều phiên đăng nhập và cải thiện tốc độ tải tin nhắn.',
+  },
+  {
+    url: '/notifications',
+    type: 'system.maintenance',
+    title: 'Lịch bảo trì hệ thống định kỳ',
+    metadata: { severity: 'info', windowMinutes: 30 },
+    body: 'Hệ thống sẽ bảo trì từ 02:00 đến 02:30 sáng Chủ Nhật để nâng cấp cơ sở dữ liệu PostgreSQL.',
+  },
+  {
+    url: '/settings/sessions',
+    type: 'security.new_login',
+    title: 'Phát hiện đăng nhập từ thiết bị mới',
+    metadata: { city: 'Hanoi', deviceType: 'web' },
+    body: 'Tài khoản của bạn vừa đăng nhập trên MacBook Pro (Chrome) tại Thành phố Hà Nội, Việt Nam.',
+  },
+  {
+    url: '/profile',
+    type: 'role.assigned',
     metadata: { source: 'rbac' },
-    title: 'Cập nhật vai trò và quyền truy cập',
-    body: 'Quản trị viên vừa cập nhật vai trò phân quyền cho tài khoản của bạn trên hệ thống.',
+    title: 'Cập nhật vai trò tài khoản',
+    body: 'Quản trị viên đã cập nhật danh sách vai trò và quyền hạn truy cập cho tài khoản của bạn.',
   },
   {
     url: '/messages',
     type: 'chat.mention',
     metadata: { mention: true },
-    title: 'Bạn có tin nhắn nhắc tên trong nhóm',
-    body: 'Nguyễn Đức Minh đã nhắc đến bạn trong nhóm trò chuyện "Ban Liên lạc Gia phả Dòng họ".',
+    title: 'Bạn được nhắc đến trong nhóm chat',
+    body: 'Nguyễn Đức Minh đã nhắc đến bạn trong cuộc hội thoại "Gia Pha Core Engineering".',
   },
   {
     url: '/messages',
     type: 'chat.group_invite',
+    title: 'Lời mời tham gia nhóm mới',
     metadata: { action: 'group_invite' },
-    title: 'Mời tham gia nhóm trò chuyện dòng họ',
-    body: 'Bạn vừa được thêm vào phòng trò chuyện "Ban Tổ chức Lễ Giỗ Tổ & Việc họ".',
+    body: 'Bạn vừa được thêm vào nhóm "QA & Release Readiness".',
   },
   {
-    url: '/home',
+    url: '/profile',
     type: 'account.welcome',
     metadata: { onboarding: true },
-    title: 'Chào mừng bạn tham gia hệ thống Gia phả!',
-    body: 'Hãy bật nhận thông báo đẩy trên thiết bị để không bỏ lỡ lịch giỗ tổ, việc họ và tin nhắn từ người thân.',
+    title: 'Chào mừng bạn đến với Gia Pha!',
+    body: 'Hãy hoàn thiện hồ sơ cá nhân và bật thông báo đẩy để không bỏ lỡ tin nhắn quan trọng.',
   },
   {
-    url: '/notifications',
-    type: 'system.maintenance',
-    title: 'Thông báo bảo trì hệ thống định kỳ',
-    metadata: { windowMinutes: 30, severity: 'thong-tin' },
-    body: 'Hệ thống sẽ bảo trì nâng cấp máy chủ từ 02:00 đến 02:30 sáng Chủ nhật để đảm bảo an toàn dữ liệu.',
+    url: '/admin/roles',
+    type: 'release.update',
+    metadata: { feature: 'rbac' },
+    title: 'Tính năng mới: Phân quyền RBAC linh hoạt',
+    body: 'Giờ đây quản trị viên có thể tạo vai trò tùy chỉnh và gán chi tiết từng quyền cho từng nhóm người dùng.',
   },
   {
-    url: '/archive',
-    type: 'archive.new_document',
-    metadata: { section: 'tu-lieu-co' },
-    title: 'Tư liệu gia phả cổ mới được số hóa',
-    body: 'Ban tư liệu vừa đăng tải bộ ảnh chụp sắc phong và sổ gia phả chữ Hán lên kho lưu trữ dòng họ.',
+    url: null,
+    metadata: null,
+    type: 'billing.reminder',
+    title: 'Báo cáo hoạt động hàng tháng đã sẵn sàng',
+    body: 'Xem tổng quan mức sử dụng hệ thống và thống kê tin nhắn trong tháng vừa qua.',
   },
 ] as const;
 
@@ -1028,128 +919,114 @@ async function main() {
   });
 
   try {
-    console.warn(
-      'Đang khởi tạo dữ liệu mẫu toàn diện (Phân quyền, Tài khoản, Tin nhắn, Thông báo)...',
-    );
-
-    // Clean ephemeral runtime tables so seed can safely re-run idempotently without wiping genealogy trees
-    await prisma.notificationDelivery.deleteMany();
-    await prisma.notification.deleteMany();
-    await prisma.chatMessage.deleteMany();
-    await prisma.conversationMember.deleteMany();
-    await prisma.conversation.deleteMany();
-    await prisma.fcmToken.deleteMany();
-    await prisma.session.deleteMany();
+    console.warn('Starting Gia Pha comprehensive Prisma seed...');
 
     // ----------------------------------------------------------
-    // 1. VAI TRÒ & QUYỀN HẠN (RBAC 100% TIẾNG VIỆT)
+    // 1. ROLES & PERMISSIONS (RBAC)
     // ----------------------------------------------------------
     const roleIdByName = new Map<string, string>();
     const permissionIdByCode = new Map<string, string>();
 
-    const allSeededPermissionIds: string[] = [];
-    for (const perm of SYSTEM_PERMISSIONS) {
-      const savedPerm = await prisma.permission.upsert({
-        update: {
-          description: perm.description,
-        },
-        where: { resource_action: { action: perm.action, resource: perm.resource } },
-        create: {
+    const systemRoleRows: Prisma.RoleCreateManyInput[] = SYSTEM_ROLES.map((role) => {
+      roleIdByName.set(role.name, role.id);
+      return {
+        id: role.id,
+        isSystem: true,
+        name: role.name,
+        description: role.description,
+      };
+    });
+
+    const customRoleRows: Prisma.RoleCreateManyInput[] = CUSTOM_ROLES.map((role) => {
+      const id = seedUuid('role', role.name);
+      roleIdByName.set(role.name, id);
+      return {
+        id,
+        isSystem: false,
+        name: role.name,
+        description: role.description,
+      };
+    });
+
+    // System roles & permissions may already be inserted by Prisma migrations on a fresh DB
+    await prisma.role.createMany({ data: systemRoleRows, skipDuplicates: true });
+    await prisma.role.createMany({ data: customRoleRows });
+
+    const systemPermissionRows: Prisma.PermissionCreateManyInput[] = SYSTEM_PERMISSIONS.map(
+      (perm) => {
+        permissionIdByCode.set(`${perm.resource}/${perm.action}`, perm.id);
+        return {
           id: perm.id,
           action: perm.action,
           resource: perm.resource,
           description: perm.description,
-        },
-      });
-      permissionIdByCode.set(`${perm.resource}/${perm.action}`, savedPerm.id);
-      allSeededPermissionIds.push(savedPerm.id);
-    }
-
-    await prisma.permission.deleteMany({
-      where: { id: { notIn: allSeededPermissionIds } },
-    });
-
-    const allSeededRoleIds: string[] = [];
-
-    for (const role of SYSTEM_ROLES) {
-      const savedRole = await prisma.role.upsert({
-        where: { name: role.name },
-        update: {
-          isSystem: role.isSystem,
-          description: role.description,
-        },
-        create: {
-          id: role.id,
-          name: role.name,
-          isSystem: role.isSystem,
-          description: role.description,
-        },
-      });
-      roleIdByName.set(role.name, savedRole.id);
-      allSeededRoleIds.push(savedRole.id);
-    }
-
-    // Remove obsolete non-system roles and deprecated legacy admin role
-    await prisma.role.deleteMany({
-      where: {
-        id: { notIn: allSeededRoleIds },
+        };
       },
-    });
+    );
 
-    // Synchronize exact role-permission mappings
-    await prisma.rolePermission.deleteMany({
-      where: { roleId: { in: allSeededRoleIds } },
-    });
+    const customPermissionRows: Prisma.PermissionCreateManyInput[] = CUSTOM_PERMISSIONS.map(
+      (perm) => {
+        const id = seedUuid('permission', `${perm.resource}/${perm.action}`);
+        permissionIdByCode.set(`${perm.resource}/${perm.action}`, id);
+        return {
+          id,
+          action: perm.action,
+          resource: perm.resource,
+          description: perm.description,
+        };
+      },
+    );
 
-    const rolePermissionPairs: Prisma.RolePermissionCreateManyInput[] = [];
+    await prisma.permission.createMany({ skipDuplicates: true, data: systemPermissionRows });
+    await prisma.permission.createMany({ data: customPermissionRows });
+
+    const systemRoleNames = new Set<string>(SYSTEM_ROLES.map((r) => r.name));
+    const systemRolePermissionPairs: Prisma.RolePermissionCreateManyInput[] = [];
+    const customRolePermissionPairs: Prisma.RolePermissionCreateManyInput[] = [];
+
     for (const [roleName, permCodes] of Object.entries(ROLE_PERMISSION_MATRIX)) {
       const roleId = roleIdByName.get(roleName);
       if (!roleId) continue;
       for (const code of permCodes) {
         const permissionId = permissionIdByCode.get(code);
         if (!permissionId) continue;
-        rolePermissionPairs.push({ roleId, permissionId });
+        if (systemRoleNames.has(roleName)) {
+          systemRolePermissionPairs.push({ roleId, permissionId });
+        } else {
+          customRolePermissionPairs.push({ roleId, permissionId });
+        }
       }
     }
 
     await prisma.rolePermission.createMany({
       skipDuplicates: true,
-      data: rolePermissionPairs,
+      data: systemRolePermissionPairs,
+    });
+    await prisma.rolePermission.createMany({
+      data: customRolePermissionPairs,
     });
 
     // ----------------------------------------------------------
-    // 2. NGƯỜI DÙNG & GÁN VAI TRÒ (SYSTEM ADMIN ĐỘC LẬP, KHÔNG LIÊN KẾT PERSON)
+    // 2. USERS & USER ROLES
     // ----------------------------------------------------------
     const defaultPasswordHash = await bcrypt.hash(DEFAULT_SEED_PASSWORD, 12);
     const userIdByEmail = new Map<string, string>();
     const activeVerifiedUserIds: string[] = [];
+    const userRows: Prisma.UserCreateManyInput[] = [];
 
+    // 2a. Primary accounts
     for (const primary of PRIMARY_USERS) {
-      await prisma.user.upsert({
-        where: { id: primary.id },
-        update: {
-          isActive: true,
-          email: primary.email,
-          isEmailVerified: true,
-          avatar: primary.avatar,
-          fullName: primary.fullName,
-          googleId: primary.googleId,
-          password: primary.password,
-          username: primary.username,
-          phoneNumber: primary.phoneNumber,
-        },
-        create: {
-          id: primary.id,
-          isActive: true,
-          email: primary.email,
-          isEmailVerified: true,
-          avatar: primary.avatar,
-          fullName: primary.fullName,
-          googleId: primary.googleId,
-          password: primary.password,
-          username: primary.username,
-          phoneNumber: primary.phoneNumber,
-        },
+      userRows.push({
+        id: primary.id,
+        isActive: true,
+        email: primary.email,
+        isEmailVerified: true,
+        avatar: primary.avatar,
+        fullName: primary.fullName,
+        googleId: primary.googleId,
+        password: primary.password,
+        username: primary.username,
+        phoneNumber: primary.phoneNumber,
       });
       userIdByEmail.set(primary.email, primary.id);
       activeVerifiedUserIds.push(primary.id);
@@ -1158,9 +1035,6 @@ async function main() {
     const kevinId = userIdByEmail.get('kevinvuong.work@gmail.com')!;
     const heyId = userIdByEmail.get('hey.tacuong@gmail.com')!;
     const taCuongId = userIdByEmail.get('tacuong.vuong@gmail.com')!;
-
-    // Guarantee system-admin never has any genealogy membership
-    await prisma.genealogyMembership.deleteMany({ where: { userId: kevinId } });
 
     const userRoleRows: Prisma.UserRoleCreateManyInput[] = [
       {
@@ -1174,25 +1048,24 @@ async function main() {
         roleId: roleIdByName.get('admin')!,
       },
       {
-        assignedBy: heyId,
+        assignedBy: null,
         userId: taCuongId,
         roleId: roleIdByName.get('user')!,
       },
     ];
 
+    // 2b. 42 seeded test users
     const seedSpecs = buildSeedUserSpecs();
-    const allSeededUserIds = [kevinId, heyId, taCuongId];
-
     for (let i = 0; i < seedSpecs.length; i++) {
       const spec = seedSpecs[i];
       const userId = seedUuid('user', spec.key);
-      allSeededUserIds.push(userId);
       const isActive = spec.isActive ?? true;
       const isEmailVerified = spec.isEmailVerified ?? true;
       const hasPassword = spec.hasPassword ?? true;
 
-      const userData = {
+      userRows.push({
         isActive,
+        id: userId,
         isEmailVerified,
         email: spec.email,
         avatar: spec.avatar,
@@ -1210,16 +1083,10 @@ async function main() {
         passwordResetTokenDigest: spec.passwordResetToken
           ? sha256Hex(spec.passwordResetToken.token)
           : null,
-      };
-
-      await prisma.user.upsert({
-        update: userData,
-        where: { id: userId },
-        create: { id: userId, ...userData },
       });
 
       userIdByEmail.set(spec.email, userId);
-      if (isActive && isEmailVerified && spec.roles.length > 0) {
+      if (isActive && isEmailVerified && spec.roles.length > 0 && !spec.roles.includes('guest')) {
         activeVerifiedUserIds.push(userId);
       }
 
@@ -1235,10 +1102,8 @@ async function main() {
       }
     }
 
-    await prisma.userRole.deleteMany({
-      where: { userId: { in: allSeededUserIds } },
-    });
-    await prisma.userRole.createMany({ data: userRoleRows, skipDuplicates: true });
+    await prisma.user.createMany({ data: userRows });
+    await prisma.userRole.createMany({ data: userRoleRows });
 
     const minhId = userIdByEmail.get('minh.nguyen@gia-pha.dev')!;
     const linhId = userIdByEmail.get('linh.tran@gia-pha.dev')!;
@@ -1250,7 +1115,7 @@ async function main() {
     const vyId = userIdByEmail.get('vy.bui@gia-pha.dev')!;
 
     // ----------------------------------------------------------
-    // 3. PHIÊN ĐĂNG NHẬP (SESSIONS)
+    // 3. SESSIONS (ACTIVE, MULTI-DEVICE, NEAR-LIMIT, EXPIRED)
     // ----------------------------------------------------------
     interface SeedSessionPlan {
       id: string;
@@ -1267,6 +1132,7 @@ async function main() {
 
     const sessionPlans: SeedSessionPlan[] = [];
 
+    // Primary 3 accounts: 5 active sessions + 1 expired session each
     for (const [uIdx, uid] of [kevinId, heyId, taCuongId].entries()) {
       for (let s = 0; s < 5; s++) {
         sessionPlans.push({
@@ -1284,7 +1150,7 @@ async function main() {
       sessionPlans.push({
         userId: uid,
         expired: true,
-        createFcm: true,
+        createFcm: true, // Token tied to expired session -> tests buildActiveFcmTokenWhere
         createdDaysAgo: 35,
         absoluteExpired: uIdx === 0,
         lastUsedMinutesAgo: 15 * 24 * 60,
@@ -1293,6 +1159,7 @@ async function main() {
       });
     }
 
+    // Power user (minh.nguyen): 11 active sessions (near MAX_CONCURRENT_SESSIONS = 12)
     for (let s = 0; s < 11; s++) {
       sessionPlans.push({
         expired: false,
@@ -1306,6 +1173,7 @@ async function main() {
       });
     }
 
+    // Other active users: 1-2 active sessions + some expired sessions
     const otherUsers = activeVerifiedUserIds.filter(
       (id) => id !== kevinId && id !== heyId && id !== taCuongId && id !== minhId,
     );
@@ -1348,6 +1216,7 @@ async function main() {
       }
     });
 
+    // Hash refresh tokens in parallel batches (cost 10, matching AuthService.hashRefreshToken)
     const sessionRows: Prisma.SessionCreateManyInput[] = [];
     const batchSize = 20;
     for (let i = 0; i < sessionPlans.length; i += batchSize) {
@@ -1384,7 +1253,7 @@ async function main() {
     await prisma.session.createMany({ data: sessionRows });
 
     // ----------------------------------------------------------
-    // 4. THIẾT BỊ THÔNG BÁO ĐẨY (FCM TOKENS)
+    // 4. FCM TOKENS (WEB, IOS, ANDROID - ACTIVE & REVOKED)
     // ----------------------------------------------------------
     const fcmRows: Prisma.FcmTokenCreateManyInput[] = [];
     const fcmTokensByUser = new Map<string, { id: string; expired: boolean; revoked: boolean }[]>();
@@ -1423,13 +1292,14 @@ async function main() {
     await prisma.fcmToken.createMany({ data: fcmRows });
 
     // ----------------------------------------------------------
-    // 5. TIN NHẮN TRỰC TUYẾN (HỘI THOẠI TRỰC TIẾP & NHÓM DÒNG HỌ)
+    // 5. REALTIME CHAT (CONVERSATIONS, MEMBERS, MESSAGES)
     // ----------------------------------------------------------
     const allChatUsers = activeVerifiedUserIds;
     const conversationRows: Prisma.ConversationCreateManyInput[] = [];
     const messageRows: Prisma.ChatMessageCreateManyInput[] = [];
     const memberRows: Prisma.ConversationMemberCreateManyInput[] = [];
 
+    // Helper to populate messages & members for a conversation
     function scheduleMessagesForConversation(params: {
       seedKey: string;
       memberIds: string[];
@@ -1495,6 +1365,7 @@ async function main() {
       return latestCreatedAt;
     }
 
+    // 5a. 20 DIRECT Conversations
     const directPairs: {
       key: string;
       userA: string;
@@ -1503,6 +1374,7 @@ async function main() {
       startDaysAgo: number;
       endMinutesAgo: number;
     }[] = [
+      // Heavy direct conversation (65 messages) for pagination testing
       {
         userB: heyId,
         userA: kevinId,
@@ -1607,6 +1479,7 @@ async function main() {
         key: 'dm-kevin-u11',
         userB: allChatUsers[13],
       },
+      // Empty direct conversation (0 messages edge case)
       {
         userA: kevinId,
         messageCount: 0,
@@ -1615,6 +1488,7 @@ async function main() {
         key: 'dm-kevin-empty',
         userB: allChatUsers[14],
       },
+      // Direct chats for Hey TaCuong & Ta Cuong & other users
       {
         userA: heyId,
         messageCount: 22,
@@ -1691,26 +1565,28 @@ async function main() {
       });
     }
 
+    // 5b. 10 GROUP Conversations
     const groupSpecs = [
       {
+        title: 'Dogs',
+        key: 'grp-dogs',
         endMinutesAgo: 8,
         messageCount: 25,
         startDaysAgo: 15,
-        createdById: heyId,
-        key: 'grp-ban-lien-lac',
-        title: 'Ban Liên lạc Gia phả Dòng họ',
+        createdById: kevinId,
         id: 'd16968ce-c248-436d-8b3f-058478429c7a',
-        memberIds: [heyId, taCuongId, minhId, linhId, huyId],
+        memberIds: [kevinId, heyId, taCuongId, minhId, linhId],
       },
       {
         endMinutesAgo: 2,
-        messageCount: 68,
+        messageCount: 68, // Deep message pagination test
         startDaysAgo: 29,
-        createdById: heyId,
-        key: 'grp-hoi-dong-gia-toc',
+        key: 'grp-core-eng',
+        createdById: kevinId,
+        title: 'Gia Pha Core Engineering',
         id: seedUuid('conversation', 'grp-core-eng'),
-        title: 'Hội đồng Gia tộc & Biên soạn Phả hệ',
         memberIds: [
+          kevinId,
           heyId,
           taCuongId,
           minhId,
@@ -1728,27 +1604,37 @@ async function main() {
         messageCount: 36,
         startDaysAgo: 24,
         endMinutesAgo: 15,
-        createdById: anhId,
-        key: 'grp-chi-truong',
-        title: 'Chi 1 — Việc họ & Mừng thọ',
+        createdById: heyId,
+        key: 'grp-product-design',
+        title: 'Product & Design Sync',
         id: seedUuid('conversation', 'grp-product-design'),
-        memberIds: [heyId, linhId, anhId, thaoId, vyId, allChatUsers[12], allChatUsers[13]],
+        memberIds: [
+          kevinId,
+          heyId,
+          linhId,
+          anhId,
+          thaoId,
+          vyId,
+          allChatUsers[12],
+          allChatUsers[13],
+        ],
       },
       {
         messageCount: 42,
         startDaysAgo: 21,
         endMinutesAgo: 32,
-        key: 'grp-gio-to',
-        createdById: thaoId,
-        title: 'Ban Tổ chức Lễ Giỗ Tổ & Việc họ',
+        createdById: tuanId,
+        key: 'grp-qa-release',
+        title: 'QA & Release Readiness',
         id: seedUuid('conversation', 'grp-qa-release'),
         memberIds: [
+          kevinId,
           heyId,
           taCuongId,
           minhId,
           tuanId,
           huyId,
-          thaoId,
+          namId,
           allChatUsers[14],
           allChatUsers[15],
           allChatUsers[16],
@@ -1759,60 +1645,60 @@ async function main() {
         startDaysAgo: 18,
         endMinutesAgo: 55,
         createdById: linhId,
-        key: 'grp-gap-mat-xuan',
-        memberIds: allChatUsers.slice(1, 15),
-        title: 'Họp mặt Đầu xuân Con cháu Hà Nội',
+        key: 'grp-hanoi-lunch',
+        title: 'Hà Nội Coffee & Lunch',
+        memberIds: allChatUsers.slice(0, 15),
         id: seedUuid('conversation', 'grp-hanoi-lunch'),
       },
       {
         messageCount: 24,
         startDaysAgo: 16,
+        createdById: heyId,
         endMinutesAgo: 110,
-        createdById: kevinId,
-        key: 'grp-ho-tro-tai-khoan',
+        key: 'grp-support',
+        title: 'Customer Support Escalations',
         id: seedUuid('conversation', 'grp-support'),
-        title: 'Hỗ trợ Tài khoản & Phân quyền Hệ thống',
-        memberIds: [kevinId, heyId, minhId, namId, huyId],
+        memberIds: [kevinId, heyId, anhId, huyId, allChatUsers[26], allChatUsers[27]],
       },
       {
         messageCount: 20,
         startDaysAgo: 14,
         endMinutesAgo: 190,
+        key: 'grp-security',
         createdById: kevinId,
-        key: 'grp-van-hanh-he-thong',
-        memberIds: [kevinId, heyId, minhId, namId],
+        title: 'Security & Incident Response',
         id: seedUuid('conversation', 'grp-security'),
-        title: 'Ban Quản trị Kỹ thuật & Bảo trì Hệ thống',
+        memberIds: [kevinId, heyId, minhId, huyId, namId],
       },
       {
         messageCount: 28,
         startDaysAgo: 12,
+        createdById: vyId,
         endMinutesAgo: 260,
-        createdById: thaoId,
-        key: 'grp-so-hoa-tu-lieu',
-        memberIds: allChatUsers.slice(1, 18),
-        title: 'Số hóa Sắc phong & Gia phả chữ Hán',
+        key: 'grp-beta-testers',
+        title: 'Mobile App Beta Testers',
+        memberIds: allChatUsers.slice(0, 18),
         id: seedUuid('conversation', 'grp-beta-testers'),
       },
       {
         endMinutesAgo: 6,
         messageCount: 48,
         startDaysAgo: 27,
-        createdById: heyId,
-        key: 'grp-dai-gia-dinh',
-        memberIds: allChatUsers.slice(1, 30),
+        createdById: kevinId,
+        key: 'grp-community-hall',
+        title: 'Gia Pha Community Hall',
+        memberIds: allChatUsers.slice(0, 30), // Large 30-member group
         id: seedUuid('conversation', 'grp-community-hall'),
-        title: 'Phòng Truyền thống Đại gia đình Nội – Ngoại',
       },
       {
-        messageCount: 0,
+        messageCount: 0, // Empty group edge case
         startDaysAgo: 3,
         createdById: heyId,
         endMinutesAgo: 400,
-        key: 'grp-du-an-tu-duong',
-        memberIds: [heyId, taCuongId, minhId, anhId],
+        key: 'grp-empty-planning',
+        title: 'Empty Planning Room',
+        memberIds: [kevinId, heyId, taCuongId, minhId],
         id: seedUuid('conversation', 'grp-empty-planning'),
-        title: 'Dự thảo Trùng tu Từ đường (Chưa có tin nhắn)',
       },
     ];
 
@@ -1843,33 +1729,21 @@ async function main() {
     await prisma.chatMessage.createMany({ data: messageRows });
 
     // ----------------------------------------------------------
-    // 6. THÔNG BÁO & LỊCH SỬ GỬI THÔNG BÁO ĐẨY
+    // 6. NOTIFICATIONS & NOTIFICATION DELIVERIES
     // ----------------------------------------------------------
     const notificationRows: Prisma.NotificationCreateManyInput[] = [];
     const deliveryRows: Prisma.NotificationDeliveryCreateManyInput[] = [];
 
-    // System admin only receives platform/chat/security notifications, never genealogy notifications
-    const SYSTEM_ADMIN_NOTIFICATION_TEMPLATES = NOTIFICATION_TEMPLATES.filter((tpl) =>
-      ['security.new_login', 'role.assigned', 'chat.mention', 'system.maintenance'].includes(
-        tpl.type,
-      ),
-    );
+    const actors = [kevinId, heyId, minhId, linhId, huyId, null];
 
-    const actors = [heyId, minhId, linhId, huyId, thaoId, null];
-
-    function addNotificationsForUser(
-      userId: string,
-      userTag: string,
-      count: number,
-      isSysAdmin = false,
-    ) {
+    function addNotificationsForUser(userId: string, userTag: string, count: number) {
       const userTokens = fcmTokensByUser.get(userId) ?? [];
-      const templates = isSysAdmin ? SYSTEM_ADMIN_NOTIFICATION_TEMPLATES : NOTIFICATION_TEMPLATES;
 
       for (let n = 0; n < count; n++) {
-        const tpl = templates[n % templates.length];
+        const tpl = NOTIFICATION_TEMPLATES[n % NOTIFICATION_TEMPLATES.length];
         const notifId = seedUuid('notification', `${userTag}-${n}`);
         const createdAt = minutesAgo(n * 95 + 15);
+        // Roughly 40% unread, 60% read (recent ones mostly unread)
         const isRead = n >= Math.ceil(count * 0.4) && n % 5 !== 0;
         const readAt = isRead ? new Date(createdAt.getTime() + 18 * 60 * 1000) : null;
         const actorId = actors[(n + userTag.length) % actors.length];
@@ -1890,10 +1764,11 @@ async function main() {
           type: tpl.type,
           actorId: finalActorId,
           dedupKey: n % 4 === 0 ? `seed-dedup:${tpl.type}:${n}` : null,
-          title: `${tpl.title}${n >= templates.length ? ` #${n + 1}` : ''}`,
           metadata: tpl.metadata ? { ...tpl.metadata, seedIndex: n } : undefined,
+          title: `${tpl.title}${n >= NOTIFICATION_TEMPLATES.length ? ` #${n + 1}` : ''}`,
         });
 
+        // Create NotificationDelivery rows covering all 5 statuses
         if (userTokens.length > 0 && n < 22) {
           const tokenInfo = userTokens[n % userTokens.length];
           let status: NotificationDeliveryStatus;
@@ -1910,13 +1785,13 @@ async function main() {
             attempts = 1;
             failedAt = new Date(createdAt.getTime() + 5_000);
             errorCode = 'messaging/registration-token-not-registered';
-            lastError = 'Mã đăng ký thiết bị thông báo đẩy đã hết hiệu lực.';
+            lastError = 'Requested entity was not found.';
           } else if (n % 11 === 8) {
             status = NotificationDeliveryStatus.FAILED;
             attempts = 5;
             failedAt = new Date(createdAt.getTime() + 10 * 60 * 1000);
             errorCode = 'messaging/internal-error';
-            lastError = 'Máy chủ thông báo đẩy gặp sự cố tạm thời sau 5 lần thử lại.';
+            lastError = 'FCM backend encountered an internal error after 5 attempts.';
           } else if (n % 11 === 7) {
             status = NotificationDeliveryStatus.PROCESSING;
             attempts = 1;
@@ -1950,24 +1825,21 @@ async function main() {
       }
     }
 
-    addNotificationsForUser(kevinId, 'kevin', 24, true);
-    addNotificationsForUser(heyId, 'hey', 38, false);
-    addNotificationsForUser(taCuongId, 'tacuong', 36, false);
+    // 4+ pages of notifications for each of the 3 primary accounts
+    addNotificationsForUser(kevinId, 'kevin', 42);
+    addNotificationsForUser(heyId, 'hey', 38);
+    addNotificationsForUser(taCuongId, 'tacuong', 36);
 
+    // Additional notifications across 20 other seeded users
     for (let i = 3; i < Math.min(23, activeVerifiedUserIds.length); i++) {
-      addNotificationsForUser(activeVerifiedUserIds[i], `user-${i}`, 6, false);
+      addNotificationsForUser(activeVerifiedUserIds[i], `user-${i}`, 6);
     }
 
     await prisma.notification.createMany({ data: notificationRows });
     await prisma.notificationDelivery.createMany({ data: deliveryRows });
 
     // ----------------------------------------------------------
-    // KHỞI TẠO TOÀN BỘ DỮ LIỆU GIA PHẢ, CHI HỌ, THÀNH VIÊN & MEMBERSHIP
-    // ----------------------------------------------------------
-    await seedGiaPha(prisma);
-
-    // ----------------------------------------------------------
-    // TỔNG KẾT
+    // SUMMARY
     // ----------------------------------------------------------
     const [
       roleCount,
@@ -1982,11 +1854,6 @@ async function main() {
       msgCount,
       notifCount,
       deliveryCount,
-      genealogyCount,
-      personCount,
-      membershipCount,
-      approvalCount,
-      sysAdminMemberships,
     ] = await Promise.all([
       prisma.role.count(),
       prisma.permission.count(),
@@ -2000,37 +1867,25 @@ async function main() {
       prisma.chatMessage.count(),
       prisma.notification.count(),
       prisma.notificationDelivery.count(),
-      prisma.genealogy.count(),
-      prisma.person.count(),
-      prisma.genealogyMembership.count(),
-      prisma.approvalRequest.count(),
-      prisma.genealogyMembership.count({
-        where: { user: { roles: { some: { role: { name: 'system-admin' } } } } },
-      }),
     ]);
 
-    console.warn('Hoàn tất khởi tạo dữ liệu mẫu toàn hệ thống Gia Phả Việt!');
+    console.warn('Seed completed successfully!');
     console.warn(
       JSON.stringify(
         {
           roles: roleCount,
           users: userCount,
           fcmTokens: fcmCount,
-          persons: personCount,
           chatMessages: msgCount,
           sessions: sessionCount,
           conversations: convCount,
           userRoles: userRoleCount,
           notifications: notifCount,
-          genealogies: genealogyCount,
           permissions: permissionCount,
           rolePermissions: rolePermCount,
-          approvalRequests: approvalCount,
           conversationMembers: memberCount,
-          genealogyMemberships: membershipCount,
           notificationDeliveries: deliveryCount,
           defaultSeedPassword: DEFAULT_SEED_PASSWORD,
-          systemAdminMemberships: sysAdminMemberships,
         },
         null,
         2,
@@ -2042,6 +1897,6 @@ async function main() {
 }
 
 main().catch((error) => {
-  console.error('Khởi tạo dữ liệu mẫu thất bại:', error);
+  console.error('Seed failed:', error);
   process.exit(1);
 });

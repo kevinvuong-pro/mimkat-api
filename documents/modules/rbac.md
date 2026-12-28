@@ -84,36 +84,16 @@ cần gán một Role chứa những Permission tương ứng.
 
 Ví dụ, hệ thống có ba Role mặc định:
 
-**system-admin (Quản trị viên hệ thống)**
+**system-admin**
 
-Đây là vai trò quản trị viên nền tảng hệ thống. Vai trò này **không dùng quyền
-wildcard `*/*`** và **không có quyền truy cập hoặc can thiệp vào dữ liệu gia phả**
-(`genealogies`, `persons`, `relationships`, `approvals`, `content`).
+Đây là vai trò quản trị viên hệ thống, sở hữu toàn bộ quyền thông qua
+Permission đặc biệt `*/*`.
 
-Phạm vi của `system-admin` bao gồm:
+**admin**
 
-- Quản trị phân quyền và tài khoản: `roles/*`, `permissions/*`, `users/*`
-- Thông báo và tin nhắn trên hệ thống: `notifications/*`, `chat/*`
-- Đặc quyền quản trị RBAC: được phép chỉnh sửa các vai trò hệ thống khác (ngoài
-  `system-admin`), tạo/sửa/xóa mọi vai trò và gán bất kỳ vai trò nào cho người
-  dùng.
-- Ràng buộc tách biệt danh tính: tài khoản `system-admin` **không được tham gia dòng họ (`genealogy_memberships`)** và **chỉ giữ duy nhất vai trò `system-admin`** (không gộp chung với các vai trò khác).
-
-**Phạm vi quyền theo gia phả (`genealogy_memberships`)**
-
-Ngoài RBAC động toàn cục (`roles`, `permissions`, `user_roles`, `role_permissions`), hệ thống sử dụng bảng `genealogy_memberships` với enum `MembershipRole` (`ADMIN | MEMBER`) để kiểm soát quyền theo từng gia phả:
-
-1. `system-admin` (Quản trị viên hệ thống): quản trị nền tảng (`roles/*`, `permissions/*`, `users/*`, `notifications/*`, `chat/*`), **cấm xem/tạo/sửa dữ liệu bên trong gia phả**.
-2. `admin` (`ADMIN`): quản trị toàn bộ dữ liệu, thành viên, quan hệ hôn nhân/huyết thống và phê duyệt đề xuất trong phạm vi gia phả được phân quyền. Không hiển thị nút gửi đề xuất thay đổi trên `/approvals` vì có thể thao tác trực tiếp.
-3. `user` (`MEMBER`): tài khoản mới đăng ký mặc định có role `user`, **chưa thuộc gia phả nào**. Chỉ sau khi gửi yêu cầu tham gia (`POST /memberships/request`) và được quản trị viên duyệt (`APPROVED`), tài khoản mới xem được cây gia phả tương ứng và gửi đề xuất chỉnh sửa từ bảng thông tin node (không truy cập được trang `/approvals`).
-
-Tài khoản `User` hoàn toàn **tách biệt với `Person`** (đã gỡ bỏ `user_persons` và `person_identity_links`). Mọi yêu cầu chỉnh sửa dữ liệu cá nhân/gia phả đi qua quy trình `approvals` để quản trị viên xét duyệt và lưu lịch sử trong `approval_history`.
-
-**admin (Quản trị viên gia phả)**
-
-Đây là vai trò quản trị viên nghiệp vụ gia phả, được cấp các quyền để quản lý
-các sổ gia phả, hồ sơ cá nhân, quan hệ huyết thống – hôn nhân, phê duyệt đề
-xuất, tư liệu – sự kiện dòng họ, tin nhắn, thông báo và phân quyền thành viên.
+Đây là vai trò quản trị viên thông thường, được cấp các quyền cần thiết để
+quản lý hệ thống, người dùng và các chức năng nghiệp vụ theo Permission được
+gán.
 
 Ví dụ:
 
@@ -430,8 +410,7 @@ cấu hình kiểm tra quyền.
 
 Hiện tại, RBAC (`RbacGuard` / `@RequirePermission`) đã được áp dụng cho các
 endpoint quản trị `/admin/rbac/*`, các endpoint thông báo `/notifications/*`,
-`/admin/notifications`, toàn bộ module chat `/chat/*` (cả REST và Socket.IO),
-và toàn bộ các module gia phả (`/genealogies/*`, `/tree/*`, `/kinship/*`, `/approvals/*`, `/content/*`).
-Các endpoint xác thực và hồ sơ tài khoản cá nhân (`/auth/*`, `/verification/*`,
+`/admin/notifications`, và toàn bộ module chat `/chat/*` (cả REST và Socket.IO).
+Các endpoint xác thực và hồ sơ cá nhân (`/auth/*`, `/verification/*`,
 `/users/*`) vẫn sử dụng `JwtAuthGuard` hoặc `@Public()` theo phạm vi của người
 dùng hiện tại.
