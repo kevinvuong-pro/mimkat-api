@@ -762,6 +762,7 @@ export class GenealogiesService {
         where,
         skip: pagination.skip,
         take: pagination.limit,
+        orderBy: [{ generationIndex: 'asc' }, { birthOrderInFamily: 'asc' }, { createdAt: 'asc' }],
         include: {
           childRelationships: {
             where: { deletedAt: null },
@@ -771,7 +772,6 @@ export class GenealogiesService {
             },
           },
         },
-        orderBy: [{ generationIndex: 'asc' }, { birthOrderInFamily: 'asc' }, { createdAt: 'asc' }],
       }),
       this.prisma.person.count({ where }),
     ]);
