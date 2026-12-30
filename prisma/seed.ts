@@ -179,6 +179,12 @@ const SYSTEM_PERMISSIONS = [
     id: '00000000-0000-4000-8000-000000000304',
     description: 'Create and manage group conversations',
   },
+  {
+    action: 'read',
+    resource: 'audit',
+    description: 'View system audit logs',
+    id: '00000000-0000-4000-8000-000000000402',
+  },
 ] as const;
 
 const CUSTOM_PERMISSIONS = [

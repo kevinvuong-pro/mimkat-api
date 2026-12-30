@@ -64,6 +64,9 @@ model User {
   conversationsCreated    Conversation[]       @relation("ConversationCreator")
   sentMessages            ChatMessage[]
 
+  // Audit Log
+  auditLogs AuditLog[] @relation("AuditLogActor")
+
   // Indexes
   @@index([isEmailVerified, createdAt])
   @@index([verificationTokenExpiry])
@@ -413,4 +416,44 @@ model NotificationDelivery {
   @@index([status, updatedAt])
   @@index([fcmTokenId, status])
   @@map("notification_deliveries")
+}
+
+// ============================================================
+// AUDIT LOG
+// ============================================================
+
+enum AuditScope {
+  SYSTEM
+}
+
+model AuditLog {
+  id String @id @default(uuid())
+
+  // Scope
+  scope AuditScope @default(SYSTEM)
+
+  // Actor
+  actorId String?
+
+  // Action details
+  action     String
+  entityType String
+  entityId   String?
+  metadata   Json?
+
+  // Request context
+  ipAddress String?
+  userAgent String?
+
+  // Timestamps
+  createdAt DateTime @default(now())
+
+  // Relations
+  actor User? @relation("AuditLogActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  // Indexes
+  @@index([scope, createdAt])
+  @@index([actorId, createdAt])
+  @@index([entityType, entityId])
+  @@map("audit_logs")
 }

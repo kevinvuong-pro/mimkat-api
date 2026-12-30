@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 
 import { ResponseInterceptor } from '@/common/interceptors';
+import { RequestContextInterceptor } from '@/common/context/request-context';
 
 export function createAppValidationPipe(): ValidationPipe {
   return new ValidationPipe({
@@ -47,5 +48,5 @@ export function createAppValidationPipe(): ValidationPipe {
 
 export function configureHttpPipeline(app: INestApplication): void {
   app.useGlobalPipes(createAppValidationPipe());
-  app.useGlobalInterceptors(new ResponseInterceptor());
+  app.useGlobalInterceptors(new RequestContextInterceptor(), new ResponseInterceptor());
 }

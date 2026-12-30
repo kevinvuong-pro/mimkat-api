@@ -2,7 +2,7 @@ import { Transform } from 'class-transformer';
 import { Matches, IsString, MaxLength, MinLength, IsOptional } from 'class-validator';
 
 const RESERVED_USERNAMES_REGEX =
-  /^(?!(?:me|api|auth|home|null|admin|login|avatar|health|sessions|password|messages|register|undefined|notifications|access-control|verify-email|reset-password|forgot-password)$)[a-zA-Z0-9]([._](?![._])|[a-zA-Z0-9]){1,18}[a-zA-Z0-9]$/i;
+  /^(?!(?:me|api|auth|home|null|admin|audit|login|avatar|health|sessions|password|messages|register|undefined|system-audit|notifications|access-control|verify-email|reset-password|forgot-password)$)[a-zA-Z0-9]([._](?![._])|[a-zA-Z0-9]){1,18}[a-zA-Z0-9]$/i;
 
 const emptyStringToNull = ({ value }: { value: unknown }) => (value === '' ? null : value);
 

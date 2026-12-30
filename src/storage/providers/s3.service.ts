@@ -1,5 +1,6 @@
 import {
   S3Client,
+  GetObjectCommand,
   PutObjectCommand,
   HeadBucketCommand,
   DeleteObjectCommand,
@@ -153,5 +154,19 @@ export class S3Service implements DestroyableStorageProvider {
         },
       );
     }
+  }
+
+  async download(key: string): Promise<Buffer> {
+    const response = await this.s3Client.send(
+      new GetObjectCommand({
+        Key: key,
+        Bucket: this.bucketName,
+      }),
+    );
+    if (!response.Body) {
+      throw new Error('S3 returned empty body');
+    }
+    const bytes = await response.Body.transformToByteArray();
+    return Buffer.from(bytes);
   }
 }

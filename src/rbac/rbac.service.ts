@@ -7,11 +7,12 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
-import { Prisma } from '@/generated/prisma/client';
+import { AuditService } from '@/audit/audit.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { CreateRoleDto } from '@/rbac/dto/create-role.dto';
 import { UpdateRoleDto } from '@/rbac/dto/update-role.dto';
-import { buildAvatarUrl } from '@/common/utils/avatar.util';
+import { resolveUserAvatar } from '@/common/utils/avatar.util';
+import { Prisma, AuditScope } from '@/generated/prisma/client';
 import { AssignUserRolesDto } from '@/rbac/dto/assign-user-roles.dto';
 import { CreatePermissionDto } from '@/rbac/dto/create-permission.dto';
 import { UpdatePermissionDto } from '@/rbac/dto/update-permission.dto';
@@ -44,6 +45,7 @@ export class RbacService {
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly config?: ConfigService,
+    @Optional() private readonly auditService?: AuditService,
   ) {}
 
   async getPermissions(userId: string, database: RbacDatabase = this.prisma): Promise<string[]> {
@@ -236,19 +238,7 @@ export class RbacService {
       this.prisma.user.count({ where }),
     ]);
 
-    const s3Endpoint = this.config?.get<string>('S3_ENDPOINT') ?? process.env.S3_ENDPOINT;
-    const s3BucketName = this.config?.get<string>('S3_BUCKET_NAME') ?? process.env.S3_BUCKET_NAME;
-    const storageProvider =
-      this.config?.get<string>('STORAGE_PROVIDER') ?? process.env.STORAGE_PROVIDER;
-    const cloudinaryCloudName =
-      this.config?.get<string>('CLOUDINARY_CLOUD_NAME') ?? process.env.CLOUDINARY_CLOUD_NAME;
-    const resolvedUsers = users.map((user) => ({
-      ...user,
-      avatar: buildAvatarUrl(user.avatar, s3Endpoint, s3BucketName, {
-        storageProvider,
-        cloudinaryCloudName,
-      }),
-    }));
+    const resolvedUsers = users.map((user) => resolveUserAvatar(user, this.config));
 
     return createPaginatedData(resolvedUsers, total, page, limit);
   }
@@ -267,7 +257,7 @@ export class RbacService {
 
         await this.assertPermissionIdsCanBeGranted(actorGrants, dto.permissionIds, transaction);
 
-        return transaction.role.create({
+        const created = await transaction.role.create({
           include: {
             _count: { select: { users: true } },
             permissions: { include: { permission: true } },
@@ -282,6 +272,20 @@ export class RbacService {
             },
           },
         });
+        if (this.auditService) {
+          await this.auditService.log(
+            {
+              actorId,
+              entityType: 'ROLE',
+              entityId: created.id,
+              action: 'ROLE_CREATED',
+              scope: AuditScope.SYSTEM,
+              metadata: { name: created.name, permissionCount: dto.permissionIds.length },
+            },
+            transaction,
+          );
+        }
+        return created;
       },
     );
   }
@@ -324,7 +328,7 @@ export class RbacService {
           }
         }
 
-        return transaction.role.update({
+        const updated = await transaction.role.update({
           where: { id: roleId },
           include: {
             _count: { select: { users: true } },
@@ -335,6 +339,24 @@ export class RbacService {
             ...(dto.description !== undefined && { description: dto.description }),
           },
         });
+        if (this.auditService) {
+          await this.auditService.log(
+            {
+              actorId,
+              entityId: roleId,
+              entityType: 'ROLE',
+              action: 'ROLE_UPDATED',
+              scope: AuditScope.SYSTEM,
+              metadata: {
+                name: updated.name,
+                previousName: role.name,
+                permissionsUpdated: Boolean(dto.permissionIds),
+              },
+            },
+            transaction,
+          );
+        }
+        return updated;
       },
     );
   }
@@ -354,6 +376,19 @@ export class RbacService {
         if (role.isSystem) throw new ConflictException('System roles cannot be deleted');
 
         await transaction.role.delete({ where: { id: roleId } });
+        if (this.auditService) {
+          await this.auditService.log(
+            {
+              actorId,
+              entityId: roleId,
+              entityType: 'ROLE',
+              action: 'ROLE_DELETED',
+              scope: AuditScope.SYSTEM,
+              metadata: { name: role.name },
+            },
+            transaction,
+          );
+        }
       },
     );
   }
@@ -366,7 +401,21 @@ export class RbacService {
       });
       if (existing) throw new ConflictException('Permission already exists');
 
-      return transaction.permission.create({ data: dto });
+      const created = await transaction.permission.create({ data: dto });
+      if (this.auditService) {
+        await this.auditService.log(
+          {
+            actorId,
+            entityId: created.id,
+            entityType: 'PERMISSION',
+            scope: AuditScope.SYSTEM,
+            action: 'PERMISSION_CREATED',
+            metadata: { action: created.action, resource: created.resource },
+          },
+          transaction,
+        );
+      }
+      return created;
     });
   }
 
@@ -399,7 +448,7 @@ export class RbacService {
           throw new ConflictException('Permission already exists');
         }
 
-        return transaction.permission.update({
+        const updated = await transaction.permission.update({
           where: { id: permissionId },
           data: {
             ...(dto.resource !== undefined && { resource: dto.resource }),
@@ -407,6 +456,20 @@ export class RbacService {
             ...(dto.description !== undefined && { description: dto.description }),
           },
         });
+        if (this.auditService) {
+          await this.auditService.log(
+            {
+              actorId,
+              entityId: permissionId,
+              entityType: 'PERMISSION',
+              scope: AuditScope.SYSTEM,
+              action: 'PERMISSION_UPDATED',
+              metadata: { action: updated.action, resource: updated.resource },
+            },
+            transaction,
+          );
+        }
+        return updated;
       },
     );
   }
@@ -431,6 +494,18 @@ export class RbacService {
 
         await this.assertPermissionUsageCanBeManaged(actorGrants, permissionId, transaction);
         await transaction.permission.delete({ where: { id: permissionId } });
+        if (this.auditService) {
+          await this.auditService.log(
+            {
+              actorId,
+              entityId: permissionId,
+              entityType: 'PERMISSION',
+              scope: AuditScope.SYSTEM,
+              action: 'PERMISSION_DELETED',
+            },
+            transaction,
+          );
+        }
       },
     );
   }
@@ -506,6 +581,22 @@ export class RbacService {
           await transaction.userRole.createMany({
             data: dto.roleIds.map((roleId) => ({ roleId, userId, assignedBy: actorId })),
           });
+        }
+        if (this.auditService) {
+          await this.auditService.log(
+            {
+              actorId,
+              entityId: userId,
+              entityType: 'USER',
+              scope: AuditScope.SYSTEM,
+              action: 'USER_ROLES_UPDATED',
+              metadata: {
+                newRoles: roles.map((role) => role.name),
+                previousRoles: currentRoles.map(({ role }) => role.name),
+              },
+            },
+            transaction,
+          );
         }
         return transaction.userRole.findMany({
           where: { userId },

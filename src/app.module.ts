@@ -10,6 +10,7 @@ import { AuthModule } from '@/auth/auth.module';
 import { ChatModule } from '@/chat/chat.module';
 import { RbacModule } from '@/rbac/rbac.module';
 import { AppController } from '@/app.controller';
+import { AuditModule } from '@/audit/audit.module';
 import { RedisModule } from '@/redis/redis.module';
 import { TasksModule } from '@/tasks/tasks.module';
 import { UsersModule } from '@/users/users.module';
@@ -51,6 +52,7 @@ import { ImageProcessingModule } from '@/image-processing/image-processing.modul
     }),
     ScheduleModule.forRoot(),
     RedisModule,
+    AuditModule,
     AuthModule,
     ChatModule,
     RbacModule,
