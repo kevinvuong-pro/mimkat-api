@@ -51,7 +51,7 @@ export class RequestContextInterceptor implements NestInterceptor {
     };
 
     return new Observable((subscriber) => {
-      runWithRequestContext(store, () => {
+      return runWithRequestContext(store, () => {
         const sub = next.handle().subscribe(subscriber);
         return () => sub.unsubscribe();
       });

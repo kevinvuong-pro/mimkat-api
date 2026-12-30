@@ -69,23 +69,8 @@ export class AuditService {
     return createPaginatedData(items, total, pagination.page, pagination.limit);
   }
 
-  async listSystemLogs(
-    pagination: PaginationParams,
-    filters?: { action?: string; actorId?: string; entityType?: string },
-  ) {
-    const action = filters?.action?.trim();
-    const entityType = filters?.entityType?.trim();
-    const actorId = filters?.actorId?.trim();
-
-    return this.queryLogs(
-      {
-        scope: AuditScope.SYSTEM,
-        ...(action ? { action: { contains: action, mode: 'insensitive' } } : {}),
-        ...(entityType ? { entityType: { equals: entityType, mode: 'insensitive' } } : {}),
-        ...(actorId ? { actorId } : {}),
-      },
-      pagination,
-    );
+  async listSystemLogs(pagination: PaginationParams) {
+    return this.queryLogs({ scope: AuditScope.SYSTEM }, pagination);
   }
 
   async listGenealogyLogs(
