@@ -4,10 +4,20 @@ import * as crypto from 'crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 
 import {
+  Gender,
+  AuditScope,
   type Prisma,
   PrismaClient,
+  ProposalType,
   PushPlatform,
+  DatePrecision,
+  GenealogyRole,
+  MilestoneType,
+  MarriageStatus,
+  ProposalStatus,
+  ParentChildType,
   ConversationType,
+  MembershipStatus,
   NotificationDeliveryStatus,
 } from '../src/generated/prisma/client.js';
 
@@ -179,6 +189,18 @@ const SYSTEM_PERMISSIONS = [
     id: '00000000-0000-4000-8000-000000000304',
     description: 'Create and manage group conversations',
   },
+  {
+    action: 'create',
+    resource: 'genealogies',
+    description: 'Create new genealogies',
+    id: '00000000-0000-4000-8000-000000000401',
+  },
+  {
+    action: 'read',
+    resource: 'audit',
+    description: 'View system audit logs',
+    id: '00000000-0000-4000-8000-000000000402',
+  },
 ] as const;
 
 const CUSTOM_PERMISSIONS = [
@@ -225,14 +247,7 @@ const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
     'notifications/manage_devices',
   ],
   admin: [
-    'roles/read',
-    'roles/create',
-    'roles/update',
-    'roles/delete',
-    'permissions/read',
-    'permissions/manage',
-    'users/read',
-    'users/assign_roles',
+    'genealogies/create',
     'notifications/read',
     'notifications/manage_devices',
     'notifications/create',
@@ -998,6 +1013,12 @@ async function main() {
       }
     }
 
+    // Authoritatively sync system role permissions (removes legacy migration grants not in matrix)
+    await prisma.rolePermission.deleteMany({
+      where: {
+        roleId: { in: SYSTEM_ROLES.map((role) => role.id) },
+      },
+    });
     await prisma.rolePermission.createMany({
       skipDuplicates: true,
       data: systemRolePermissionPairs,
@@ -1839,6 +1860,647 @@ async function main() {
     await prisma.notificationDelivery.createMany({ data: deliveryRows });
 
     // ----------------------------------------------------------
+    // 6. GENEALOGY DOMAIN SAMPLE DATA (IDEMPOTENT)
+    // ----------------------------------------------------------
+    const nguyenId = seedUuid('genealogy', 'ho-nguyen');
+    const tranId = seedUuid('genealogy', 'ho-tran');
+
+    await prisma.genealogy.createMany({
+      skipDuplicates: true,
+      data: [
+        {
+          id: nguyenId,
+          ownerId: heyId,
+          isDiscoverable: true,
+          name: 'Gia phả họ Nguyễn Đức',
+          description:
+            'Dòng họ Nguyễn Đức khởi nguồn từ vùng đồng bằng Bắc Bộ, lưu giữ thông tin các thế hệ và ngày giỗ truyền thống.',
+        },
+        {
+          id: tranId,
+          ownerId: minhId,
+          isDiscoverable: true,
+          name: 'Gia phả họ Trần Minh',
+          description:
+            'Tư liệu gia phả chi trưởng họ Trần Minh tại miền Trung, kết nối các chi nhánh trong và ngoài nước.',
+        },
+      ],
+    });
+
+    // Memberships:
+    // - kevin (system-admin) intentionally has NO genealogy membership
+    // - hey (admin) is OWNER of ho Nguyen, MEMBER of ho Tran
+    // - minh (admin) is ADMIN of ho Nguyen, OWNER of ho Tran
+    // - tacuong (user) is MEMBER of BOTH genealogies
+    // - anh (user) has a PENDING join request to ho Nguyen
+    await prisma.genealogyMembership.createMany({
+      skipDuplicates: true,
+      data: [
+        {
+          userId: heyId,
+          reviewedById: heyId,
+          genealogyId: nguyenId,
+          reviewedAt: daysAgo(90),
+          role: GenealogyRole.OWNER,
+          status: MembershipStatus.APPROVED,
+          id: seedUuid('gmem', 'nguyen-hey'),
+        },
+        {
+          userId: minhId,
+          reviewedById: heyId,
+          genealogyId: nguyenId,
+          reviewedAt: daysAgo(85),
+          role: GenealogyRole.ADMIN,
+          status: MembershipStatus.APPROVED,
+          id: seedUuid('gmem', 'nguyen-minh'),
+        },
+        {
+          userId: taCuongId,
+          reviewedById: heyId,
+          genealogyId: nguyenId,
+          reviewedAt: daysAgo(60),
+          role: GenealogyRole.MEMBER,
+          status: MembershipStatus.APPROVED,
+          id: seedUuid('gmem', 'nguyen-tacuong'),
+        },
+        {
+          userId: anhId,
+          genealogyId: nguyenId,
+          role: GenealogyRole.MEMBER,
+          status: MembershipStatus.PENDING,
+          id: seedUuid('gmem', 'nguyen-anh-pending'),
+          message:
+            'Cháu thuộc chi 2 họ Nguyễn Đức, xin phép gia nhập để cập nhật thông tin ông bà.',
+        },
+        {
+          userId: minhId,
+          genealogyId: tranId,
+          reviewedById: minhId,
+          reviewedAt: daysAgo(70),
+          role: GenealogyRole.OWNER,
+          id: seedUuid('gmem', 'tran-minh'),
+          status: MembershipStatus.APPROVED,
+        },
+        {
+          userId: heyId,
+          genealogyId: tranId,
+          reviewedById: minhId,
+          reviewedAt: daysAgo(50),
+          role: GenealogyRole.MEMBER,
+          id: seedUuid('gmem', 'tran-hey'),
+          status: MembershipStatus.APPROVED,
+        },
+        {
+          userId: taCuongId,
+          genealogyId: tranId,
+          reviewedById: minhId,
+          reviewedAt: daysAgo(45),
+          role: GenealogyRole.MEMBER,
+          status: MembershipStatus.APPROVED,
+          id: seedUuid('gmem', 'tran-tacuong'),
+        },
+      ],
+    });
+
+    // Persons in Ho Nguyen (4 generations, male & female branches, partial dates, lunar death)
+    const pN = (k: string) => seedUuid('person-nguyen', k);
+    await prisma.genealogyPerson.createMany({
+      skipDuplicates: true,
+      data: [
+        {
+          birthYear: 1920,
+          deathYear: 1995,
+          isDeceased: true,
+          deathLunarDay: 15,
+          createdById: heyId,
+          deathIsLunar: true,
+          deathLunarMonth: 8,
+          gender: Gender.MALE,
+          deathLunarYear: 1995,
+          deathPlace: 'Hà Nội',
+          genealogyId: nguyenId,
+          id: pN('gen1-to-ong'),
+          birthPlace: 'Nam Định',
+          fullName: 'Nguyễn Đức Tổ',
+          deathDatePrecision: DatePrecision.DAY,
+          birthDatePrecision: DatePrecision.YEAR,
+          biography: 'Cụ tổ chi trưởng họ Nguyễn Đức.',
+        },
+        {
+          birthYear: 1924,
+          deathYear: 2002,
+          isDeceased: true,
+          deathLunarDay: 10,
+          createdById: heyId,
+          deathIsLunar: true,
+          deathLunarMonth: 3,
+          deathLunarYear: 2002,
+          id: pN('gen1-to-ba'),
+          gender: Gender.FEMALE,
+          genealogyId: nguyenId,
+          birthPlace: 'Thái Bình',
+          fullName: 'Lê Thị Hiền',
+          deathDatePrecision: DatePrecision.DAY,
+          birthDatePrecision: DatePrecision.YEAR,
+        },
+        {
+          birthDay: 20,
+          birthMonth: 4,
+          birthYear: 1952,
+          isDeceased: false,
+          createdById: heyId,
+          id: pN('gen2-nam'),
+          gender: Gender.MALE,
+          birthPlace: 'Hà Nội',
+          genealogyId: nguyenId,
+          fullName: 'Nguyễn Đức Nam',
+          birthDatePrecision: DatePrecision.DAY,
+        },
+        {
+          birthMonth: 11,
+          birthYear: 1956,
+          isDeceased: false,
+          createdById: heyId,
+          id: pN('gen2-lan'),
+          birthPlace: 'Hà Nội',
+          gender: Gender.FEMALE,
+          genealogyId: nguyenId,
+          fullName: 'Nguyễn Thị Lan',
+          birthDatePrecision: DatePrecision.MONTH,
+          notes: 'Nhánh ngoại — con cháu theo họ mẹ vẫn được ghi nhận đầy đủ.',
+        },
+        {
+          birthDay: 12,
+          birthMonth: 6,
+          birthYear: 1982,
+          isDeceased: false,
+          createdById: heyId,
+          gender: Gender.MALE,
+          id: pN('gen3-minh'),
+          birthPlace: 'Hà Nội',
+          genealogyId: nguyenId,
+          fullName: 'Nguyễn Đức Minh',
+          birthDatePrecision: DatePrecision.DAY,
+        },
+        {
+          birthDay: 14,
+          birthMonth: 2,
+          birthYear: 1990,
+          isDeceased: false,
+          createdById: heyId,
+          gender: Gender.MALE,
+          id: pN('gen3-cuong'),
+          genealogyId: nguyenId,
+          fullName: 'Nguyễn Đức Cường',
+          birthPlace: 'TP. Hồ Chí Minh',
+          birthDatePrecision: DatePrecision.DAY,
+        },
+        {
+          birthDay: 5,
+          birthMonth: 9,
+          birthYear: 1986,
+          isDeceased: false,
+          createdById: heyId,
+          id: pN('gen3-mai'),
+          birthPlace: 'Hà Nội',
+          gender: Gender.FEMALE,
+          genealogyId: nguyenId,
+          fullName: 'Phạm Thị Mai',
+          birthDatePrecision: DatePrecision.DAY,
+          notes: 'Con của bà Nguyễn Thị Lan (nhánh ngoại).',
+        },
+        {
+          birthYear: 1975,
+          isDeceased: false,
+          createdById: heyId,
+          gender: Gender.MALE,
+          genealogyId: nguyenId,
+          id: pN('independent-root'),
+          birthDatePrecision: DatePrecision.YEAR,
+          fullName: 'Nguyễn Văn Khải (chưa rõ nhánh)',
+          notes: 'Hồ sơ độc lập chờ xác minh quan hệ tổ tiên.',
+        },
+        {
+          birthDay: 3,
+          birthMonth: 7,
+          birthYear: 1989,
+          isDeceased: false,
+          createdById: heyId,
+          id: pN('gen3-hoa'),
+          birthPlace: 'Hà Nội',
+          gender: Gender.FEMALE,
+          genealogyId: nguyenId,
+          fullName: 'Nguyễn Thị Hoa',
+          birthDatePrecision: DatePrecision.DAY,
+          notes: 'Con nuôi của ông Nguyễn Đức Nam (cùng thế hệ đời 3).',
+        },
+        {
+          birthDay: 19,
+          birthMonth: 11,
+          birthYear: 2012,
+          isDeceased: false,
+          createdById: heyId,
+          id: pN('gen4-bao'),
+          gender: Gender.MALE,
+          birthPlace: 'Hà Nội',
+          genealogyId: nguyenId,
+          fullName: 'Nguyễn Đức Bảo',
+          birthDatePrecision: DatePrecision.DAY,
+          notes: 'Chắt đích tôn (đời 4) — con của Nguyễn Đức Minh.',
+        },
+      ],
+    });
+
+    // Persons in Ho Tran (separate Person record for the same User tacuong!)
+    const pT = (k: string) => seedUuid('person-tran', k);
+    await prisma.genealogyPerson.createMany({
+      skipDuplicates: true,
+      data: [
+        {
+          birthYear: 1930,
+          deathYear: 2010,
+          isDeceased: true,
+          id: pT('gen1-ong'),
+          createdById: minhId,
+          gender: Gender.MALE,
+          genealogyId: tranId,
+          fullName: 'Trần Minh Khang',
+          birthDatePrecision: DatePrecision.YEAR,
+          deathDatePrecision: DatePrecision.YEAR,
+        },
+        {
+          birthDay: 14,
+          birthMonth: 2,
+          birthYear: 1990,
+          isDeceased: false,
+          createdById: minhId,
+          gender: Gender.MALE,
+          genealogyId: tranId,
+          id: pT('gen2-tacuong'),
+          fullName: 'Trần Bảo Cường',
+          birthDatePrecision: DatePrecision.DAY,
+        },
+      ],
+    });
+
+    // Link tacuong account to TWO DIFFERENT Person records across two genealogies
+    await prisma.personAccountAssociation.createMany({
+      skipDuplicates: true,
+      data: [
+        {
+          linkedById: heyId,
+          userId: taCuongId,
+          genealogyId: nguyenId,
+          personId: pN('gen3-cuong'),
+          id: seedUuid('paa', 'nguyen-tacuong'),
+        },
+        {
+          userId: taCuongId,
+          linkedById: minhId,
+          genealogyId: tranId,
+          personId: pT('gen2-tacuong'),
+          id: seedUuid('paa', 'tran-tacuong'),
+        },
+      ],
+    });
+
+    // Parent-child relationships in Ho Nguyen (including female branch having child)
+    await prisma.parentChildRelationship.createMany({
+      skipDuplicates: true,
+      data: [
+        {
+          createdById: heyId,
+          genealogyId: nguyenId,
+          childId: pN('gen2-nam'),
+          id: seedUuid('pc', 'n-1'),
+          parentId: pN('gen1-to-ong'),
+          type: ParentChildType.BIOLOGICAL,
+        },
+        {
+          createdById: heyId,
+          genealogyId: nguyenId,
+          childId: pN('gen2-nam'),
+          id: seedUuid('pc', 'n-2'),
+          parentId: pN('gen1-to-ba'),
+          type: ParentChildType.BIOLOGICAL,
+        },
+        {
+          createdById: heyId,
+          genealogyId: nguyenId,
+          childId: pN('gen2-lan'),
+          id: seedUuid('pc', 'n-3'),
+          parentId: pN('gen1-to-ong'),
+          type: ParentChildType.BIOLOGICAL,
+        },
+        {
+          createdById: heyId,
+          genealogyId: nguyenId,
+          childId: pN('gen2-lan'),
+          id: seedUuid('pc', 'n-4'),
+          parentId: pN('gen1-to-ba'),
+          type: ParentChildType.BIOLOGICAL,
+        },
+        {
+          createdById: heyId,
+          genealogyId: nguyenId,
+          childId: pN('gen3-minh'),
+          parentId: pN('gen2-nam'),
+          id: seedUuid('pc', 'n-5'),
+          type: ParentChildType.BIOLOGICAL,
+        },
+        {
+          createdById: heyId,
+          genealogyId: nguyenId,
+          parentId: pN('gen2-nam'),
+          childId: pN('gen3-cuong'),
+          id: seedUuid('pc', 'n-6'),
+          type: ParentChildType.BIOLOGICAL,
+        },
+        {
+          createdById: heyId,
+          genealogyId: nguyenId,
+          childId: pN('gen3-mai'),
+          parentId: pN('gen2-lan'),
+          id: seedUuid('pc', 'n-7'),
+          type: ParentChildType.BIOLOGICAL,
+        },
+        {
+          createdById: heyId,
+          genealogyId: nguyenId,
+          childId: pN('gen3-hoa'),
+          parentId: pN('gen2-nam'),
+          id: seedUuid('pc', 'n-8'),
+          notes: 'Quan hệ con nuôi.',
+          type: ParentChildType.ADOPTED,
+        },
+        {
+          createdById: heyId,
+          genealogyId: nguyenId,
+          childId: pN('gen4-bao'),
+          id: seedUuid('pc', 'n-9'),
+          parentId: pN('gen3-minh'),
+          type: ParentChildType.BIOLOGICAL,
+        },
+        {
+          createdById: minhId,
+          genealogyId: tranId,
+          parentId: pT('gen1-ong'),
+          id: seedUuid('pc', 't-1'),
+          childId: pT('gen2-tacuong'),
+          type: ParentChildType.BIOLOGICAL,
+        },
+      ],
+    });
+
+    // Marriages (linked Person spouse + external non-Person spouse + remarriage history)
+    await prisma.marriageRelationship.createMany({
+      skipDuplicates: true,
+      data: [
+        {
+          endYear: 1995,
+          startYear: 1948,
+          createdById: heyId,
+          genealogyId: nguyenId,
+          spouseName: 'Lê Thị Hiền',
+          id: seedUuid('mar', 'n-1'),
+          personId: pN('gen1-to-ong'),
+          spouseGender: Gender.FEMALE,
+          status: MarriageStatus.WIDOWED,
+          spousePersonId: pN('gen1-to-ba'),
+          endDatePrecision: DatePrecision.YEAR,
+          startDatePrecision: DatePrecision.YEAR,
+        },
+        {
+          sortOrder: 0,
+          endYear: 1986,
+          startYear: 1978,
+          createdById: heyId,
+          genealogyId: nguyenId,
+          personId: pN('gen2-nam'),
+          id: seedUuid('mar', 'n-2'),
+          spouseName: 'Trần Thị Thu',
+          spouseGender: Gender.FEMALE,
+          status: MarriageStatus.DIVORCED,
+          endDatePrecision: DatePrecision.YEAR,
+          startDatePrecision: DatePrecision.YEAR,
+          notes: 'Vợ/chồng không có node riêng trong cây gia phả.',
+        },
+        {
+          sortOrder: 1,
+          startDay: 12,
+          startMonth: 10,
+          startYear: 1988,
+          createdById: heyId,
+          genealogyId: nguyenId,
+          personId: pN('gen2-nam'),
+          spouseName: 'Đỗ Thị Hạnh',
+          id: seedUuid('mar', 'n-3'),
+          spouseGender: Gender.FEMALE,
+          status: MarriageStatus.CURRENT,
+          startDatePrecision: DatePrecision.DAY,
+        },
+      ],
+    });
+
+    // Milestones (including lunar recurring death anniversary)
+    await prisma.milestone.createMany({
+      skipDuplicates: true,
+      data: [
+        {
+          lunarDay: 15,
+          isLunar: true,
+          lunarMonth: 8,
+          eventYear: 1995,
+          lunarYear: 1995,
+          isRecurring: true,
+          createdById: heyId,
+          genealogyId: nguyenId,
+          personId: pN('gen1-to-ong'),
+          id: seedUuid('ms', 'n-gio-to'),
+          datePrecision: DatePrecision.DAY,
+          title: 'Ngày giỗ cụ Nguyễn Đức Tổ',
+          type: MilestoneType.DEATH_ANNIVERSARY,
+          description: 'Lễ giỗ thường niên tại nhà thờ họ Nguyễn Đức (15/8 Âm lịch).',
+        },
+        {
+          eventDay: 22,
+          eventMonth: 2,
+          eventYear: 2026,
+          isRecurring: true,
+          createdById: heyId,
+          genealogyId: nguyenId,
+          type: MilestoneType.REUNION,
+          id: seedUuid('ms', 'n-hop-mat'),
+          datePrecision: DatePrecision.DAY,
+          title: 'Họp mặt đầu xuân dòng họ Nguyễn Đức',
+          description: 'Gặp gỡ con cháu các chi nhân dịp đầu năm mới.',
+        },
+        {
+          eventDay: 20,
+          eventMonth: 4,
+          eventYear: 1952,
+          isRecurring: true,
+          createdById: heyId,
+          genealogyId: nguyenId,
+          personId: pN('gen2-nam'),
+          type: MilestoneType.BIRTHDAY,
+          id: seedUuid('ms', 'n-sn-nam'),
+          datePrecision: DatePrecision.DAY,
+          title: 'Mừng thọ ông Nguyễn Đức Nam',
+        },
+      ],
+    });
+
+    // Document Categories
+    const catPhado = seedUuid('doccat', 'nguyen-pha-do');
+    const catAnh = seedUuid('doccat', 'nguyen-hinh-anh');
+    await prisma.documentCategory.createMany({
+      skipDuplicates: true,
+      data: [
+        {
+          id: catPhado,
+          sortOrder: 0,
+          createdById: heyId,
+          genealogyId: nguyenId,
+          name: 'Phả đồ & Văn tự cổ',
+          description: 'Bản chụp sắc phong, gia phả cũ và văn tự lịch sử.',
+        },
+        {
+          id: catAnh,
+          sortOrder: 1,
+          createdById: heyId,
+          genealogyId: nguyenId,
+          name: 'Hình ảnh gia đình',
+          description: 'Ảnh tư liệu các buổi họp mặt và chân dung tiền nhân.',
+        },
+      ],
+    });
+
+    // Change Proposals (PENDING CREATE_PERSON does NOT exist in genealogy_persons!)
+    const pendingPropId = seedUuid('prop', 'n-pending-create');
+    const approvedPropId = seedUuid('prop', 'n-approved-update');
+    const rejectedPropId = seedUuid('prop', 'n-rejected-spouse');
+    await prisma.changeProposal.createMany({
+      skipDuplicates: true,
+      data: [
+        {
+          id: pendingPropId,
+          genealogyId: nguyenId,
+          submittedById: taCuongId,
+          targetEntityType: 'PERSON',
+          status: ProposalStatus.PENDING,
+          type: ProposalType.CREATE_PERSON,
+          title: 'Đề xuất thêm thành viên Nguyễn Đức An',
+          reason: 'Cháu mới sinh năm 2024, là con của anh Nguyễn Đức Minh.',
+          payload: {
+            birthDay: 18,
+            birthMonth: 5,
+            birthYear: 2024,
+            isDeceased: false,
+            gender: Gender.MALE,
+            fullName: 'Nguyễn Đức An',
+            parentIds: [pN('gen3-minh')],
+            birthDatePrecision: DatePrecision.DAY,
+          },
+        },
+        {
+          baseVersion: 1,
+          reviewerId: heyId,
+          id: approvedPropId,
+          genealogyId: nguyenId,
+          reviewedAt: daysAgo(10),
+          submittedById: taCuongId,
+          targetEntityType: 'PERSON',
+          targetEntityId: pN('gen2-nam'),
+          appliedEntityId: pN('gen2-nam'),
+          status: ProposalStatus.APPROVED,
+          type: ProposalType.UPDATE_PERSON,
+          payload: { birthPlace: 'Hà Nội' },
+          beforeSnapshot: { birthPlace: null },
+          title: 'Bổ sung nơi sinh cho ông Nguyễn Đức Nam',
+        },
+        {
+          id: rejectedPropId,
+          reviewerId: minhId,
+          genealogyId: nguyenId,
+          reviewedAt: daysAgo(5),
+          submittedById: taCuongId,
+          targetEntityType: 'PERSON',
+          type: ProposalType.ADD_SPOUSE,
+          status: ProposalStatus.REJECTED,
+          targetEntityId: pN('gen3-minh'),
+          title: 'Đề xuất bổ sung hôn nhân cho Nguyễn Đức Minh',
+          payload: { spouseGender: Gender.FEMALE, spouseName: 'Chưa xác định' },
+          rejectionReason: 'Thông tin chưa đầy đủ, vui lòng bổ sung họ tên và năm kết hôn.',
+        },
+      ],
+    });
+
+    await prisma.approvalHistory.createMany({
+      skipDuplicates: true,
+      data: [
+        {
+          actorId: taCuongId,
+          action: 'SUBMITTED',
+          proposalId: pendingPropId,
+          id: seedUuid('apphist', '1'),
+          note: 'Gửi đề xuất thêm thành viên mới',
+        },
+        {
+          actorId: taCuongId,
+          action: 'SUBMITTED',
+          proposalId: approvedPropId,
+          id: seedUuid('apphist', '2'),
+        },
+        {
+          actorId: heyId,
+          action: 'APPROVED',
+          proposalId: approvedPropId,
+          id: seedUuid('apphist', '3'),
+          note: 'Đã xác nhận thông tin chính xác.',
+        },
+        {
+          actorId: taCuongId,
+          action: 'SUBMITTED',
+          proposalId: rejectedPropId,
+          id: seedUuid('apphist', '4'),
+        },
+        {
+          actorId: minhId,
+          action: 'REJECTED',
+          proposalId: rejectedPropId,
+          id: seedUuid('apphist', '5'),
+          note: 'Thông tin chưa đầy đủ, vui lòng bổ sung họ tên và năm kết hôn.',
+        },
+      ],
+    });
+
+    await prisma.auditLog.createMany({
+      skipDuplicates: true,
+      data: [
+        {
+          entityId: heyId,
+          actorId: kevinId,
+          entityType: 'USER',
+          action: 'ROLE_ASSIGNED',
+          scope: AuditScope.SYSTEM,
+          metadata: { role: 'admin' },
+          id: seedUuid('audit', 'sys-role-grant'),
+        },
+        {
+          actorId: heyId,
+          entityId: nguyenId,
+          genealogyId: nguyenId,
+          entityType: 'GENEALOGY',
+          action: 'GENEALOGY_CREATED',
+          scope: AuditScope.GENEALOGY,
+          id: seedUuid('audit', 'gen-create-nguyen'),
+          metadata: { name: 'Gia phả họ Nguyễn Đức' },
+        },
+      ],
+    });
+
+    // ----------------------------------------------------------
     // SUMMARY
     // ----------------------------------------------------------
     const [
@@ -1854,6 +2516,12 @@ async function main() {
       msgCount,
       notifCount,
       deliveryCount,
+      genealogyCount,
+      personCount,
+      parentChildCount,
+      marriageCount,
+      milestoneCount,
+      proposalCount,
     ] = await Promise.all([
       prisma.role.count(),
       prisma.permission.count(),
@@ -1867,6 +2535,12 @@ async function main() {
       prisma.chatMessage.count(),
       prisma.notification.count(),
       prisma.notificationDelivery.count(),
+      prisma.genealogy.count(),
+      prisma.genealogyPerson.count(),
+      prisma.parentChildRelationship.count(),
+      prisma.marriageRelationship.count(),
+      prisma.milestone.count(),
+      prisma.changeProposal.count(),
     ]);
 
     console.warn('Seed completed successfully!');
@@ -1881,11 +2555,17 @@ async function main() {
           conversations: convCount,
           userRoles: userRoleCount,
           notifications: notifCount,
+          milestones: milestoneCount,
+          genealogies: genealogyCount,
           permissions: permissionCount,
+          genealogyPersons: personCount,
+          changeProposals: proposalCount,
           rolePermissions: rolePermCount,
           conversationMembers: memberCount,
+          marriageRelationships: marriageCount,
           notificationDeliveries: deliveryCount,
           defaultSeedPassword: DEFAULT_SEED_PASSWORD,
+          parentChildRelationships: parentChildCount,
         },
         null,
         2,

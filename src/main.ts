@@ -3,11 +3,13 @@ import helmet from 'helmet';
 import compression from 'compression';
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { ConfigService } from '@nestjs/config';
 import { NestExpressApplication } from '@nestjs/platform-express';
 
 import { AppModule } from '@/app.module';
 import { parseCorsOrigin } from '@/common/utils';
 import { configureHttpPipeline } from '@/common/setup-http-app';
+import { ConfigurableSocketIoAdapter } from '@/chat/socket-io.adapter';
 
 function parseTrustProxy(value?: string): number | string | boolean {
   const normalized = value?.trim();
@@ -36,9 +38,12 @@ async function bootstrap() {
     }),
   );
 
-  // Enable CORS for Bearer token requests.
+  const configService = app.get(ConfigService);
+  const corsOrigin = parseCorsOrigin(configService.get<string>('CORS_ORIGIN'));
+
+  // Enable CORS for Bearer token requests & WebSockets using runtime ConfigService.
   app.enableCors({
-    origin: parseCorsOrigin(),
+    origin: corsOrigin,
     methods: ['GET', 'PUT', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: [
       'Content-Type',
@@ -49,6 +54,7 @@ async function bootstrap() {
       'X-Device-Platform',
     ],
   });
+  app.useWebSocketAdapter(new ConfigurableSocketIoAdapter(app, configService));
 
   // Global validation pipe & response interceptor (HttpExceptionFilter is registered via APP_FILTER)
   configureHttpPipeline(app);

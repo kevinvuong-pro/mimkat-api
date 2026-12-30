@@ -10,6 +10,7 @@ import { AuthModule } from '@/auth/auth.module';
 import { ChatModule } from '@/chat/chat.module';
 import { RbacModule } from '@/rbac/rbac.module';
 import { AppController } from '@/app.controller';
+import { AuditModule } from '@/audit/audit.module';
 import { RedisModule } from '@/redis/redis.module';
 import { TasksModule } from '@/tasks/tasks.module';
 import { UsersModule } from '@/users/users.module';
@@ -19,6 +20,10 @@ import { HttpExceptionFilter } from '@/common/filters';
 import { RbacGuard } from '@/common/guards/rbac.guard';
 import { StorageModule } from '@/storage/storage.module';
 import { JwtAuthGuard } from '@/auth/guards/jwt-auth.guard';
+import { DocumentsModule } from '@/documents/documents.module';
+import { ProposalsModule } from '@/proposals/proposals.module';
+import { MilestonesModule } from '@/milestones/milestones.module';
+import { GenealogiesModule } from '@/genealogies/genealogies.module';
 import { VerificationModule } from '@/verification/verification.module';
 import { NotificationsModule } from '@/notifications/notifications.module';
 import { ImageProcessingModule } from '@/image-processing/image-processing.module';
@@ -51,6 +56,7 @@ import { ImageProcessingModule } from '@/image-processing/image-processing.modul
     }),
     ScheduleModule.forRoot(),
     RedisModule,
+    AuditModule,
     AuthModule,
     ChatModule,
     RbacModule,
@@ -60,6 +66,10 @@ import { ImageProcessingModule } from '@/image-processing/image-processing.modul
     StorageModule,
     VerificationModule,
     NotificationsModule,
+    GenealogiesModule,
+    ProposalsModule,
+    MilestonesModule,
+    DocumentsModule,
     ImageProcessingModule,
     ThrottlerModule.forRoot([
       {

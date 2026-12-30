@@ -1,5 +1,6 @@
 import {
   Logger,
+  Optional,
   Injectable,
   OnModuleInit,
   OnModuleDestroy,
@@ -15,6 +16,7 @@ import {
 } from '@/common/events/chat-events';
 import { ChatGateway } from '@/chat/chat.gateway';
 import { RbacService } from '@/rbac/rbac.service';
+import { RedisService } from '@/redis/redis.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { PresenceService } from '@/chat/presence.service';
 import { RegisterFcmTokenDto } from '@/notifications/dto/register-fcm-token.dto';
@@ -50,6 +52,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     private readonly rbacService: RbacService,
     private readonly presence: PresenceService,
     private readonly firebaseMessaging: FirebaseMessagingService,
+    @Optional() private readonly redis?: RedisService,
   ) {}
 
   onModuleInit() {
@@ -400,11 +403,19 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
 
   @Cron(CronExpression.EVERY_MINUTE)
   async processScheduledDeliveries() {
-    try {
-      await this.processDueDeliveries();
-    } catch (error) {
-      this.logger.error('Failed to process pending notification deliveries', error);
+    const run = async () => {
+      try {
+        await this.processDueDeliveries();
+      } catch (error) {
+        this.logger.error('Failed to process pending notification deliveries', error);
+      }
+    };
+
+    if (!this.redis) {
+      await run();
+      return;
     }
+    await this.redis.withLock('cron:notifications:scheduled-deliveries', 55_000, run);
   }
 
   async processDueDeliveries() {

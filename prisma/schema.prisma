@@ -64,6 +64,25 @@ model User {
   conversationsCreated    Conversation[]       @relation("ConversationCreator")
   sentMessages            ChatMessage[]
 
+  // Genealogy Domain
+  ownedGenealogies        Genealogy[]                @relation("GenealogyOwner")
+  genealogyMemberships    GenealogyMembership[]      @relation("GenealogyMemberUser")
+  reviewedMemberships     GenealogyMembership[]      @relation("GenealogyMemberReviewer")
+  personAssociations      PersonAccountAssociation[] @relation("PersonAccountUser")
+  linkedPersonAccounts    PersonAccountAssociation[] @relation("PersonAccountLinker")
+  personsCreated          GenealogyPerson[]          @relation("PersonCreator")
+  personsUpdated          GenealogyPerson[]          @relation("PersonUpdater")
+  parentChildCreated      ParentChildRelationship[]  @relation("ParentChildCreator")
+  marriagesCreated        MarriageRelationship[]     @relation("MarriageCreator")
+  submittedProposals      ChangeProposal[]           @relation("ProposalSubmitter")
+  reviewedProposals       ChangeProposal[]           @relation("ProposalReviewer")
+  approvalHistories       ApprovalHistory[]          @relation("ApprovalHistoryActor")
+  milestonesCreated       Milestone[]                @relation("MilestoneCreator")
+  milestonesUpdated       Milestone[]                @relation("MilestoneUpdater")
+  documentCategoriesAdded DocumentCategory[]         @relation("DocumentCategoryCreator")
+  documentsUploaded       Document[]                 @relation("DocumentUploader")
+  auditLogs               AuditLog[]                 @relation("AuditLogActor")
+
   // Indexes
   @@index([isEmailVerified, createdAt])
   @@index([verificationTokenExpiry])
@@ -413,4 +432,592 @@ model NotificationDelivery {
   @@index([status, updatedAt])
   @@index([fcmTokenId, status])
   @@map("notification_deliveries")
+}
+
+// ============================================================
+// AUDIT LOG
+// ============================================================
+
+enum AuditScope {
+  SYSTEM
+  GENEALOGY
+}
+
+model AuditLog {
+  id String @id @default(uuid())
+
+  // Scope
+  scope       AuditScope
+  genealogyId String?
+
+  // Actor
+  actorId String?
+
+  // Action details
+  action     String
+  entityType String
+  entityId   String?
+  metadata   Json?
+
+  // Request context
+  ipAddress String?
+  userAgent String?
+
+  // Timestamps
+  createdAt DateTime @default(now())
+
+  // Relations
+  actor     User?      @relation("AuditLogActor", fields: [actorId], references: [id], onDelete: SetNull)
+  genealogy Genealogy? @relation(fields: [genealogyId], references: [id], onDelete: SetNull)
+
+  // Indexes
+  @@index([scope, createdAt])
+  @@index([genealogyId, createdAt])
+  @@index([actorId, createdAt])
+  @@index([entityType, entityId])
+  @@map("audit_logs")
+}
+
+// ============================================================
+// GENEALOGY DOMAIN
+// ============================================================
+
+enum DatePrecision {
+  UNKNOWN
+  YEAR
+  MONTH
+  DAY
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+  UNKNOWN
+}
+
+enum GenealogyRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum MembershipStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+  REVOKED
+}
+
+enum ParentChildType {
+  BIOLOGICAL
+  ADOPTED
+  STEP
+  FOSTER
+  OTHER
+}
+
+enum MarriageStatus {
+  CURRENT
+  DIVORCED
+  WIDOWED
+  SEPARATED
+  ENDED
+}
+
+model Genealogy {
+  id String @id @default(uuid())
+
+  // Basic Info
+  name        String
+  description String?
+  avatar      String?
+  coverImage  String?
+
+  // Owner (must also hold APPROVED OWNER membership)
+  ownerId String
+
+  // Discovery catalog visibility (content is ALWAYS private regardless of this flag)
+  isDiscoverable Boolean @default(true)
+
+  // Optimistic locking
+  version Int @default(1)
+
+  // Timestamps & soft delete
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  // Relations
+  owner                    User                       @relation("GenealogyOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  memberships              GenealogyMembership[]
+  persons                  GenealogyPerson[]
+  personAssociations       PersonAccountAssociation[]
+  parentChildRelationships ParentChildRelationship[]
+  marriageRelationships    MarriageRelationship[]
+  proposals                ChangeProposal[]
+  milestones               Milestone[]
+  documentCategories       DocumentCategory[]
+  documents                Document[]
+  auditLogs                AuditLog[]
+
+  // Indexes
+  @@index([ownerId])
+  @@index([deletedAt, isDiscoverable, createdAt])
+  @@index([deletedAt, name])
+  @@map("genealogies")
+}
+
+model GenealogyMembership {
+  id String @id @default(uuid())
+
+  genealogyId String
+  userId      String
+
+  role   GenealogyRole    @default(MEMBER)
+  status MembershipStatus @default(PENDING)
+
+  // Join / Review details
+  message         String?
+  rejectionReason String?
+  reviewedById    String?
+  reviewedAt      DateTime?
+
+  // Optimistic locking against concurrent admin actions
+  version Int @default(1)
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  genealogy  Genealogy @relation(fields: [genealogyId], references: [id], onDelete: Cascade)
+  user       User      @relation("GenealogyMemberUser", fields: [userId], references: [id], onDelete: Cascade)
+  reviewedBy User?     @relation("GenealogyMemberReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  // Constraints & Indexes
+  @@unique([genealogyId, userId])
+  @@index([genealogyId, status, createdAt])
+  @@index([userId, status, createdAt])
+  @@index([genealogyId, role, status])
+  @@map("genealogy_memberships")
+}
+
+model GenealogyPerson {
+  id          String @id @default(uuid())
+  genealogyId String
+
+  // Identity
+  fullName   String
+  gender     Gender  @default(UNKNOWN)
+  avatar     String?
+  biography  String?
+  birthPlace String?
+  deathPlace String?
+  notes      String?
+  isDeceased Boolean @default(false)
+
+  // Partial Birth Date (supports solar & lunar independently)
+  birthYear          Int?
+  birthMonth         Int?
+  birthDay           Int?
+  birthLunarYear     Int?
+  birthLunarMonth    Int?
+  birthLunarDay      Int?
+  birthDatePrecision DatePrecision @default(UNKNOWN)
+  birthIsLunar       Boolean       @default(false)
+
+  // Partial Death Date (supports solar & lunar independently)
+  deathYear          Int?
+  deathMonth         Int?
+  deathDay           Int?
+  deathLunarYear     Int?
+  deathLunarMonth    Int?
+  deathLunarDay      Int?
+  deathDatePrecision DatePrecision @default(UNKNOWN)
+  deathIsLunar       Boolean       @default(false)
+
+  // Additional structured info
+  extraInfo Json?
+
+  // Optimistic locking & audit
+  version     Int     @default(1)
+  createdById String?
+  updatedById String?
+
+  // Timestamps & soft delete
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  // Relations
+  genealogy   Genealogy                 @relation(fields: [genealogyId], references: [id], onDelete: Cascade)
+  createdBy   User?                     @relation("PersonCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy   User?                     @relation("PersonUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+  association PersonAccountAssociation?
+
+  childrenLinks ParentChildRelationship[] @relation("ParentRelation")
+  parentLinks   ParentChildRelationship[] @relation("ChildRelation")
+
+  marriages       MarriageRelationship[] @relation("MarriagePerson")
+  spouseMarriages MarriageRelationship[] @relation("MarriageSpousePerson")
+
+  milestones     Milestone[]
+  documents      Document[]
+  milestoneLinks MilestonePerson[]
+  documentLinks  DocumentPerson[]
+
+  // Composite unique enables cross-genealogy FK protection on relationship tables
+  @@unique([genealogyId, id])
+  @@index([genealogyId, deletedAt, fullName])
+  @@index([genealogyId, deletedAt, birthYear])
+  @@index([genealogyId, deletedAt, isDeceased])
+  @@map("genealogy_persons")
+}
+
+model PersonAccountAssociation {
+  id          String @id @default(uuid())
+  genealogyId String
+  personId    String
+  userId      String
+
+  linkedById  String?
+  confirmedAt DateTime @default(now())
+  createdAt   DateTime @default(now())
+
+  // Relations
+  genealogy Genealogy       @relation(fields: [genealogyId], references: [id], onDelete: Cascade)
+  person    GenealogyPerson @relation(fields: [genealogyId, personId], references: [genealogyId, id], onDelete: Cascade)
+  user      User            @relation("PersonAccountUser", fields: [userId], references: [id], onDelete: Cascade)
+  linkedBy  User?           @relation("PersonAccountLinker", fields: [linkedById], references: [id], onDelete: SetNull)
+
+  // Constraints & Indexes
+  @@unique([genealogyId, userId])
+  @@unique([genealogyId, personId])
+  @@index([userId])
+  @@map("person_account_associations")
+}
+
+model ParentChildRelationship {
+  id          String @id @default(uuid())
+  genealogyId String
+  parentId    String
+  childId     String
+
+  type        ParentChildType @default(BIOLOGICAL)
+  notes       String?
+  createdById String?
+
+  // Timestamps & soft delete
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  // Relations (composite FKs guarantee both parent & child belong to the exact same genealogy)
+  genealogy Genealogy       @relation(fields: [genealogyId], references: [id], onDelete: Cascade)
+  parent    GenealogyPerson @relation("ParentRelation", fields: [genealogyId, parentId], references: [genealogyId, id], onDelete: Cascade)
+  child     GenealogyPerson @relation("ChildRelation", fields: [genealogyId, childId], references: [genealogyId, id], onDelete: Cascade)
+  createdBy User?           @relation("ParentChildCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  // Constraints & Indexes
+  @@unique([genealogyId, parentId, childId, type])
+  @@index([genealogyId, parentId, deletedAt])
+  @@index([genealogyId, childId, deletedAt])
+  @@map("parent_child_relationships")
+}
+
+model MarriageRelationship {
+  id             String  @id @default(uuid())
+  genealogyId    String
+  personId       String
+  spousePersonId String?
+
+  // External spouse info (used when spousePersonId is null or as cached display fallback)
+  spouseName   String?
+  spouseGender Gender         @default(UNKNOWN)
+  status       MarriageStatus @default(CURRENT)
+
+  // Partial start/end dates (supports solar/lunar)
+  startYear          Int?
+  startMonth         Int?
+  startDay           Int?
+  startDatePrecision DatePrecision @default(UNKNOWN)
+  startIsLunar       Boolean       @default(false)
+
+  endYear          Int?
+  endMonth         Int?
+  endDay           Int?
+  endDatePrecision DatePrecision @default(UNKNOWN)
+  endIsLunar       Boolean       @default(false)
+
+  notes       String?
+  sortOrder   Int     @default(0)
+  version     Int     @default(1)
+  createdById String?
+
+  // Timestamps & soft delete
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  // Relations (composite FKs guarantee spousePerson, if linked, belongs to the exact same genealogy)
+  genealogy    Genealogy        @relation(fields: [genealogyId], references: [id], onDelete: Cascade)
+  person       GenealogyPerson  @relation("MarriagePerson", fields: [genealogyId, personId], references: [genealogyId, id], onDelete: Cascade)
+  spousePerson GenealogyPerson? @relation("MarriageSpousePerson", fields: [genealogyId, spousePersonId], references: [genealogyId, id], onDelete: Restrict)
+  createdBy    User?            @relation("MarriageCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  // Indexes
+  @@index([genealogyId, personId, deletedAt])
+  @@index([genealogyId, spousePersonId, deletedAt])
+  @@map("marriage_relationships")
+}
+
+// ============================================================
+// PROPOSAL & APPROVAL WORKFLOW
+// ============================================================
+
+enum ProposalType {
+  CREATE_PERSON
+  UPDATE_PERSON
+  ADD_SPOUSE
+  UPDATE_SPOUSE
+  REMOVE_SPOUSE
+  ADD_PARENT_RELATIONSHIP
+  REMOVE_PARENT_RELATIONSHIP
+  ADD_CHILD_RELATIONSHIP
+  REMOVE_CHILD_RELATIONSHIP
+}
+
+enum ProposalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+model ChangeProposal {
+  id            String @id @default(uuid())
+  genealogyId   String
+  submittedById String
+
+  type   ProposalType
+  status ProposalStatus @default(PENDING)
+
+  // Target entity (null for CREATE_PERSON)
+  targetEntityType String?
+  targetEntityId   String?
+  baseVersion      Int?
+
+  // Human-readable summary & immutable submitted payload
+  title          String?
+  reason         String?
+  payload        Json
+  beforeSnapshot Json?
+
+  // Review details
+  reviewerId      String?
+  reviewedAt      DateTime?
+  rejectionReason String?
+  appliedEntityId String?
+
+  // Optimistic locking against concurrent approvals
+  version Int @default(1)
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  genealogy   Genealogy         @relation(fields: [genealogyId], references: [id], onDelete: Cascade)
+  submittedBy User              @relation("ProposalSubmitter", fields: [submittedById], references: [id], onDelete: Cascade)
+  reviewer    User?             @relation("ProposalReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+  histories   ApprovalHistory[]
+
+  // Indexes
+  @@index([genealogyId, status, createdAt])
+  @@index([submittedById, status, createdAt])
+  @@index([genealogyId, targetEntityId, status])
+  @@map("change_proposals")
+}
+
+model ApprovalHistory {
+  id         String  @id @default(uuid())
+  proposalId String
+  actorId    String?
+
+  action   String
+  note     String?
+  snapshot Json?
+
+  createdAt DateTime @default(now())
+
+  // Relations
+  proposal ChangeProposal @relation(fields: [proposalId], references: [id], onDelete: Cascade)
+  actor    User?          @relation("ApprovalHistoryActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  // Indexes
+  @@index([proposalId, createdAt])
+  @@index([actorId])
+  @@map("approval_histories")
+}
+
+// ============================================================
+// MILESTONES & DOCUMENTS
+// ============================================================
+
+enum MilestoneType {
+  BIRTHDAY
+  DEATH
+  DEATH_ANNIVERSARY
+  WEDDING
+  REUNION
+  HISTORICAL_EVENT
+  ACHIEVEMENT
+  OTHER
+}
+
+model Milestone {
+  id          String  @id @default(uuid())
+  genealogyId String
+  personId    String?
+
+  title       String
+  description String?
+  type        MilestoneType @default(OTHER)
+
+  // Partial event date (supports solar & lunar independently + recurring)
+  eventYear     Int?
+  eventMonth    Int?
+  eventDay      Int?
+  lunarYear     Int?
+  lunarMonth    Int?
+  lunarDay      Int?
+  datePrecision DatePrecision @default(UNKNOWN)
+  isLunar       Boolean       @default(false)
+  isRecurring   Boolean       @default(false)
+  allPersons    Boolean       @default(false)
+
+  attachmentKey String?
+  createdById   String?
+  updatedById   String?
+
+  // Timestamps & soft delete
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  // Relations
+  genealogy      Genealogy         @relation(fields: [genealogyId], references: [id], onDelete: Cascade)
+  person         GenealogyPerson?  @relation(fields: [genealogyId, personId], references: [genealogyId, id], onDelete: Restrict)
+  createdBy      User?             @relation("MilestoneCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy      User?             @relation("MilestoneUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+  documents      Document[]
+  relatedPersons MilestonePerson[]
+
+  // Indexes & Composite Unique
+  @@unique([genealogyId, id])
+  @@index([genealogyId, deletedAt, type])
+  @@index([genealogyId, personId, deletedAt])
+  @@map("milestones")
+}
+
+model MilestonePerson {
+  milestoneId String
+  personId    String
+  genealogyId String
+  createdAt   DateTime @default(now())
+
+  milestone Milestone       @relation(fields: [genealogyId, milestoneId], references: [genealogyId, id], onDelete: Cascade)
+  person    GenealogyPerson @relation(fields: [genealogyId, personId], references: [genealogyId, id], onDelete: Cascade)
+
+  @@id([milestoneId, personId])
+  @@index([genealogyId, personId])
+  @@map("milestone_persons")
+}
+
+enum DocumentAccessLevel {
+  ALL_MEMBERS
+  ADMINS_ONLY
+}
+
+model DocumentCategory {
+  id          String @id @default(uuid())
+  genealogyId String
+
+  name        String
+  description String?
+  sortOrder   Int     @default(0)
+  isArchived  Boolean @default(false)
+  createdById String?
+
+  // Timestamps & soft delete
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  // Relations
+  genealogy Genealogy  @relation(fields: [genealogyId], references: [id], onDelete: Cascade)
+  createdBy User?      @relation("DocumentCategoryCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  documents Document[]
+
+  // Constraints & Indexes
+  @@unique([genealogyId, id])
+  @@unique([genealogyId, name])
+  @@index([genealogyId, deletedAt, sortOrder])
+  @@map("document_categories")
+}
+
+model Document {
+  id          String  @id @default(uuid())
+  genealogyId String
+  categoryId  String?
+  personId    String?
+  milestoneId String?
+
+  name             String
+  description      String?
+  originalFileName String
+  mimeType         String
+  fileSize         Int
+  storageKey       String
+  storageProvider  String              @default("s3")
+  accessLevel      DocumentAccessLevel @default(ALL_MEMBERS)
+  allPersons       Boolean             @default(false)
+  uploadedById     String?
+
+  // Timestamps & soft delete
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  // Relations
+  genealogy      Genealogy         @relation(fields: [genealogyId], references: [id], onDelete: Cascade)
+  category       DocumentCategory? @relation(fields: [genealogyId, categoryId], references: [genealogyId, id], onDelete: Restrict)
+  person         GenealogyPerson?  @relation(fields: [genealogyId, personId], references: [genealogyId, id], onDelete: Restrict)
+  milestone      Milestone?        @relation(fields: [genealogyId, milestoneId], references: [genealogyId, id], onDelete: Restrict)
+  uploadedBy     User?             @relation("DocumentUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
+  relatedPersons DocumentPerson[]
+
+  // Indexes & Composite Unique
+  @@unique([genealogyId, id])
+  @@index([genealogyId, deletedAt, categoryId])
+  @@index([genealogyId, accessLevel, deletedAt])
+  @@index([personId])
+  @@index([milestoneId])
+  @@map("documents")
+}
+
+model DocumentPerson {
+  documentId  String
+  personId    String
+  genealogyId String
+  createdAt   DateTime @default(now())
+
+  document Document        @relation(fields: [genealogyId, documentId], references: [genealogyId, id], onDelete: Cascade)
+  person   GenealogyPerson @relation(fields: [genealogyId, personId], references: [genealogyId, id], onDelete: Cascade)
+
+  @@id([documentId, personId])
+  @@index([genealogyId, personId])
+  @@map("document_persons")
 }

@@ -28,7 +28,11 @@ describe('CleanupService', () => {
     await service.cleanupNotificationArtifacts();
 
     expect(prisma.user.deleteMany).toHaveBeenCalledWith({
-      where: { isEmailVerified: false, createdAt: { lt: expect.any(Date) } },
+      where: {
+        isEmailVerified: false,
+        ownedGenealogies: { none: {} },
+        createdAt: { lt: expect.any(Date) },
+      },
     });
     expect(prisma.user.updateMany).toHaveBeenCalledTimes(2);
     expect(prisma.session.deleteMany).toHaveBeenCalledTimes(1);

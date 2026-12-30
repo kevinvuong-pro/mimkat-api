@@ -2,8 +2,9 @@ import { ConfigService } from '@nestjs/config';
 import { Logger, Injectable } from '@nestjs/common';
 import { v2 as cloudinary, type UploadApiResponse } from 'cloudinary';
 
-import type { DestroyableStorageProvider } from '@/storage/storage.interface';
+import type { StorageObjectOptions, DestroyableStorageProvider } from '@/storage/storage.interface';
 
+const DOWNLOAD_TIMEOUT_MS = 15_000;
 const HEALTH_CACHE_TTL_MS = 15_000;
 const HEALTH_CHECK_TIMEOUT_MS = 3_000;
 
@@ -120,13 +121,19 @@ export class CloudinaryService implements DestroyableStorageProvider {
     }
   }
 
-  async upload(file: Buffer, key: string, mimetype: string): Promise<string> {
+  async upload(
+    file: Buffer,
+    key: string,
+    mimetype: string,
+    options?: StorageObjectOptions,
+  ): Promise<string> {
     if (!key || key.trim() === '') throw new Error('Storage key cannot be empty');
     if (key.includes('..')) throw new Error('Storage key cannot contain path traversal');
 
     const normalizedKey = key.trim().replace(/^\/+/, '');
     const resourceType = inferResourceType(normalizedKey, mimetype);
     const publicId = resourceType === 'raw' ? normalizedKey : stripExtension(normalizedKey);
+    const deliveryType = options?.visibility === 'private' ? 'authenticated' : undefined;
 
     try {
       const result = await new Promise<UploadApiResponse>((resolve, reject) => {
@@ -138,6 +145,7 @@ export class CloudinaryService implements DestroyableStorageProvider {
             use_filename: false,
             unique_filename: false,
             resource_type: resourceType,
+            ...(deliveryType ? { type: deliveryType } : {}),
           },
           (error, uploadResult) => {
             if (error || !uploadResult) {
@@ -173,17 +181,67 @@ export class CloudinaryService implements DestroyableStorageProvider {
     }
   }
 
-  async delete(key: string): Promise<void> {
+  getPrivateUrl(key: string, mimetype?: string): Promise<string> {
+    const normalizedKey = key.trim().replace(/^\/+/, '');
+    const resourceType = inferResourceType(normalizedKey, mimetype);
+    const publicId = resourceType === 'raw' ? normalizedKey : stripExtension(normalizedKey);
+    const format =
+      resourceType === 'raw' ? undefined : normalizedKey.split('.').pop()?.toLowerCase();
+
+    return Promise.resolve(
+      cloudinary.utils.private_download_url(publicId, format ?? '', {
+        type: 'authenticated',
+        resource_type: resourceType,
+        expires_at: Math.floor(Date.now() / 1000) + 300,
+      }),
+    );
+  }
+
+  async download(key: string, options?: StorageObjectOptions): Promise<Buffer> {
+    const normalizedKey = key.trim().replace(/^\/+/, '');
+    const resourceType = inferResourceType(normalizedKey, options?.mimetype);
+    const publicId = resourceType === 'raw' ? normalizedKey : stripExtension(normalizedKey);
+    const deliveryType = options?.visibility === 'private' ? 'authenticated' : 'upload';
+
+    const fetchWithDeliveryType = async (type: 'upload' | 'authenticated') => {
+      const url = cloudinary.url(publicId, {
+        type,
+        secure: true,
+        sign_url: true,
+        resource_type: resourceType,
+        ...(resourceType !== 'raw'
+          ? { format: normalizedKey.split('.').pop()?.toLowerCase() }
+          : {}),
+      });
+      return fetch(url, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
+    };
+
+    let response = await fetchWithDeliveryType(deliveryType);
+    // Backward-compatible fallback for pre-existing documents uploaded before authenticated delivery
+    if (!response.ok && deliveryType === 'authenticated' && response.status === 404) {
+      response = await fetchWithDeliveryType('upload');
+    }
+
+    if (!response.ok) {
+      throw new Error(`Failed to download file from Cloudinary (status ${response.status})`);
+    }
+    const arrayBuffer = await response.arrayBuffer();
+    return Buffer.from(arrayBuffer);
+  }
+
+  async delete(key: string, options?: StorageObjectOptions): Promise<void> {
     if (!key || key.trim() === '') return;
 
     const normalizedKey = key.trim().replace(/^\/+/, '');
-    const resourceType = inferResourceType(normalizedKey);
+    const resourceType = inferResourceType(normalizedKey, options?.mimetype);
     const publicId = resourceType === 'raw' ? normalizedKey : stripExtension(normalizedKey);
+    const deliveryType = options?.visibility === 'private' ? 'authenticated' : undefined;
 
     try {
       await cloudinary.uploader.destroy(publicId, {
         invalidate: true,
         resource_type: resourceType,
+        ...(deliveryType ? { type: deliveryType } : {}),
       });
     } catch (error) {
       this.logger.warn(
