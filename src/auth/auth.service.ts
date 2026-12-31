@@ -280,6 +280,8 @@ export class AuthService {
         );
       }
     }
+
+    return { requiresEmailVerification };
   }
 
   async login(loginDto: LoginDto, deviceInfo?: DeviceInfo) {

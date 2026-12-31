@@ -80,10 +80,12 @@ describe('AuthService', () => {
   it('requires email verification by default', async () => {
     delete process.env.ENABLE_SIGNUP_EMAIL_VERIFICATION;
 
-    await authService.register(
+    const result = await authService.register(
       { password: 'password123', email: 'user@example.com' },
       'https://app.example.com',
     );
+
+    expect(result).toEqual({ requiresEmailVerification: true });
 
     expect(prisma.user.create).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -106,12 +108,14 @@ describe('AuthService', () => {
   it('skips email verification when disabled', async () => {
     process.env.ENABLE_SIGNUP_EMAIL_VERIFICATION = 'false';
 
-    await authService.register(
+    const result = await authService.register(
       { password: 'password123', email: 'user@example.com' },
       'https://app.example.com',
     );
 
     const createdUserData = prisma.user.create.mock.calls[0][0].data;
+
+    expect(result).toEqual({ requiresEmailVerification: false });
 
     expect(createdUserData.isEmailVerified).toBe(true);
     expect(createdUserData).not.toHaveProperty('verificationTokenDigest');
