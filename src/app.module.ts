@@ -6,6 +6,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 
 import { AppService } from '@/app.service';
+import { ErpModule } from '@/erp/erp.module';
 import { AuthModule } from '@/auth/auth.module';
 import { ChatModule } from '@/chat/chat.module';
 import { RbacModule } from '@/rbac/rbac.module';
@@ -53,6 +54,7 @@ import { ImageProcessingModule } from '@/image-processing/image-processing.modul
     ScheduleModule.forRoot(),
     RedisModule,
     AuditModule,
+    ErpModule,
     AuthModule,
     ChatModule,
     RbacModule,

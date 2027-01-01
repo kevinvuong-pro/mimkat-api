@@ -67,6 +67,15 @@ model User {
   // Audit Log
   auditLogs AuditLog[] @relation("AuditLogActor")
 
+  // ERP Organization & Ownership
+  employeeProfile    EmployeeProfile?
+  managedDepartments Department[]     @relation("DepartmentManager")
+  managedWarehouses  Warehouse[]      @relation("WarehouseManager")
+  assignedCustomers  Customer[]       @relation("CustomerAssignee")
+  assignedLeads      Lead[]           @relation("LeadAssignee")
+  salesQuotations    SalesQuotation[] @relation("QuotationCreator")
+  salesOrders        SalesOrder[]     @relation("SalesOrderConsultant")
+
   // Indexes
   @@index([isEmailVerified, createdAt])
   @@index([verificationTokenExpiry])
@@ -424,6 +433,7 @@ model NotificationDelivery {
 
 enum AuditScope {
   SYSTEM
+  ERP
 }
 
 model AuditLog {
@@ -456,4 +466,1069 @@ model AuditLog {
   @@index([actorId, createdAt])
   @@index([entityType, entityId])
   @@map("audit_logs")
+}
+
+// ============================================================
+// ERP - ORGANIZATION & CONFIGURATION
+// ============================================================
+
+enum ApprovalModule {
+  SALES_DISCOUNT
+  PURCHASE_ORDER
+  INVENTORY_ADJUSTMENT
+  REPAIR_QUOTE
+}
+
+model Department {
+  id String @id @default(uuid())
+
+  code        String  @unique
+  name        String
+  description String?
+  managerId   String?
+  isActive    Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  manager   User?             @relation("DepartmentManager", fields: [managerId], references: [id], onDelete: SetNull)
+  employees EmployeeProfile[]
+
+  @@index([managerId])
+  @@index([isActive])
+  @@map("erp_departments")
+}
+
+model EmployeeProfile {
+  id String @id @default(uuid())
+
+  userId       String    @unique
+  employeeCode String    @unique
+  departmentId String?
+  position     String?
+  hireDate     DateTime?
+  isActive     Boolean   @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  department Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+
+  @@index([departmentId])
+  @@index([isActive])
+  @@map("erp_employees")
+}
+
+model DocumentSequence {
+  prefix       String
+  year         Int
+  currentValue Int    @default(0)
+
+  updatedAt DateTime @updatedAt
+
+  @@id([prefix, year])
+  @@map("erp_document_sequences")
+}
+
+model ApprovalRule {
+  id String @id @default(uuid())
+
+  code             String         @unique
+  name             String
+  module           ApprovalModule
+  thresholdPercent Decimal?       @db.Decimal(5, 2)
+  thresholdAmount  Decimal?       @db.Decimal(18, 2)
+  requiredRoleName String
+  description      String?
+  isActive         Boolean        @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([module, isActive])
+  @@map("erp_approval_rules")
+}
+
+// ============================================================
+// ERP - VEHICLE CATALOG
+// ============================================================
+
+enum VehicleTransmission {
+  MT
+  AT
+  CVT
+  DCT
+  SINGLE_SPEED
+}
+
+enum VehicleFuelType {
+  GASOLINE
+  DIESEL
+  HYBRID
+  PHEV
+  ELECTRIC
+}
+
+enum VehicleColorType {
+  EXTERIOR
+  INTERIOR
+}
+
+model VehicleBrand {
+  id String @id @default(uuid())
+
+  code     String  @unique
+  name     String  @unique
+  country  String?
+  logoUrl  String?
+  isActive Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  models VehicleModel[]
+
+  @@index([isActive])
+  @@map("erp_vehicle_brands")
+}
+
+model VehicleModel {
+  id String @id @default(uuid())
+
+  brandId     String
+  code        String  @unique
+  name        String
+  segment     String?
+  description String?
+  isActive    Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  brand       VehicleBrand        @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  generations VehicleGeneration[]
+  versions    VehicleVersion[]
+
+  @@unique([brandId, name])
+  @@index([brandId, isActive])
+  @@map("erp_vehicle_models")
+}
+
+model VehicleGeneration {
+  id String @id @default(uuid())
+
+  modelId  String
+  name     String
+  yearFrom Int
+  yearTo   Int?
+  isActive Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  model    VehicleModel     @relation(fields: [modelId], references: [id], onDelete: Restrict)
+  versions VehicleVersion[]
+
+  @@unique([modelId, name])
+  @@index([modelId])
+  @@map("erp_vehicle_generations")
+}
+
+model VehicleColor {
+  id String @id @default(uuid())
+
+  code     String           @unique
+  name     String
+  hexCode  String?
+  type     VehicleColorType
+  isActive Boolean          @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  versionColors VehicleVersionColor[]
+  vehicleUnits  VehicleUnit[]         @relation("UnitExteriorColor")
+
+  @@index([type, isActive])
+  @@map("erp_vehicle_colors")
+}
+
+model VehicleVersion {
+  id String @id @default(uuid())
+
+  modelId           String
+  generationId      String?
+  code              String              @unique
+  name              String
+  modelYear         Int
+  engineSpec        String?
+  displacementCc    Int?
+  horsepower        Int?
+  transmission      VehicleTransmission
+  fuelType          VehicleFuelType
+  drivetrain        String?
+  seats             Int?
+  listPrice         Decimal             @db.Decimal(18, 2)
+  promoPrice        Decimal?            @db.Decimal(18, 2)
+  standardEquipment Json?
+  imageUrl          String?
+  isActive          Boolean             @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  model       VehicleModel              @relation(fields: [modelId], references: [id], onDelete: Restrict)
+  generation  VehicleGeneration?        @relation(fields: [generationId], references: [id], onDelete: SetNull)
+  colors      VehicleVersionColor[]
+  accessories VehicleVersionAccessory[]
+  units       VehicleUnit[]
+  quotations  SalesQuotation[]
+  poItems     PurchaseOrderItem[]
+
+  @@index([modelId, modelYear])
+  @@index([generationId])
+  @@index([fuelType, isActive])
+  @@map("erp_vehicle_versions")
+}
+
+model VehicleVersionColor {
+  versionId  String
+  colorId    String
+  priceDelta Decimal @default(0) @db.Decimal(18, 2)
+
+  version VehicleVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  color   VehicleColor   @relation(fields: [colorId], references: [id], onDelete: Cascade)
+
+  @@id([versionId, colorId])
+  @@index([colorId])
+  @@map("erp_vehicle_version_colors")
+}
+
+model Accessory {
+  id String @id @default(uuid())
+
+  code        String   @unique
+  name        String
+  category    String?
+  description String?
+  unitPrice   Decimal  @db.Decimal(18, 2)
+  costPrice   Decimal? @db.Decimal(18, 2)
+  isActive    Boolean  @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  versions       VehicleVersionAccessory[]
+  quotationItems SalesQuotationAccessory[]
+
+  @@index([category, isActive])
+  @@map("erp_accessories")
+}
+
+model VehicleVersionAccessory {
+  versionId   String
+  accessoryId String
+
+  version   VehicleVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  accessory Accessory      @relation(fields: [accessoryId], references: [id], onDelete: Cascade)
+
+  @@id([versionId, accessoryId])
+  @@index([accessoryId])
+  @@map("erp_vehicle_version_accessories")
+}
+
+// ============================================================
+// ERP - CUSTOMERS & SEGMENTS
+// ============================================================
+
+enum CustomerType {
+  INDIVIDUAL
+  CORPORATE
+}
+
+model CustomerSegment {
+  id String @id @default(uuid())
+
+  code            String   @unique
+  name            String
+  description     String?
+  discountPercent Decimal? @db.Decimal(5, 2)
+  isActive        Boolean  @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  customers Customer[]
+
+  @@index([isActive])
+  @@map("erp_customer_segments")
+}
+
+model Customer {
+  id String @id @default(uuid())
+
+  customerCode String       @unique
+  type         CustomerType @default(INDIVIDUAL)
+  fullName     String
+  companyName  String?
+  phone        String
+  email        String?
+  nationalId   String?      @unique
+  taxCode      String?      @unique
+  address      String?
+  province     String?
+  dateOfBirth  DateTime?
+  gender       String?
+  segmentId    String?
+  assignedToId String?
+  notes        String?
+  isActive     Boolean      @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  segment    CustomerSegment? @relation(fields: [segmentId], references: [id], onDelete: SetNull)
+  assignedTo User?            @relation("CustomerAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  leads        Lead[]
+  quotations   SalesQuotation[]
+  orders       SalesOrder[]
+  interactions CustomerInteraction[]
+  serviceAppointments ServiceAppointment[]
+  repairOrders        RepairOrder[]
+
+  @@index([phone])
+  @@index([email])
+  @@index([segmentId])
+  @@index([assignedToId])
+  @@index([type, isActive])
+  @@map("erp_customers")
+}
+
+// ============================================================
+// ERP - SUPPLIERS
+// ============================================================
+
+enum SupplierType {
+  VEHICLE_DISTRIBUTOR
+  SPARE_PARTS
+  SERVICE_SUBCONTRACTOR
+  OTHER
+}
+
+model Supplier {
+  id String @id @default(uuid())
+
+  supplierCode     String       @unique
+  name             String
+  type             SupplierType @default(VEHICLE_DISTRIBUTOR)
+  contactPerson    String?
+  phone            String?
+  email            String?
+  taxCode          String?      @unique
+  address          String?
+  bankName         String?
+  bankAccount      String?
+  paymentTermsDays Int          @default(30)
+  notes            String?
+  isActive         Boolean      @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([type, isActive])
+  @@index([name])
+  purchaseOrders PurchaseOrder[]
+  spareParts     SparePart[]
+  @@map("erp_suppliers")
+}
+
+// ============================================================
+// ERP - WAREHOUSES
+// ============================================================
+
+enum WarehouseType {
+  VEHICLE
+  SPARE_PARTS
+  MIXED
+}
+
+model Warehouse {
+  id String @id @default(uuid())
+
+  code      String        @unique
+  name      String
+  type      WarehouseType @default(VEHICLE)
+  address   String?
+  managerId String?
+  capacity  Int?
+  isActive  Boolean       @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  manager      User?                         @relation("WarehouseManager", fields: [managerId], references: [id], onDelete: SetNull)
+  vehicleUnits VehicleUnit[]
+  transactions VehicleInventoryTransaction[]
+  transfersOut VehicleTransfer[]             @relation("TransferFrom")
+  transfersIn  VehicleTransfer[]             @relation("TransferTo")
+  partStocks   SparePartStock[]
+  partTxs      PartInventoryTransaction[]
+
+  @@index([type, isActive])
+  @@index([managerId])
+  @@map("erp_warehouses")
+}
+
+// ============================================================
+// ERP - PHASE 3: CRM
+// ============================================================
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  OPPORTUNITY
+  WON
+  LOST
+}
+
+enum LeadSource {
+  SHOWROOM
+  WEBSITE
+  FACEBOOK
+  ZALO
+  PHONE
+  REFERRAL
+  EVENT
+  OTHER
+}
+
+enum InteractionType {
+  CALL
+  EMAIL
+  MEETING
+  SMS
+  ZALO
+  TEST_DRIVE
+  NOTE
+}
+
+enum TestDriveStatus {
+  SCHEDULED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+model Lead {
+  id String @id @default(uuid())
+
+  leadCode            String     @unique
+  fullName            String
+  phone               String
+  email               String?
+  source              LeadSource @default(SHOWROOM)
+  status              LeadStatus @default(NEW)
+  interestedModelText String?
+  budgetAmount        Decimal?   @db.Decimal(18, 2)
+  expectedCloseDate   DateTime?
+  lostReason          String?
+  notes               String?
+  nextFollowUpAt      DateTime?
+
+  assignedToId        String?
+  convertedCustomerId String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  assignedTo        User?                 @relation("LeadAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  convertedCustomer Customer?             @relation(fields: [convertedCustomerId], references: [id], onDelete: SetNull)
+  interactions      CustomerInteraction[]
+  testDrives        TestDrive[]
+
+  @@index([status, assignedToId])
+  @@index([phone])
+  @@index([nextFollowUpAt])
+  @@map("erp_leads")
+}
+
+model CustomerInteraction {
+  id String @id @default(uuid())
+
+  customerId  String?
+  leadId      String?
+  type        InteractionType @default(CALL)
+  subject     String?
+  content     String
+  occurredAt  DateTime        @default(now())
+  followUpAt  DateTime?
+  createdById String?
+
+  createdAt DateTime @default(now())
+
+  customer Customer? @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  lead     Lead?     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([customerId, occurredAt])
+  @@index([leadId, occurredAt])
+  @@map("erp_customer_interactions")
+}
+
+model TestDrive {
+  id String @id @default(uuid())
+
+  testDriveCode String          @unique
+  leadId        String
+  vehicleUnitId String?
+  scheduledAt   DateTime
+  status        TestDriveStatus @default(SCHEDULED)
+  licenseNumber String?
+  feedback      String?
+  createdById   String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  lead        Lead         @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  vehicleUnit VehicleUnit? @relation(fields: [vehicleUnitId], references: [id], onDelete: SetNull)
+
+  @@index([leadId])
+  @@index([scheduledAt, status])
+  @@map("erp_test_drives")
+}
+
+// ============================================================
+// ERP - PHASE 3: VEHICLE INVENTORY
+// ============================================================
+
+enum VehicleStatus {
+  IN_STOCK
+  RESERVED
+  IN_TRANSIT
+  PRE_DELIVERY
+  SOLD
+  DELIVERED
+}
+
+enum VehicleTransactionType {
+  RECEIPT
+  RESERVE
+  RELEASE_RESERVATION
+  TRANSFER_OUT
+  TRANSFER_IN
+  ADJUSTMENT
+  SALE
+  DELIVERY
+  CANCEL_RESTORE
+}
+
+enum VehicleTransferStatus {
+  REQUESTED
+  APPROVED
+  IN_TRANSIT
+  COMPLETED
+  CANCELLED
+}
+
+model VehicleUnit {
+  id String @id @default(uuid())
+
+  vin              String        @unique
+  engineNumber     String?       @unique
+  versionId        String
+  exteriorColorId  String?
+  warehouseId      String
+  status           VehicleStatus @default(IN_STOCK)
+  manufactureYear  Int
+  purchasePrice    Decimal       @db.Decimal(18, 2)
+  receivedAt       DateTime      @default(now())
+  reservedByOrder  String?
+  notes            String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  version       VehicleVersion                @relation(fields: [versionId], references: [id], onDelete: Restrict)
+  exteriorColor VehicleColor?                 @relation("UnitExteriorColor", fields: [exteriorColorId], references: [id], onDelete: SetNull)
+  warehouse     Warehouse                     @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  transactions  VehicleInventoryTransaction[]
+  transfers     VehicleTransfer[]
+  testDrives    TestDrive[]
+  salesOrders   SalesOrder[]
+
+  @@index([status, warehouseId])
+  @@index([versionId, status])
+  @@map("erp_vehicle_units")
+}
+
+model VehicleInventoryTransaction {
+  id String @id @default(uuid())
+
+  transactionCode String                 @unique
+  vehicleUnitId   String
+  warehouseId     String
+  type            VehicleTransactionType
+  fromStatus      VehicleStatus?
+  toStatus        VehicleStatus?
+  referenceType   String?
+  referenceId     String?
+  note            String?
+  actorId         String?
+
+  createdAt DateTime @default(now())
+
+  vehicleUnit VehicleUnit @relation(fields: [vehicleUnitId], references: [id], onDelete: Restrict)
+  warehouse   Warehouse   @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+
+  @@index([vehicleUnitId, createdAt])
+  @@index([warehouseId, createdAt])
+  @@index([referenceType, referenceId])
+  @@map("erp_vehicle_inventory_transactions")
+}
+
+model VehicleTransfer {
+  id String @id @default(uuid())
+
+  transferCode    String                @unique
+  vehicleUnitId   String
+  fromWarehouseId String
+  toWarehouseId   String
+  status          VehicleTransferStatus @default(REQUESTED)
+  reason          String?
+  requestedById   String?
+  approvedById    String?
+  dispatchedAt    DateTime?
+  receivedAt      DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  vehicleUnit   VehicleUnit @relation(fields: [vehicleUnitId], references: [id], onDelete: Restrict)
+  fromWarehouse Warehouse   @relation("TransferFrom", fields: [fromWarehouseId], references: [id], onDelete: Restrict)
+  toWarehouse   Warehouse   @relation("TransferTo", fields: [toWarehouseId], references: [id], onDelete: Restrict)
+
+  @@index([vehicleUnitId])
+  @@index([status, createdAt])
+  @@map("erp_vehicle_transfers")
+}
+
+// ============================================================
+// ERP - PHASE 3: PROCUREMENT
+// ============================================================
+
+enum PurchaseOrderStatus {
+  PURCHASE_REQUEST
+  APPROVAL
+  PURCHASE_ORDER
+  RECEIVING
+  COMPLETED
+  CANCELLED
+}
+
+model PurchaseOrder {
+  id String @id @default(uuid())
+
+  orderCode     String              @unique
+  supplierId    String
+  status        PurchaseOrderStatus @default(PURCHASE_REQUEST)
+  totalAmount   Decimal             @default(0) @db.Decimal(18, 2)
+  expectedDate  DateTime?
+  requestedById String?
+  approvedById  String?
+  approvedAt    DateTime?
+  notes         String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  supplier Supplier            @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  items    PurchaseOrderItem[]
+
+  @@index([status, createdAt])
+  @@index([supplierId])
+  @@map("erp_purchase_orders")
+}
+
+model PurchaseOrderItem {
+  id String @id @default(uuid())
+
+  purchaseOrderId  String
+  versionId        String
+  quantity         Int
+  receivedQuantity Int     @default(0)
+  unitCost         Decimal @db.Decimal(18, 2)
+  lineTotal        Decimal @db.Decimal(18, 2)
+
+  purchaseOrder PurchaseOrder  @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  version       VehicleVersion @relation(fields: [versionId], references: [id], onDelete: Restrict)
+
+  @@index([purchaseOrderId])
+  @@index([versionId])
+  @@map("erp_purchase_order_items")
+}
+
+// ============================================================
+// ERP - PHASE 3: SALES MANAGEMENT
+// ============================================================
+
+enum QuotationStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  CONVERTED
+  EXPIRED
+}
+
+enum SalesOrderStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  RESERVED
+  CONTRACTED
+  PARTIALLY_PAID
+  PAID
+  DELIVERED
+  CANCELLED
+}
+
+model SalesQuotation {
+  id String @id @default(uuid())
+
+  quotationCode    String          @unique
+  customerId       String
+  versionId        String
+  createdById      String?
+  status           QuotationStatus @default(DRAFT)
+  vehiclePrice     Decimal         @db.Decimal(18, 2)
+  accessoriesTotal Decimal         @default(0) @db.Decimal(18, 2)
+  discountPercent  Decimal         @default(0) @db.Decimal(5, 2)
+  discountAmount   Decimal         @default(0) @db.Decimal(18, 2)
+  vatAmount        Decimal         @default(0) @db.Decimal(18, 2)
+  registrationFee  Decimal         @default(0) @db.Decimal(18, 2)
+  otherFees        Decimal         @default(0) @db.Decimal(18, 2)
+  totalAmount      Decimal         @db.Decimal(18, 2)
+  requiresApproval Boolean         @default(false)
+  approvedById     String?
+  approvedAt       DateTime?
+  validUntil       DateTime?
+  notes            String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  customer    Customer                  @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  version     VehicleVersion            @relation(fields: [versionId], references: [id], onDelete: Restrict)
+  createdBy   User?                     @relation("QuotationCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  accessories SalesQuotationAccessory[]
+  salesOrder  SalesOrder?
+
+  @@index([customerId])
+  @@index([status, createdAt])
+  @@map("erp_sales_quotations")
+}
+
+model SalesQuotationAccessory {
+  id String @id @default(uuid())
+
+  quotationId String
+  accessoryId String
+  quantity    Int     @default(1)
+  unitPrice   Decimal @db.Decimal(18, 2)
+  lineTotal   Decimal @db.Decimal(18, 2)
+
+  quotation SalesQuotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  accessory Accessory      @relation(fields: [accessoryId], references: [id], onDelete: Restrict)
+
+  @@index([quotationId])
+  @@map("erp_sales_quotation_accessories")
+}
+
+model SalesOrder {
+  id String @id @default(uuid())
+
+  orderCode        String           @unique
+  quotationId      String?          @unique
+  customerId       String
+  vehicleUnitId    String?
+  consultantId     String?
+  status           SalesOrderStatus @default(DRAFT)
+  contractNumber   String?          @unique
+  contractedAt     DateTime?
+  totalAmount      Decimal          @db.Decimal(18, 2)
+  discountPercent  Decimal          @default(0) @db.Decimal(5, 2)
+  discountAmount   Decimal          @default(0) @db.Decimal(18, 2)
+  paidAmount       Decimal          @default(0) @db.Decimal(18, 2)
+  remainingAmount  Decimal          @db.Decimal(18, 2)
+  deliveredAt      DateTime?
+  cancelledAt      DateTime?
+  cancelReason     String?
+  approvedById     String?
+  approvedAt       DateTime?
+  notes            String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  quotation   SalesQuotation? @relation(fields: [quotationId], references: [id], onDelete: SetNull)
+  customer    Customer        @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  vehicleUnit VehicleUnit?    @relation(fields: [vehicleUnitId], references: [id], onDelete: SetNull)
+  consultant  User?           @relation("SalesOrderConsultant", fields: [consultantId], references: [id], onDelete: SetNull)
+
+  @@index([customerId])
+  @@index([status, createdAt])
+  @@index([vehicleUnitId])
+  @@map("erp_sales_orders")
+}
+
+// ============================================================
+// ERP - PHASE 4: SPARE PARTS INVENTORY
+// ============================================================
+
+enum PartTransactionType {
+  RECEIPT
+  ISSUE
+  TRANSFER_OUT
+  TRANSFER_IN
+  ADJUSTMENT
+  REPAIR_CONSUMPTION
+}
+
+model PartCategory {
+  id String @id @default(uuid())
+
+  code        String  @unique
+  name        String
+  description String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  parts SparePart[]
+
+  @@map("erp_part_categories")
+}
+
+model SparePart {
+  id String @id @default(uuid())
+
+  sku           String  @unique
+  name          String
+  categoryId    String?
+  supplierId    String?
+  unit          String  @default("Cái")
+  costPrice     Decimal @db.Decimal(18, 2)
+  unitPrice     Decimal @db.Decimal(18, 2)
+  minStockLevel Int     @default(5)
+  isActive      Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  category     PartCategory?              @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  supplier     Supplier?                  @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  stocks       SparePartStock[]
+  transactions PartInventoryTransaction[]
+  repairItems  RepairOrderItem[]
+
+  @@index([categoryId, isActive])
+  @@index([supplierId])
+  @@map("erp_spare_parts")
+}
+
+model SparePartStock {
+  id String @id @default(uuid())
+
+  partId      String
+  warehouseId String
+  quantity    Int    @default(0)
+
+  updatedAt DateTime @updatedAt
+
+  part      SparePart @relation(fields: [partId], references: [id], onDelete: Cascade)
+  warehouse Warehouse @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
+
+  @@unique([partId, warehouseId])
+  @@index([warehouseId])
+  @@map("erp_spare_part_stocks")
+}
+
+model PartInventoryTransaction {
+  id String @id @default(uuid())
+
+  transactionCode String              @unique
+  partId          String
+  warehouseId     String
+  type            PartTransactionType
+  quantityDelta   Int
+  balanceAfter    Int
+  referenceType   String?
+  referenceId     String?
+  note            String?
+  actorId         String?
+
+  createdAt DateTime @default(now())
+
+  part      SparePart @relation(fields: [partId], references: [id], onDelete: Restrict)
+  warehouse Warehouse @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+
+  @@index([partId, createdAt])
+  @@index([warehouseId, createdAt])
+  @@map("erp_part_inventory_transactions")
+}
+
+// ============================================================
+// ERP - PHASE 4: AFTER-SALES SERVICE
+// ============================================================
+
+enum ServiceAppointmentStatus {
+  SCHEDULED
+  CHECKED_IN
+  CANCELLED
+  NO_SHOW
+}
+
+enum RepairOrderStatus {
+  RECEIVED
+  INSPECTING
+  WAITING_APPROVAL
+  IN_PROGRESS
+  COMPLETED
+  DELIVERED
+  CANCELLED
+}
+
+enum RepairOrderItemType {
+  LABOR
+  PART
+}
+
+model ServiceAppointment {
+  id String @id @default(uuid())
+
+  appointmentCode String                   @unique
+  customerId      String
+  plateNumber     String
+  vehicleInfo     String
+  scheduledAt     DateTime
+  serviceType     String
+  status          ServiceAppointmentStatus @default(SCHEDULED)
+  notes           String?
+  createdById     String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+
+  @@index([scheduledAt, status])
+  @@index([customerId])
+  @@map("erp_service_appointments")
+}
+
+model RepairOrder {
+  id String @id @default(uuid())
+
+  orderCode       String            @unique
+  customerId      String
+  plateNumber     String
+  vehicleInfo     String
+  mileageKm       Int?
+  complaint       String?
+  inspectionNotes String?
+  status          RepairOrderStatus @default(RECEIVED)
+  advisorId       String?
+  technicianId    String?
+  laborTotal      Decimal           @default(0) @db.Decimal(18, 2)
+  partsTotal      Decimal           @default(0) @db.Decimal(18, 2)
+  totalAmount     Decimal           @default(0) @db.Decimal(18, 2)
+  paidAmount      Decimal           @default(0) @db.Decimal(18, 2)
+  remainingAmount Decimal           @default(0) @db.Decimal(18, 2)
+  completedAt     DateTime?
+  deliveredAt     DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  customer Customer          @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  items    RepairOrderItem[]
+
+  @@index([status, createdAt])
+  @@index([customerId])
+  @@index([plateNumber])
+  @@map("erp_repair_orders")
+}
+
+model RepairOrderItem {
+  id String @id @default(uuid())
+
+  repairOrderId String
+  type          RepairOrderItemType
+  description   String
+  partId        String?
+  quantity      Int                 @default(1)
+  unitPrice     Decimal             @db.Decimal(18, 2)
+  lineTotal     Decimal             @db.Decimal(18, 2)
+
+  repairOrder RepairOrder @relation(fields: [repairOrderId], references: [id], onDelete: Cascade)
+  part        SparePart?  @relation(fields: [partId], references: [id], onDelete: SetNull)
+
+  @@index([repairOrderId])
+  @@index([partId])
+  @@map("erp_repair_order_items")
+}
+
+// ============================================================
+// ERP - PHASE 5: FINANCE & ACCOUNTING
+// ============================================================
+
+enum FinanceTransactionType {
+  RECEIPT
+  PAYMENT
+}
+
+enum PaymentMethod {
+  CASH
+  BANK_TRANSFER
+  CARD
+}
+
+enum FinanceCategory {
+  VEHICLE_SALE
+  SERVICE_REPAIR
+  PROCUREMENT
+  OPERATING_EXPENSE
+  OTHER
+}
+
+model FinancialTransaction {
+  id String @id @default(uuid())
+
+  transactionCode String                 @unique
+  type            FinanceTransactionType
+  method          PaymentMethod          @default(BANK_TRANSFER)
+  category        FinanceCategory
+  amount          Decimal                @db.Decimal(18, 2)
+  transactionDate DateTime               @default(now())
+
+  salesOrderId    String?
+  repairOrderId   String?
+  purchaseOrderId String?
+  customerId      String?
+  supplierId      String?
+
+  referenceCode String?
+  note          String?
+  recordedById  String?
+
+  createdAt DateTime @default(now())
+
+  @@index([type, transactionDate])
+  @@index([category, transactionDate])
+  @@index([salesOrderId])
+  @@index([repairOrderId])
+  @@index([purchaseOrderId])
+  @@map("erp_financial_transactions")
 }
