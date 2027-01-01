@@ -27,6 +27,7 @@ describe('HTTP Pipeline (ValidationPipe & ResponseInterceptor)', () => {
     const interceptor = new ResponseInterceptor();
     const createCtx = (method: string, statusCode: number, url: string) =>
       ({
+        getType: () => 'http',
         switchToHttp: () => ({
           getRequest: () => ({ url, method }),
           getResponse: () => ({ statusCode }),

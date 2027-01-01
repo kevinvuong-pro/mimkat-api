@@ -198,7 +198,7 @@ const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
   guest: [],
   'system-admin': ['*/*'],
   'chat-observer': ['chat/read', 'notifications/read'],
-  auditor: ['roles/read', 'permissions/read', 'users/read'],
+  auditor: ['roles/read', 'permissions/read', 'users/read', 'audit/read'],
   user: ['notifications/read', 'notifications/manage_devices', 'chat/read', 'chat/send'],
   'operations-lead': [
     'roles/read',

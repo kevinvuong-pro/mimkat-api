@@ -19,6 +19,7 @@ describe('UsersService session location', () => {
       update: jest.fn(),
       findUnique: jest.fn(),
     },
+    $transaction: jest.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
     session: {
       count: jest.fn(),
       findMany: jest.fn(),
@@ -182,6 +183,7 @@ describe('UsersService session location', () => {
 
       const result = await usersService.logoutAllDevices('user-id');
 
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
       expect(prisma.session.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-id' } });
       expect(prisma.fcmToken.updateMany).toHaveBeenCalledWith({
         data: { revokedAt: expect.any(Date) },

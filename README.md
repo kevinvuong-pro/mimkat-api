@@ -262,6 +262,7 @@ mimkat-api/
 │   └── migrations/        # Database migrations
 ├── self-host/             # Production Docker Compose & Traefik config
 ├── src/
+│   ├── audit/             # System audit logging module
 │   ├── auth/              # Authentication module
 │   │   ├── constants/     # Auth constants
 │   │   ├── guards/        # Auth guards (JWT, Google)

@@ -430,13 +430,15 @@ export class UsersService {
   }
 
   async logoutAllDevices(userId: string) {
-    const result = await this.prisma.session.deleteMany({
-      where: { userId },
-    });
-    await this.prisma.fcmToken.updateMany({
-      data: { revokedAt: new Date() },
-      where: { userId, revokedAt: null },
-    });
+    const [result] = await this.prisma.$transaction([
+      this.prisma.session.deleteMany({
+        where: { userId },
+      }),
+      this.prisma.fcmToken.updateMany({
+        data: { revokedAt: new Date() },
+        where: { userId, revokedAt: null },
+      }),
+    ]);
 
     SessionEvents.emit(SessionRevokedEvent, { userId });
 

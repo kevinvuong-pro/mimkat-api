@@ -242,6 +242,7 @@ Tất cả endpoint bên dưới đều yêu cầu phiên đăng nhập hợp l�
 | PATCH, DELETE | `/admin/rbac/permissions/:permissionId`                             | `permissions/manage` |
 | GET           | `/admin/rbac/users?search=...&isActive=true\|false&page=1&limit=10` | `users/read`         |
 | PUT           | `/admin/rbac/users/:userId/roles`                                   | `users/assign_roles` |
+| GET           | `/admin/audit-logs?action=...&entityType=...&actorId=...&page=1`    | `audit/read`         |
 
 Ba endpoint GET danh sách roles, permissions và users đều hỗ trợ `page` và
 `limit`. `page` mặc định là `1`, `limit` mặc định là `10` và được giới hạn tối

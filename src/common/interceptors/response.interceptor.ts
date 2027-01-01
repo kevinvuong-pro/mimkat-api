@@ -9,6 +9,10 @@ import { sanitizeUrlForLogging } from '@/common/filters/http-exception.filter';
 @Injectable()
 export class ResponseInterceptor<T> implements NestInterceptor<T, SuccessResponse<T>> {
   intercept(context: ExecutionContext, next: CallHandler): Observable<SuccessResponse<T>> {
+    if (context.getType() !== 'http') {
+      return next.handle();
+    }
+
     const ctx = context.switchToHttp();
 
     const request = ctx.getRequest<Request>();
