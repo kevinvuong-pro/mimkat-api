@@ -988,6 +988,38 @@ export class PersonsService {
     if (createsCycle) {
       throw new BadRequestException('Adding this relationship would create an ancestor cycle');
     }
+
+    const activeMarriage = await db.marriageRelationship.findFirst({
+      select: { id: true },
+      where: {
+        genealogyId,
+        deletedAt: null,
+        OR: [
+          { personId: parentId, spousePersonId: childId },
+          { personId: childId, spousePersonId: parentId },
+        ],
+      },
+    });
+    if (activeMarriage) {
+      throw new BadRequestException('A spouse cannot be linked as a parent or child');
+    }
+  }
+
+  async assertNotParentChildOrAncestor(
+    genealogyId: string,
+    personId: string,
+    spousePersonId: string,
+    db: DbClient = this.prisma,
+  ): Promise<void> {
+    const [spouseIsAncestor, personIsAncestor] = await Promise.all([
+      this.wouldCreateCycle(genealogyId, personId, spousePersonId, db),
+      this.wouldCreateCycle(genealogyId, spousePersonId, personId, db),
+    ]);
+    if (spouseIsAncestor || personIsAncestor) {
+      throw new BadRequestException(
+        'Cannot create a marriage between a parent/ancestor and their child/descendant',
+      );
+    }
   }
 
   async assertNoActiveDuplicateMarriage(
@@ -1234,6 +1266,13 @@ export class PersonsService {
       spouseName = spouseName ?? spouse.fullName;
       spouseGender = spouseGender ?? spouse.gender;
 
+      await this.assertNotParentChildOrAncestor(
+        ctx.genealogyId,
+        dto.personId,
+        dto.spousePersonId,
+        tx,
+      );
+
       if (effectiveStatus === MarriageStatus.CURRENT) {
         await this.assertNoActiveDuplicateMarriage(
           ctx.genealogyId,
@@ -1359,6 +1398,13 @@ export class PersonsService {
       if (effectiveSpousePersonId !== current.spousePersonId) {
         effectiveSpouseName = dto.spouseName?.trim() || spouse.fullName;
         effectiveSpouseGender = dto.spouseGender ?? spouse.gender;
+
+        await this.assertNotParentChildOrAncestor(
+          ctx.genealogyId,
+          current.personId,
+          effectiveSpousePersonId,
+          tx,
+        );
       }
 
       if (effectiveStatus === MarriageStatus.CURRENT) {

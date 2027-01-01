@@ -1,4 +1,5 @@
 import {
+  Logger,
   Optional,
   Injectable,
   ConflictException,
@@ -110,6 +111,8 @@ export function assertDocumentMagicBytes(buffer: Buffer, mimeType: string): void
 
 @Injectable()
 export class DocumentsService {
+  private readonly logger = new Logger(DocumentsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
@@ -579,10 +582,18 @@ export class DocumentsService {
         return this.mapDocumentResponse(doc);
       });
     } catch (error) {
-      await this.storage.delete(storedKey, {
-        visibility: 'private',
-        mimetype: file.mimetype,
-      });
+      try {
+        await this.storage.delete(storedKey, {
+          visibility: 'private',
+          mimetype: file.mimetype,
+        });
+      } catch (cleanupError) {
+        this.logger.warn(
+          `Failed to clean up uploaded document "${storedKey}" after DB error: ${
+            cleanupError instanceof Error ? cleanupError.message : String(cleanupError)
+          }`,
+        );
+      }
       throw error;
     }
   }

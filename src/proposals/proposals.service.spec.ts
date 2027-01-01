@@ -286,6 +286,7 @@ describe('ProposalsService', () => {
       prisma as never,
       { log: jest.fn() } as never,
       {
+        assertNotParentChildOrAncestor: jest.fn().mockResolvedValue(undefined),
         assertNoActiveDuplicateMarriage: jest
           .fn()
           .mockRejectedValue(

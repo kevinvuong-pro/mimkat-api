@@ -30,6 +30,9 @@ describe('PersonsService', () => {
   it('allows female person to have children and enforces max 2 biological parents', async () => {
     const tx = {
       $queryRaw: jest.fn().mockResolvedValue([{ id: 'g1' }]),
+      marriageRelationship: {
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
       genealogyPerson: {
         findFirst: jest.fn().mockResolvedValue({ id: 'ok', gender: Gender.FEMALE }),
       },
@@ -71,6 +74,9 @@ describe('PersonsService', () => {
 
   it('blocks duplicate CURRENT marriage even when an older DIVORCED marriage exists', async () => {
     const tx = {
+      parentChildRelationship: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
       marriageRelationship: {
         findFirst: jest.fn().mockResolvedValue({ id: 'm-active', status: MarriageStatus.CURRENT }),
       },
@@ -181,6 +187,9 @@ describe('PersonsService', () => {
   it('acquires genealogy row lock (FOR UPDATE) inside addMarriage transaction', async () => {
     const tx = {
       $queryRaw: jest.fn().mockResolvedValue([{ id: 'g1' }]),
+      parentChildRelationship: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
       marriageRelationship: {
         findFirst: jest.fn().mockResolvedValue(null),
         create: jest.fn().mockResolvedValue({ id: 'm1', personId: 'p1', spousePersonId: 'p2' }),
@@ -322,6 +331,9 @@ describe('PersonsService', () => {
 
   it('assertValidParentChildLink allows ADOPTED parent even when child already has 2 BIOLOGICAL parents', async () => {
     const prisma = {
+      marriageRelationship: {
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
       parentChildRelationship: {
         findMany: jest
           .fn()
@@ -541,5 +553,55 @@ describe('PersonsService', () => {
         targetEntityId: { in: ['p1', 'pc-1', 'm-1'] },
       },
     });
+  });
+
+  it('assertValidParentChildLink rejects linking a spouse as parent or child', async () => {
+    const prisma = {
+      parentChildRelationship: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      marriageRelationship: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'm-1' }),
+      },
+    };
+    const service = new PersonsService(prisma as never, {} as never, {} as never);
+
+    await expect(
+      service.assertValidParentChildLink('g1', 'spouse-a', 'spouse-b', ParentChildType.BIOLOGICAL),
+    ).rejects.toThrow('A spouse cannot be linked as a parent or child');
+  });
+
+  it('blocks marriage between a parent/ancestor and their child/descendant', async () => {
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'g1' }]),
+      marriageRelationship: {
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
+      parentChildRelationship: {
+        findMany: jest
+          .fn()
+          .mockResolvedValueOnce([{ childId: 'parent-1' }])
+          .mockResolvedValue([]),
+      },
+      genealogyPerson: {
+        findFirst: jest
+          .fn()
+          .mockResolvedValueOnce({ id: 'parent-1', fullName: 'Parent', gender: Gender.MALE })
+          .mockResolvedValueOnce({ id: 'child-1', fullName: 'Child', gender: Gender.FEMALE }),
+      },
+    };
+    const prisma = { $transaction: jest.fn((fn) => fn(tx)) };
+    const auth = { requireAdmin: jest.fn().mockResolvedValue({ role: 'ADMIN' }) };
+    const service = new PersonsService(prisma as never, { log: jest.fn() } as never, auth as never);
+
+    await expect(
+      service.addMarriage('g1', 'admin-1', {
+        personId: 'parent-1',
+        spousePersonId: 'child-1',
+        status: MarriageStatus.CURRENT,
+      }),
+    ).rejects.toThrow(
+      'Cannot create a marriage between a parent/ancestor and their child/descendant',
+    );
   });
 });

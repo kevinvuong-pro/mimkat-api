@@ -176,6 +176,12 @@ export class ProposalsService {
           sanitized.spouseName = sanitized.spouseName || spouse.fullName;
           sanitized.spouseGender = sanitized.spouseGender || spouse.gender;
 
+          await this.personsService.assertNotParentChildOrAncestor(
+            genealogyId,
+            validated.dto.personId,
+            validated.dto.spousePersonId,
+          );
+
           if ((validated.dto.status ?? MarriageStatus.CURRENT) === MarriageStatus.CURRENT) {
             await this.personsService.assertNoActiveDuplicateMarriage(
               genealogyId,
@@ -238,6 +244,11 @@ export class ProposalsService {
               if (!spouse) {
                 throw new NotFoundException('Spouse person not found in this genealogy');
               }
+              await this.personsService.assertNotParentChildOrAncestor(
+                genealogyId,
+                marriage.personId,
+                effectiveSpousePersonId,
+              );
             }
             if (effectiveStatus === MarriageStatus.CURRENT) {
               await this.personsService.assertNoActiveDuplicateMarriage(
