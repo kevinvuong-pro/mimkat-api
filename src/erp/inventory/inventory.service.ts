@@ -109,6 +109,12 @@ export class ErpInventoryService {
 
       const warehouse = await tx.warehouse.findUnique({ where: { id: dto.warehouseId } });
       if (!warehouse) throw new NotFoundException('Không tìm thấy kho nhập xe');
+      if (warehouse.isActive === false) {
+        throw new BadRequestException('Kho nhập xe đã ngừng hoạt động');
+      }
+      if (warehouse.type === 'SPARE_PARTS') {
+        throw new BadRequestException('Không thể nhập xe vào kho phụ tùng');
+      }
 
       const version = await tx.vehicleVersion.findUnique({ where: { id: dto.versionId } });
       if (!version) throw new NotFoundException('Không tìm thấy phiên bản xe');
@@ -168,6 +174,11 @@ export class ErpInventoryService {
 
       if (unit.status === VehicleStatus.DELIVERED) {
         throw new BadRequestException('Không thể điều chỉnh trạng thái xe đã bàn giao');
+      }
+      if (unit.reservedByOrder && dto.status !== VehicleStatus.PRE_DELIVERY) {
+        throw new BadRequestException(
+          `Xe đang được giữ cho đơn hàng ${unit.reservedByOrder}. Vui lòng hủy đơn hàng nếu muốn giải phóng xe.`,
+        );
       }
 
       const updated = await tx.vehicleUnit.update({

@@ -85,6 +85,8 @@ export class ErpServiceOpsService {
 
   async createAppointment(actorId: string, dto: CreateServiceAppointmentDto) {
     return withSerializableTransaction(this.prisma, async (tx) => {
+      const customer = await tx.customer.findUnique({ where: { id: dto.customerId } });
+      if (!customer) throw new NotFoundException('Không tìm thấy khách hàng');
       const code = await this.sequences.nextCode('LHD', tx);
       return tx.serviceAppointment.create({
         data: {
@@ -121,6 +123,8 @@ export class ErpServiceOpsService {
 
   async createRepairOrder(actorId: string, dto: CreateRepairOrderDto) {
     return withSerializableTransaction(this.prisma, async (tx) => {
+      const customer = await tx.customer.findUnique({ where: { id: dto.customerId } });
+      if (!customer) throw new NotFoundException('Không tìm thấy khách hàng');
       const orderCode = await this.sequences.nextCode('RO', tx);
       const ro = await tx.repairOrder.create({
         include: { items: true },
@@ -225,6 +229,50 @@ export class ErpServiceOpsService {
         throw new BadRequestException(
           `Không thể chuyển trạng thái lệnh sửa chữa từ ${ro.status} sang ${dto.status}`,
         );
+      }
+
+      // Restore consumed spare parts back to stock when cancelling a Repair Order
+      if (dto.status === RepairOrderStatus.CANCELLED) {
+        const consumedTxs = await tx.partInventoryTransaction.findMany({
+          where: {
+            referenceId: ro.id,
+            referenceType: 'REPAIR_ORDER',
+            type: PartTransactionType.REPAIR_CONSUMPTION,
+          },
+        });
+        for (const consumed of consumedTxs) {
+          const restoreQty = Math.abs(consumed.quantityDelta);
+          if (restoreQty <= 0) continue;
+          const restoredStock = await tx.sparePartStock.upsert({
+            update: { quantity: { increment: restoreQty } },
+            create: {
+              quantity: restoreQty,
+              partId: consumed.partId,
+              warehouseId: consumed.warehouseId,
+            },
+            where: {
+              partId_warehouseId: {
+                partId: consumed.partId,
+                warehouseId: consumed.warehouseId,
+              },
+            },
+          });
+          const txCode = await this.sequences.nextCode('PTX', tx);
+          await tx.partInventoryTransaction.create({
+            data: {
+              actorId,
+              referenceId: ro.id,
+              partId: consumed.partId,
+              transactionCode: txCode,
+              quantityDelta: restoreQty,
+              referenceType: 'REPAIR_ORDER',
+              warehouseId: consumed.warehouseId,
+              balanceAfter: restoredStock.quantity,
+              type: PartTransactionType.ADJUSTMENT,
+              note: `Hoàn kho phụ tùng do hủy lệnh sửa chữa ${ro.orderCode}`,
+            },
+          });
+        }
       }
 
       const updated = await tx.repairOrder.update({

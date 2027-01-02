@@ -8,6 +8,13 @@ import {
   type TransitionLeadStatusDto,
 } from '@/erp/crm/dto/crm.dto';
 import {
+  AuditScope,
+  LeadStatus,
+  type Prisma,
+  CustomerType,
+  TestDriveStatus,
+} from '@/generated/prisma/client';
+import {
   optionalDecimalToNumber,
   withSerializableTransaction,
 } from '@/erp/common/erp-transaction.util';
@@ -15,7 +22,6 @@ import { AuditService } from '@/audit/audit.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { DocumentSequenceService } from '@/erp/common/document-sequence.service';
 import { createPaginatedData, type PaginationParams } from '@/common/utils/pagination.util';
-import { AuditScope, LeadStatus, type Prisma, CustomerType } from '@/generated/prisma/client';
 
 export const ALLOWED_LEAD_TRANSITIONS: Record<LeadStatus, LeadStatus[]> = {
   WON: [],
@@ -165,6 +171,9 @@ export class ErpCrmService {
     return withSerializableTransaction(this.prisma, async (tx) => {
       const lead = await tx.lead.findUnique({ where: { id: leadId } });
       if (!lead) throw new NotFoundException('Không tìm thấy Lead');
+      if (lead.status === LeadStatus.LOST) {
+        throw new BadRequestException('Vui lòng mở lại Lead trước khi chuyển đổi thành khách hàng');
+      }
       if (lead.convertedCustomerId) {
         throw new BadRequestException('Lead này đã được chuyển đổi thành khách hàng trước đó');
       }
@@ -297,6 +306,9 @@ export class ErpCrmService {
   async updateTestDrive(id: string, dto: UpdateTestDriveDto) {
     const td = await this.prisma.testDrive.findUnique({ where: { id } });
     if (!td) throw new NotFoundException('Không tìm thấy lịch lái thử');
+    if (td.status !== TestDriveStatus.SCHEDULED) {
+      throw new BadRequestException(`Không thể cập nhật lịch lái thử ở trạng thái ${td.status}`);
+    }
     return this.prisma.testDrive.update({
       where: { id },
       data: {

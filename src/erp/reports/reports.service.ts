@@ -1,9 +1,35 @@
 import ExcelJS from 'exceljs';
 import { Injectable, BadRequestException } from '@nestjs/common';
 
+import {
+  VehicleStatus,
+  SalesOrderStatus,
+  RepairOrderStatus,
+  FinanceTransactionType,
+} from '@/generated/prisma/client';
 import { PrismaService } from '@/prisma/prisma.service';
 import { decimalToNumber } from '@/erp/common/erp-transaction.util';
-import { VehicleStatus, SalesOrderStatus, FinanceTransactionType } from '@/generated/prisma/client';
+
+const VEHICLE_STATUS_VI: Record<string, string> = {
+  SOLD: 'Đã bán',
+  RESERVED: 'Đã giữ chỗ',
+  DELIVERED: 'Đã bàn giao',
+  IN_STOCK: 'Sẵn sàng bán',
+  PRE_DELIVERY: 'Chờ bàn giao',
+  IN_TRANSIT: 'Đang điều chuyển',
+};
+
+const SALES_STATUS_VI: Record<string, string> = {
+  DRAFT: 'Nháp',
+  CANCELLED: 'Đã hủy',
+  APPROVED: 'Đã duyệt',
+  RESERVED: 'Đã giữ xe',
+  DELIVERED: 'Đã bàn giao',
+  PAID: 'Đã thanh toán đủ',
+  CONTRACTED: 'Đã ký hợp đồng',
+  PENDING_APPROVAL: 'Chờ duyệt',
+  PARTIALLY_PAID: 'Thanh toán 1 phần',
+};
 
 @Injectable()
 export class ErpReportsService {
@@ -35,7 +61,7 @@ export class ErpReportsService {
       this.prisma.customer.count({ where: { isActive: true } }),
       this.prisma.lead.count({ where: { status: 'NEW' } }),
       this.prisma.salesOrder.count({ where: { status: { not: SalesOrderStatus.CANCELLED } } }),
-      this.prisma.repairOrder.count(),
+      this.prisma.repairOrder.count({ where: { status: { not: RepairOrderStatus.CANCELLED } } }),
       this.prisma.financialTransaction.aggregate({
         _sum: { amount: true },
         where: {
@@ -49,6 +75,7 @@ export class ErpReportsService {
       }),
       this.prisma.repairOrder.aggregate({
         _sum: { remainingAmount: true },
+        where: { status: { not: RepairOrderStatus.CANCELLED } },
       }),
       this.prisma.sparePart.findMany({
         select: { minStockLevel: true, stocks: { select: { quantity: true } } },
@@ -93,12 +120,12 @@ export class ErpReportsService {
         title: 'Báo cáo tồn kho xe',
         rows: units.map((u) => ({
           vin: u.vin,
-          status: u.status,
           version: u.version.name,
           model: u.version.model.name,
           warehouse: u.warehouse.name,
           brand: u.version.model.brand.name,
           purchasePrice: decimalToNumber(u.purchasePrice),
+          status: VEHICLE_STATUS_VI[u.status] ?? u.status,
         })),
         columns: [
           { width: 22, key: 'vin', header: 'Số VIN' },
@@ -120,12 +147,12 @@ export class ErpReportsService {
       return {
         title: 'Báo cáo đơn hàng bán xe',
         rows: orders.map((o) => ({
-          status: o.status,
           orderCode: o.orderCode,
           customer: o.customer.fullName,
           vin: o.vehicleUnit?.vin ?? '',
           paidAmount: decimalToNumber(o.paidAmount),
           totalAmount: decimalToNumber(o.totalAmount),
+          status: SALES_STATUS_VI[o.status] ?? o.status,
           remainingAmount: decimalToNumber(o.remainingAmount),
         })),
         columns: [

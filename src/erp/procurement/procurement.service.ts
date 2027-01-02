@@ -72,6 +72,9 @@ export class ErpProcurementService {
     return withSerializableTransaction(this.prisma, async (tx) => {
       const supplier = await tx.supplier.findUnique({ where: { id: dto.supplierId } });
       if (!supplier) throw new NotFoundException('Không tìm thấy nhà cung cấp');
+      if (supplier.isActive === false) {
+        throw new BadRequestException('Nhà cung cấp đã ngừng hoạt động, không thể tạo đơn mua');
+      }
 
       const orderCode = await this.sequences.nextCode('PO', tx);
       const itemData = dto.items.map((item) => ({

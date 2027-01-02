@@ -113,9 +113,15 @@ export class ErpSalesService {
     return withSerializableTransaction(this.prisma, async (tx) => {
       const customer = await tx.customer.findUnique({ where: { id: dto.customerId } });
       if (!customer) throw new NotFoundException('Không tìm thấy khách hàng');
+      if (customer.isActive === false) {
+        throw new BadRequestException('Khách hàng đã ngừng hoạt động, không thể tạo báo giá');
+      }
 
       const version = await tx.vehicleVersion.findUnique({ where: { id: dto.versionId } });
       if (!version) throw new NotFoundException('Không tìm thấy phiên bản xe');
+      if (version.isActive === false) {
+        throw new BadRequestException('Phiên bản xe đã ngừng kinh doanh, không thể tạo báo giá');
+      }
 
       const vehiclePrice = version.promoPrice
         ? decimalToNumber(version.promoPrice)
@@ -335,8 +341,17 @@ export class ErpSalesService {
       async (tx) => {
         const order = await tx.salesOrder.findUnique({ where: { id: orderId } });
         if (!order) throw new NotFoundException('Không tìm thấy đơn hàng');
-        if (order.status !== SalesOrderStatus.APPROVED) {
-          throw new BadRequestException('Chỉ đơn hàng ở trạng thái APPROVED mới có thể giữ xe');
+        if (order.vehicleUnitId) {
+          throw new BadRequestException('Đơn hàng này đã được gán xe vật lý (VIN)');
+        }
+        const canReserve =
+          order.status === SalesOrderStatus.APPROVED ||
+          order.status === SalesOrderStatus.PARTIALLY_PAID ||
+          order.status === SalesOrderStatus.PAID;
+        if (!canReserve) {
+          throw new BadRequestException(
+            'Chỉ đơn hàng đã duyệt hoặc đang thanh toán chưa gán xe mới có thể giữ xe',
+          );
         }
 
         const unit = await tx.vehicleUnit.findUnique({ where: { id: dto.vehicleUnitId } });
@@ -370,8 +385,12 @@ export class ErpSalesService {
 
         const updated = await tx.salesOrder.update({
           where: { id: orderId },
-          data: { vehicleUnitId: unit.id, status: SalesOrderStatus.RESERVED },
           include: { vehicleUnit: { select: { id: true, vin: true, status: true } } },
+          data: {
+            vehicleUnitId: unit.id,
+            status:
+              order.status === SalesOrderStatus.APPROVED ? SalesOrderStatus.RESERVED : order.status,
+          },
         });
 
         await this.auditService.log(
@@ -396,8 +415,15 @@ export class ErpSalesService {
     return withSerializableTransaction(this.prisma, async (tx) => {
       const order = await tx.salesOrder.findUnique({ where: { id: orderId } });
       if (!order) throw new NotFoundException('Không tìm thấy đơn hàng');
-      if (order.status !== SalesOrderStatus.RESERVED || !order.vehicleUnitId) {
-        throw new BadRequestException('Đơn hàng phải được giữ xe (RESERVED) trước khi ký hợp đồng');
+      if (order.contractNumber) {
+        throw new BadRequestException('Đơn hàng này đã có hợp đồng');
+      }
+      const canContract =
+        order.status === SalesOrderStatus.RESERVED ||
+        order.status === SalesOrderStatus.PARTIALLY_PAID ||
+        order.status === SalesOrderStatus.PAID;
+      if (!canContract || !order.vehicleUnitId) {
+        throw new BadRequestException('Đơn hàng phải được giữ xe (VIN) trước khi ký hợp đồng');
       }
       const contractNumber = await this.sequences.nextCode('HD', tx);
       const updated = await tx.salesOrder.update({
@@ -405,7 +431,8 @@ export class ErpSalesService {
         data: {
           contractNumber,
           contractedAt: new Date(),
-          status: SalesOrderStatus.CONTRACTED,
+          status:
+            order.status === SalesOrderStatus.RESERVED ? SalesOrderStatus.CONTRACTED : order.status,
         },
       });
       await this.auditService.log(
@@ -427,7 +454,13 @@ export class ErpSalesService {
     return withSerializableTransaction(this.prisma, async (tx) => {
       const order = await tx.salesOrder.findUnique({ where: { id: orderId } });
       if (!order) throw new NotFoundException('Không tìm thấy đơn hàng');
-      if (order.status !== SalesOrderStatus.PAID) {
+      if (order.status === SalesOrderStatus.DELIVERED) {
+        throw new BadRequestException('Đơn hàng đã được bàn giao xe trước đó');
+      }
+      if (order.status === SalesOrderStatus.CANCELLED) {
+        throw new BadRequestException('Không thể bàn giao đơn hàng đã hủy');
+      }
+      if (decimalToNumber(order.remainingAmount) > 0 && order.status !== SalesOrderStatus.PAID) {
         throw new BadRequestException('Đơn hàng phải thanh toán đủ (PAID) trước khi bàn giao xe');
       }
       if (!order.vehicleUnitId) {

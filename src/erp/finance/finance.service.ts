@@ -5,6 +5,7 @@ import {
   type Prisma,
   PaymentMethod,
   SalesOrderStatus,
+  RepairOrderStatus,
   FinanceTransactionType,
 } from '@/generated/prisma/client';
 import { AuditService } from '@/audit/audit.service';
@@ -88,6 +89,9 @@ export class ErpFinanceService {
       if (dto.repairOrderId && dto.type === FinanceTransactionType.RECEIPT) {
         const ro = await tx.repairOrder.findUnique({ where: { id: dto.repairOrderId } });
         if (!ro) throw new NotFoundException('Không tìm thấy lệnh sửa chữa');
+        if (ro.status === RepairOrderStatus.CANCELLED) {
+          throw new BadRequestException('Không thể thu tiền cho lệnh sửa chữa đã hủy');
+        }
         const remaining = decimalToNumber(ro.remainingAmount);
         if (dto.amount > remaining) {
           throw new BadRequestException(
@@ -162,7 +166,10 @@ export class ErpFinanceService {
       }),
       this.prisma.repairOrder.findMany({
         orderBy: [{ createdAt: 'desc' }],
-        where: { remainingAmount: { gt: 0 } },
+        where: {
+          remainingAmount: { gt: 0 },
+          status: { not: RepairOrderStatus.CANCELLED },
+        },
         include: {
           customer: { select: { id: true, phone: true, fullName: true, customerCode: true } },
         },
